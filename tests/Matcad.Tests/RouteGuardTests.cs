@@ -266,7 +266,7 @@ public class RouteGuardApiTests : IClassFixture<MatcadFactory>
     {
         var status = await _api.GetFromJsonAsync<JsonObject>("/api/v1/status");
 
-        Assert.Equal(["routeGuards"], status!["capabilities"]!.AsArray().Select(c => c!.GetValue<string>()));
+        Assert.Equal(["routeGuards", "responseHeaders", "passthrough", "passthroughCatchAll"], status!["capabilities"]!.AsArray().Select(c => c!.GetValue<string>()));
         Assert.True(status["ok"]!.GetValue<bool>()); // and what was there is still there
         Assert.NotNull(status["counts"]);
     }

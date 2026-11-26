@@ -35,7 +35,12 @@ lose the YAML-in-your-head part.
 - Per route: **block common exploits** (SQL injection or script in the query, `/.git`, `/.env`, ...),
   **HSTS**, **compression** (zstd/gzip) and **blocked IP addresses** (set on the route page; the REST API keeps them)
 - **Response headers** per route: set or remove headers of the answer (`X-Content-Type-Options`, `Referrer-Policy`, drop `Server` or
-  `X-Powered-By`), also over what the upstream sends; values are visible ASCII without line breaks or `{ }` (route page only)
+  `X-Powered-By`), also over what the upstream sends; values are visible ASCII without line breaks or `{ }` (route page and REST API)
+- **TLS passthrough** routes: `*.my.example.com` covers every name below the domain at any depth (`anna.my.example.com`,
+  `app.anna.my.example.com`); Caddy hands HTTPS for them on by the server name (SNI) to an upstream that terminates TLS itself
+  (its own certificate), and plain HTTP for them to a second upstream - no certificate from Caddy, no redirect to HTTPS. All other
+  routes are served as before; a route of its own for a name below the domain keeps that name. Optionally (**catch-all**) one such
+  route also takes every name no route of Matcad serves, for domains of people that point to it by CNAME. See below
 - **Locations** per route: a path (`/api` covers `/api` and everything below it) with its own upstream - optionally stripping the
   path - or a redirect; the most specific path wins, guards, login and headers of the route hold for every path (route page only)
 - **Several upstreams** per route with **load balancing** (round robin, least connections, first available) and an **active health
@@ -158,8 +163,87 @@ REST (`X-Api-Key`): `POST /api/v1/routes` takes the optional fields `upstreamHos
 On an update a field that is **missing** stays as it is, `null` removes it, a value replaces it (the older fields keep meaning "this is the
 whole route"). Invalid values answer 400 with the field and the reason, and nothing is saved. Responses show `upstreamHost` and `allowedIps`
 as they are and the headers as `{"name": "X-Edge", "valueSet": true}` - never the value. `GET /api/v1/status` lists
-`"capabilities": ["routeGuards"]`; a client that sets a guard has to check for it, because an older Matcad ignores fields it does not
+`"capabilities": ["routeGuards", "responseHeaders", "passthrough", "passthroughCatchAll"]`; a client that sets a guard has to check for it, because an older Matcad ignores fields it does not
 know and would leave the route open. `GET /api/v1/routes/{id}` returns one editable route.
+
+### Response headers and TLS passthrough through the REST API
+
+**Response headers.** `POST /api/v1/routes` takes `responseHeaders`: `[{"name": "...", "value": "..."}]`, where an **empty value removes**
+the header from the answer and any other value sets it (over what the upstream sends). For example, to let MatOS frame an app that cannot
+say so itself:
+
+```json
+{ "host": "app.example.com", "target": "proxy", "upstream": "http://app:8080", "enabled": true, "managedBy": "matos",
+  "responseHeaders": [
+    { "name": "X-Frame-Options", "value": "" },
+    { "name": "Content-Security-Policy", "value": "frame-ancestors 'self' https://matos.example.com" } ] }
+```
+
+Missing keeps the headers the route has, `null` (or `[]`) removes them all, a list replaces them. The rules are the route page's: a name is
+an HTTP token (letters, digits and ``- _ . ! # $ % & ' + ^ ` | ~``, no `*`, no space, no CR/LF), at most once; a value is visible ASCII and
+spaces (no CR/LF or other control characters, no space at either end, no `{`/`}`); `Content-Length`, `Content-Encoding`, `Transfer-Encoding`
+and the like cannot be touched, `Strict-Transport-Security` not while HSTS is on, and `X-Frame-Options` cannot be *set* while
+`allowEmbedding` is on (which also strips `frame-ancestors` from the upstream's CSP - send your own CSP without `allowEmbedding`). Anything
+invalid answers 400 with the reason, and nothing is saved. Every route answer (`GET /routes`, `/routes/manual`, `/routes/{id}`, the POST)
+shows them the same way: `"responseHeaders": [{"name": "X-Frame-Options", "value": ""}, ...]` (not secrets: every visitor gets them).
+
+**TLS passthrough.** `"target": "passthrough"` with `passthroughUpstream` (host:port that speaks TLS, no scheme):
+
+```json
+{ "host": "*.my.example.com", "target": "passthrough", "passthroughUpstream": "matos-services:8443",
+  "upstream": "http://matos-services:8081", "enabled": true, "managedBy": "matos" }
+```
+
+- `host` is `*.` and a domain with at least one dot (`my.example.com` alone is read the same way); it covers every name **below** the
+  domain at any depth, not the domain itself.
+- On **443** Caddy reads the server name of the TLS ClientHello and hands the connection on unopened to `passthroughUpstream` (the
+  [caddy-l4](https://github.com/mholt/caddy-l4) listener wrapper, compiled into the `matcad-caddy` image); the upstream shows its own
+  certificate. Every other connection goes on to Caddy's TLS and HTTP as before. A route of its own for a name below the domain
+  (`own.my.example.com`) keeps that name.
+- On **80** plain HTTP for those names goes to `upstream` (optional; without it they get the unknown-host answer). No redirect to HTTPS, and
+  Caddy never asks for a certificate for them (they are matched by a regexp, never by a host matcher).
+- Nothing that works on a request applies (Caddy does not see them on HTTPS): `authenticationId`, the guards and the upstream headers are
+  refused (400; send `null` to drop what a route had), `responseHeaders` too; the page options are dropped.
+- The answers carry `"target": "passthrough"`, `"passthroughUpstream": "matos-services:8443"`, `"upstream"` (the HTTP one) and, in
+  `GET /routes`, `"certKind": "Passthrough"`. Other routes answer `"target": "proxy"` or `"redirect"` and `"passthroughUpstream": null`.
+  `managedBy` works as for every route (missing keeps it).
+- **Catch-all** (`"catchAll": true`, *Also every name no route serves* on the route page): the route also takes the names no route of
+  Matcad serves, for example people's own domains that point to it (`shop.anna.de CNAME anna.my.example.com`). On **443** a TLS
+  connection whose server name no route has goes unopened to `passthroughUpstream`: Matcad's sites always win (exact hosts, its wildcards
+  such as `*.example.org`, the Matcad host of the system route and the Docker routes are left out of the match), the passthrough zones come
+  first, and a ClientHello **without** a server name (a client that dialled an IP address) goes on to Caddy as before. On **80** a request for
+  a host no route has goes to `upstream` - no redirect, no certificate (it has no host matcher) - after the routes of the extra JSON and before
+  the unknown-host answer, which then only answers HTTPS for names that have a certificate. At most one route has it (another one: 409).
+  Missing keeps what the route has; `false` turns it off; only `"target": "passthrough"` takes it (400 otherwise). The answers show
+  `"catchAll": true|false` on every route; `GET /api/v1/status` lists `passthroughCatchAll`. Names that only the extra JSON
+  (Settings -> Caddy) serves are not known to it: on 443 they would be passed on too.
+- The same POST without `"target": "passthrough"` makes the route an ordinary one again (the call describes the whole route).
+
+The generated Caddy config (only with a passthrough route; without one the server has no `listener_wrappers` at all):
+
+```json
+"matcad": {
+  "listen": [":80", ":443"],
+  "listener_wrappers": [
+    { "wrapper": "layer4", "routes": [ {
+        "match": [ { "tls": { "sni_regexp": { "pattern": "(?i)^(?:[a-z0-9_-]+\\.)+my\\.example\\.com\\.?$" } },
+                     "not": [ { "tls": { "sni": ["own.my.example.com"] } } ] } ],
+        "handle": [ { "handler": "proxy", "upstreams": [ { "dial": ["matos-services:8443"] } ] } ] } ] },
+    { "wrapper": "tls" } ],
+  "routes": [ ...the host routes as before...,
+    { "match": [ { "protocol": "http",
+                   "vars_regexp": { "{http.request.host}": { "pattern": "(?i)^(?:[a-z0-9_-]+\\.)+my\\.example\\.com\\.?$" } } } ],
+      "handle": [ { "handler": "headers", "response": { "deferred": true, "delete": ["Alt-Svc"] } },
+                  { "handler": "reverse_proxy", "upstreams": [ { "dial": "matos-services:8081" } ] } ],
+      "terminal": true } ]
+}
+```
+
+The `Alt-Svc` header Caddy adds would announce its own HTTP/3 for names it has no certificate for, so it is removed there.
+
+With `catchAll` a last layer4 entry follows,
+`{ "match": [ { "tls": { "sni_regexp": { "pattern": "^.+$" } }, "not": [ { "tls": { "sni": [ <every host route of Matcad, wildcards included> ] } } ] } ], "handle": [ <proxy to passthroughUpstream> ] }`,
+and, after the routes of the extra JSON and before the unknown-host answer, `{ "match": [ { "protocol": "http" } ], "handle": [ <Alt-Svc removed>, <reverse_proxy to upstream> ] }`.
 
 ### Statistics
 
@@ -490,7 +574,7 @@ always gets in with its password.
 - **matcad**: ASP.NET Core 10 (Razor Pages), UI on port 4433. Configuration is
   stored as **JSON**, its own state (users, sessions, request logs) in **SQLite**
   (EF Core migrations, PascalCase names) - both on the data volume.
-- **caddy**: a custom build (via `xcaddy`) with the DNS modules compiled in. Matcad
+- **caddy**: a custom build (via `xcaddy`) with the DNS modules and caddy-l4 (TLS passthrough) compiled in. Matcad
   generates the full Caddy JSON config and pushes it through the **admin API** on
   every change and at startup, so Caddy always reflects the UI.
 - Caddy writes JSON access logs to a shared volume; Matcad tails them into SQLite

@@ -88,6 +88,33 @@ internal static class RouteAccessFields
         return null;
     }
 
+    /// <summary>
+    /// Reads <c>responseHeaders</c>: <c>[{"name": "X-Frame-Options", "value": ""}, {"name": "Content-Security-Policy", "value": "frame-ancestors ..."}]</c>.
+    /// An empty (or missing, or null) value removes the header from the answer, any other value sets it. <paramref name="headers"/> is null when the
+    /// field is missing (the route keeps its headers), empty for <c>null</c> or <c>[]</c> (all removed). The names and values are checked by
+    /// <see cref="RouteGuards.CheckResponseHeaders"/> afterwards, together with the rest of the route (token names, no CR/LF, no placeholders).
+    /// </summary>
+    public static string? ResolveResponseHeaders(JsonElement input, out List<ResponseHeader>? headers)
+    {
+        headers = null;
+        switch (input.ValueKind)
+        {
+            case JsonValueKind.Undefined: return null;
+            case JsonValueKind.Null: headers = new(); return null;
+            case JsonValueKind.Array:
+                var list = new List<ResponseHeader>();
+                foreach (var item in input.EnumerateArray())
+                {
+                    var (pair, error) = ReadPair(item, "responseHeaders");
+                    if (error != null) return error;
+                    list.Add(new ResponseHeader { Name = pair!.Name, Value = pair.Value, Remove = pair.Value.Length == 0 });
+                }
+                headers = list;
+                return null;
+            default: return "responseHeaders must be an array of { \"name\", \"value\" } (an empty value removes the header) or null.";
+        }
+    }
+
     private static (HeaderPair? Pair, string? Error) ReadPair(JsonElement item, string field)
     {
         if (item.ValueKind != JsonValueKind.Object) return (null, $"{field}: every entry must be an object with a name and a value.");

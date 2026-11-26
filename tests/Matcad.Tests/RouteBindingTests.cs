@@ -820,7 +820,7 @@ public sealed class RouteBindingApiTests(PlatformFactory site) : IClassFixture<P
         // managedBy can leave the bindings alone.
         Assert.Equal(
             ["id", "name", "host", "wildcard", "upstream", "insecureSkipVerify", "fallbackUrl", "redirectPermanent", "authenticationId", "providerId",
-             "acmeEmail", "enabled", "allowEmbedding", "listenPort", "upstreamHost", "upstreamHeaders", "requireHeader", "allowedIps", "managedBy", "binding"],
+             "acmeEmail", "enabled", "allowEmbedding", "listenPort", "upstreamHost", "upstreamHeaders", "requireHeader", "allowedIps", "managedBy", "binding", "target", "passthroughUpstream", "catchAll", "responseHeaders"],
             dto.Select(p => p.Key));
         Assert.Equal("http://matpaper:8080", (string?)dto["upstream"]);
         Assert.Equal("mattiverse", (string?)dto["managedBy"]);

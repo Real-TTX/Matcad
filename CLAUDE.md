@@ -17,7 +17,7 @@ calls the REST API (`/api/v1`, header `X-Api-Key`). Keep those contracts: seeded
 `POST /api/v1/routes` (same host or port = same route), `/api/v1/status` with `app`/`version`/`apiVersion`, `setupCompleted` in
 `GET/PUT /settings`, and `managedBy` on routes, providers and authentications (missing = keep, `""` = clear; the lists show it with
 `Ui.ManagedBy`, the edit pages keep it). New fields are only ever ADDED. The **MatCMS Cloud** (another repo) chains two proxies through the route access properties below and reads
-`GET /api/v1/status` -> `capabilities` (`["routeGuards"]`) to know that this Matcad enforces them.
+`GET /api/v1/status` -> `capabilities` (`["routeGuards", ...]`) to know that this Matcad enforces them. MatOS (Services) uses `responseHeaders` and the TLS passthrough routes (`passthrough`, `passthroughCatchAll`).
 
 ## Build / run / test
 
@@ -133,7 +133,9 @@ page and the API alike, built in `CaddyConfigGenerator`): `UpstreamHost` (Host h
   `{http.request.header.X-Up}`), routes created through the REST API, then curl.
 
 **Route options** (`BlockedIps`, `BlockExploits`, `Hsts`, `Compress`, `RedirectKeepPath`, `RedirectKeepMethod` = 307/308 with `RedirectPermanent`, `ResponseHeaders`, `Locations`, `ExtraUpstreams` / `LoadBalancing` / `Health*`): set on the route page only (`RouteExtras` in
-`RouteForm`; null = keep what the route has), so `POST /api/v1/routes` keeps them and the API answers keep their shape. Blocked IPs are part of
+`RouteForm`; null = keep what the route has), so `POST /api/v1/routes` keeps them and the API answers keep their shape - except `ResponseHeaders`,
+which the API also takes and shows (`responseHeaders: [{name, value}]`, empty value = remove; missing = keep, null = clear;
+`RouteAccessFields.ResolveResponseHeaders`, then the same `RouteGuards` checks; added for MatOS, capability `responseHeaders`). Blocked IPs are part of
 the guard (403, unreadable list = 503). The exploit filter is a `path_regexp` plus a CEL `expression` on `{http.request.uri.query}` (checked
 against a real caddy:2). A redirect target never contains `{`/`}` (Caddy fills placeholders into `Location`; `{env.*}` would leak).
 `ResponseHeaders` (set or remove, `RouteGuards.CheckResponseHeaders`) are one `headers` handler with `deferred: true` after HSTS, so they win over
@@ -157,6 +159,26 @@ which never got a request because the host routes match both schemes. So `Build`
 -> 308 `https://{http.request.host}{http.request.uri}`. ACME HTTP-01 is answered by the server before any route; unknown hosts are not in the
 list and reach the unknown-host answer; port bindings have their own servers and stay plain HTTP. Tests that look for a site route skip it
 (`match[0].protocol`).
+
+**TLS passthrough** (`RouteConfig.PassthroughUpstream` set = a passthrough route; API `"target": "passthrough"` + `passthroughUpstream`, the page's
+third target; added for MatOS Services, capabilities `passthrough`, `passthroughCatchAll`): `Host` is `*.zone` (stored with `Wildcard = false`:
+no DNS-01 certificate) and stands for every name BELOW the zone at any depth (a Caddy wildcard covers one label, so names are matched by
+`CaddyConfigGenerator.PassthroughPattern`, an RE2 regexp). Only when such a route exists, the main server gets `listener_wrappers`
+`[layer4, tls]` (caddy-l4, compiled into `caddy/Dockerfile` as `CADDY_FIXED_MODULES`, independent of the DNS list): a layer4 route per zone
+(innermost first) matches `tls.sni_regexp` and `proxy`s the raw connection to `PassthroughUpstream` (host:port); host routes of names below the
+zone are excluded with `not: [{tls: {sni: [...]}}]` (they keep their name). Everything unmatched continues to Caddy's TLS/HTTP unchanged; without
+a passthrough route the config is byte-for-byte what it was. Plain HTTP for the zone: a route after the host routes, `{protocol: http,
+vars_regexp: {"{http.request.host}": pattern}}` -> `Upstream` (optional), with `Alt-Svc` deleted (Caddy would announce its HTTP/3, which has no
+certificate for those names). No host matcher anywhere = Caddy never tries a certificate and never redirects for them (checked against a real
+Caddy: its "automatic TLS certificate management" lists only the normal hosts). `CertificatePlanner` gives them `CertKind.Passthrough` and leaves
+them out of the plan. A passthrough route has no authentication, guards, upstream headers or response headers (refused: Caddy does not see its
+requests) and no options (dropped, `RouteEditor.ApplyPassthrough`). **Catch-all** (`PassthroughCatchAll`, API `catchAll`, missing = keep, at
+most one route: 409): a last layer4 route matches `sni_regexp ^.+$` minus `not sni` [every host route Matcad has: exact names, its wildcards
+(the sni matcher reads `*.x` like the host matcher), system and Docker routes] -> people's own domains (CNAME to the zone) are passed on; a
+ClientHello without SNI goes to Caddy as before. On :80 `BuildCatchAllHttpRoute` (`{protocol: http}` only) is appended by `CaddyService`
+after the merge of the extra JSON and before the unknown-host route. Hosts only the extra JSON serves are unknown to the 443 exclusion.
+Real check: `docker build caddy/`, run it with the admin API published, Matcad locally against it (`CaddyAdminUrl` in settings.json), upstreams
+`alpine/openssl s_server -www` (own self-signed cert) and `busybox httpd`, then `openssl s_client -servername` / `curl --resolve`.
 
 **Unknown hosts** (`MatcadSettings.UnknownHost`: `""` Caddy's default, `notfound`, `redirect` + `UnknownHostRedirect`, `drop`; Settings ->
 General only, `/api/v1/settings` keeps its shape): a route without matcher that `CaddyService.BuildNode` appends AFTER the merge of the extra

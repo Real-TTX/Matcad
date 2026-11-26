@@ -209,7 +209,7 @@ public sealed class ResponseHeaderPageTests(MatcadFactory factory) : IClassFixtu
     }
 
     [Fact]
-    public async Task The_api_keeps_the_headers_and_answers_in_the_old_shape()
+    public async Task The_api_keeps_the_headers_when_the_call_does_not_name_them_and_shows_them()
     {
         Store.UpsertRoute(new RouteConfig { Host = "resp-api.example.com", Upstream = "a:80", Enabled = true, ResponseHeaders = [new() { Name = "X-A", Value = "1" }] }, null);
         var api = factory.CreateClient();
@@ -219,6 +219,9 @@ public sealed class ResponseHeaderPageTests(MatcadFactory factory) : IClassFixtu
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("X-A", Assert.Single(Store.Routes.Single(r => r.Host == "resp-api.example.com").ResponseHeaders).Name);
-        Assert.Null(JsonNode.Parse(await response.Content.ReadAsStringAsync())!["route"]!["responseHeaders"]);
+        // Added to the answer for MatOS (responseHeaders through the API): {name, value}, an empty value = removed.
+        var shown = Assert.Single(JsonNode.Parse(await response.Content.ReadAsStringAsync())!["route"]!["responseHeaders"]!.AsArray())!;
+        Assert.Equal("X-A", shown["name"]!.GetValue<string>());
+        Assert.Equal("1", shown["value"]!.GetValue<string>());
     }
 }

@@ -39,7 +39,8 @@ public class CaddyConfigGenerator
         var enabled = _routes.All().Where(r => r.Enabled).ToList();
         // Host-matched routes (served by the main :80/:443 server) vs. port-bound routes
         // (each gets its own listener on a dedicated port — DNS-free, used by matOS embedding).
-        var routes = enabled.Where(r => !(r.ListenPort > 0) && !string.IsNullOrWhiteSpace(r.Host)).ToList();
+        var routes = enabled.Where(r => !(r.ListenPort > 0) && !r.IsPassthrough && !string.IsNullOrWhiteSpace(r.Host)).ToList();
+        var passthrough = Passthrough(enabled);
         var portRoutes = enabled.Where(r => r.ListenPort > 0 && !string.IsNullOrWhiteSpace(r.Upstream)).ToList();
 
         // Specific hosts must be matched before wildcards.
@@ -69,17 +70,26 @@ public class CaddyConfigGenerator
                 httpRoutes.Add(BuildAuthPathRoute(r));
             httpRoutes.Add(BuildRoute(r));
         }
+        // Plain HTTP for the names of a passthrough zone: after the host routes (a host route of a name below the zone keeps its own), before
+        // the unknown-host answer. Matched by a regexp on the host, not by a host matcher: no certificate, no redirect to HTTPS for them.
+        foreach (var p in passthrough.Where(p => !string.IsNullOrWhiteSpace(p.Upstream)))
+            httpRoutes.Add(BuildPassthroughHttpRoute(p));
 
-        var servers = new Dictionary<string, object?>
+        var main = new Dictionary<string, object?>
         {
-            ["matcad"] = new Dictionary<string, object?>
-            {
-                ["listen"] = new[] { ":80", ":443" },
-                ["routes"] = httpRoutes,
-                // Route this server's access logs to the "matcad" logger so the file log captures them.
-                ["logs"] = new Dictionary<string, object?> { ["default_logger_name"] = "matcad" }
-            }
+            ["listen"] = new[] { ":80", ":443" },
+            ["routes"] = httpRoutes,
+            // Route this server's access logs to the "matcad" logger so the file log captures them.
+            ["logs"] = new Dictionary<string, object?> { ["default_logger_name"] = "matcad" }
         };
+        // Only with a passthrough route: without one the server stays exactly as it always was.
+        if (passthrough.Count > 0)
+            main["listener_wrappers"] = new object[]
+            {
+                BuildPassthroughWrapper(passthrough, routes.Select(r => r.Host)),
+                new Dictionary<string, object?> { ["wrapper"] = "tls" }
+            };
+        var servers = new Dictionary<string, object?> { ["matcad"] = main };
 
         // Port-bound routes: one server per port, listening on :<port>, no host matcher — reachable
         // DNS-free as http://<host>:<port>. matOS uses these so embedded apps work over a bare
@@ -150,6 +160,126 @@ public class CaddyConfigGenerator
         },
         ["terminal"] = true
     };
+
+    /// <summary>
+    /// The TLS passthrough zones: no host matcher anywhere (so Caddy never asks for a certificate for them), the innermost zone first.
+    /// One that a hand-edited file broke (a zone that is no name, an upstream that is no host:port) is left out: it would only go nowhere.
+    /// </summary>
+    private static List<RouteConfig> Passthrough(IEnumerable<RouteConfig> enabled) =>
+        enabled.Where(r => !(r.ListenPort > 0) && r.IsPassthrough && IsUsablePassthrough(r))
+            .OrderByDescending(r => r.PassthroughZone.Length).ThenBy(r => r.Host, StringComparer.Ordinal).ToList();
+
+    /// <summary>The passthrough route that takes the names no route serves (the first one, should a hand-edited file have several).</summary>
+    private static RouteConfig? CatchAll(List<RouteConfig> passthrough) =>
+        passthrough.Where(p => p.PassthroughCatchAll).OrderBy(p => p.Host, StringComparer.Ordinal).FirstOrDefault();
+
+    /// <summary>
+    /// Plain HTTP for every host that no route has, to the HTTP upstream of the catch-all passthrough route; null without one (or without its
+    /// HTTP upstream). No matcher but the scheme: it has to stay the very last route but the unknown-host answer, after the routes of the extra
+    /// JSON too, so <see cref="CaddyService"/> appends it after the merge (like <see cref="BuildUnknownHostRoute"/>, which it then hides for plain HTTP).
+    /// </summary>
+    public object? BuildCatchAllHttpRoute()
+    {
+        var catchAll = CatchAll(Passthrough(_routes.All().Where(r => r.Enabled)));
+        if (catchAll == null || string.IsNullOrWhiteSpace(catchAll.Upstream)) return null;
+        return new Dictionary<string, object?>
+        {
+            ["match"] = new[] { new Dictionary<string, object?> { ["protocol"] = "http" } },
+            ["handle"] = PassthroughHttpHandlers(catchAll),
+            ["terminal"] = true
+        };
+    }
+
+    /// <summary>A stored passthrough route the generator can use (the rules of <see cref="RouteEditor"/>, checked again for a hand-edited file).</summary>
+    internal static bool IsUsablePassthrough(RouteConfig r) =>
+        r.Host.StartsWith("*.", StringComparison.Ordinal) && RouteEditor.IsHostName(r.PassthroughZone) && r.PassthroughZone.Contains('.')
+        && RouteEditor.IsPassthroughUpstream(r.PassthroughUpstream!.Trim())
+        && (string.IsNullOrWhiteSpace(r.Upstream) || RouteEditor.IsUpstream(r.Upstream.Trim()));
+
+    /// <summary>
+    /// A regexp (RE2, as Caddy's Go uses it) for every name below <paramref name="zone"/> at any depth (a.zone, b.a.zone), not the zone itself.
+    /// A Caddy wildcard (<c>*.zone</c>) covers one label only, so the SNI and the host are matched by this instead. The zone passed the
+    /// host-name check (letters, digits, - and _ between dots), so escaping the dots is enough.
+    /// </summary>
+    internal static string PassthroughPattern(string zone) =>
+        "(?i)^(?:[a-z0-9_-]+\\.)+" + zone.ToLowerInvariant().Replace(".", "\\.") + "\\.?$";
+
+    /// <summary>A server name at all: a ClientHello without one (a client that dialled an IP address) never matches it.</summary>
+    internal const string AnyServerName = "^.+$";
+
+    /// <summary>
+    /// The layer4 listener wrapper (caddy-l4) of the main server, placed before the <c>tls</c> wrapper: it looks at the start of each
+    /// connection, and a TLS ClientHello whose server name lies below a passthrough zone is handed on raw to the zone's TLS upstream
+    /// (TLS is not terminated, the upstream shows its own certificate). Every other connection (other names, plain HTTP on :80, ACME)
+    /// continues to Caddy's TLS and HTTP as before. A host route of a name below the zone keeps the name: it is left out of the match.
+    /// With a catch-all route a last entry takes every server name that no host route of Matcad has (exact names and Matcad's wildcards,
+    /// the system and Docker routes included: <paramref name="hosts"/>) to the catch-all's upstream; a ClientHello without a name goes on to Caddy.
+    /// </summary>
+    private static Dictionary<string, object?> BuildPassthroughWrapper(List<RouteConfig> passthrough, IEnumerable<string> hosts)
+    {
+        var known = hosts.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(h => h, StringComparer.Ordinal).ToList();
+        var l4Routes = new List<object>();
+        foreach (var p in passthrough)
+        {
+            var zone = p.PassthroughZone;
+            l4Routes.Add(L4Route(PassthroughPattern(zone), known.Where(h => h.EndsWith("." + zone, StringComparison.OrdinalIgnoreCase)).ToList(), p));
+        }
+        if (CatchAll(passthrough) is { } catchAll)
+            l4Routes.Add(L4Route(AnyServerName, known, catchAll));
+        return new Dictionary<string, object?> { ["wrapper"] = "layer4", ["routes"] = l4Routes };
+
+        // The server names of the pattern, except those a host route has (the sni matcher reads *.example.com as Caddy's host matcher does).
+        static Dictionary<string, object?> L4Route(string pattern, List<string> except, RouteConfig p)
+        {
+            var match = new Dictionary<string, object?>
+            {
+                ["tls"] = new Dictionary<string, object?> { ["sni_regexp"] = new Dictionary<string, object?> { ["pattern"] = pattern } }
+            };
+            if (except.Count > 0)
+                match["not"] = new[] { new Dictionary<string, object?> { ["tls"] = new Dictionary<string, object?> { ["sni"] = except } } };
+            return new Dictionary<string, object?>
+            {
+                ["match"] = new[] { match },
+                ["handle"] = new[]
+                {
+                    new Dictionary<string, object?>
+                    {
+                        ["handler"] = "proxy",
+                        ["upstreams"] = new[] { new Dictionary<string, object?> { ["dial"] = new[] { p.PassthroughUpstream!.Trim() } } }
+                    }
+                }
+            };
+        }
+    }
+
+    /// <summary>Plain HTTP for the names below a passthrough zone, to the route's HTTP upstream (the visitor's Host header goes along).</summary>
+    private static Dictionary<string, object?> BuildPassthroughHttpRoute(RouteConfig route) => new()
+    {
+        ["match"] = new[]
+        {
+            new Dictionary<string, object?>
+            {
+                ["protocol"] = "http",
+                ["vars_regexp"] = new Dictionary<string, object?>
+                {
+                    ["{http.request.host}"] = new Dictionary<string, object?> { ["pattern"] = PassthroughPattern(route.PassthroughZone) }
+                }
+            }
+        },
+        ["handle"] = PassthroughHttpHandlers(route),
+        ["terminal"] = true
+    };
+
+    private static object[] PassthroughHttpHandlers(RouteConfig route) =>
+    [
+        // Caddy announces HTTP/3 on :443 in every answer; for these names that is the upstream's business (Caddy's QUIC has no certificate for them).
+        new Dictionary<string, object?>
+        {
+            ["handler"] = "headers",
+            ["response"] = new Dictionary<string, object?> { ["deferred"] = true, ["delete"] = new[] { "Alt-Svc" } }
+        },
+        BuildProxy(route, route.Upstream!, toRouteUpstream: true)
+    ];
 
     /// <summary>The page of the "notfound" mode for unknown hosts. Fixed text: Caddy fills placeholders into a body, so nothing from outside goes in.</summary>
     internal const string NotFoundPage =

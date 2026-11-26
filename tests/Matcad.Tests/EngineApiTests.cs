@@ -56,7 +56,7 @@ public sealed class EngineApiTests(PlatformFactory site) : IClassFixture<Platfor
             Assert.Equal(
                 ["id", "name", "host", "wildcard", "upstream", "insecureSkipVerify", "fallbackUrl", "redirectPermanent", "authenticationId",
                  "providerId", "acmeEmail", "enabled", "allowEmbedding", "listenPort", "upstreamHost", "upstreamHeaders", "requireHeader", "allowedIps",
-                 "managedBy", "binding"],
+                 "managedBy", "binding", "target", "passthroughUpstream", "catchAll", "responseHeaders"],
                 Names(doc.RootElement.GetProperty("route")));
             // Added for Mattiverse: the app whose web.route binding the route is, null for any other route.
             Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("route").GetProperty("binding").ValueKind);
@@ -68,7 +68,7 @@ public sealed class EngineApiTests(PlatformFactory site) : IClassFixture<Platfor
             var route = doc.RootElement.EnumerateArray().Single(r => r.GetProperty("host").GetString() == "pin.example.com");
             Assert.Equal(
                 ["id", "name", "host", "wildcard", "upstream", "fallbackUrl", "authenticationId", "providerId", "enabled", "allowEmbedding",
-                 "listenPort", "upstreamHost", "upstreamHeaders", "requireHeader", "allowedIps", "managedBy", "binding", "source", "sourceDetail", "editable",
+                 "listenPort", "upstreamHost", "upstreamHeaders", "requireHeader", "allowedIps", "managedBy", "binding", "target", "passthroughUpstream", "catchAll", "responseHeaders", "source", "sourceDetail", "editable",
                  "certKind", "certSubject"],
                 Names(route));
             Assert.Equal(JsonValueKind.Null, route.GetProperty("binding").ValueKind);

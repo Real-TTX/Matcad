@@ -13,7 +13,7 @@ public record RouteForm(
     string? AcmeEmail, bool Enabled, string? Name, bool AllowEmbedding, int? ListenPort,
     string? UpstreamHost = null, IReadOnlyList<HeaderPair>? UpstreamHeaders = null,
     HeaderPair? RequireHeader = null, IReadOnlyList<string>? AllowedIps = null,
-    RouteExtras? Options = null);
+    RouteExtras? Options = null, string? PassthroughUpstream = null, bool PassthroughCatchAll = false);
 
 /// <summary>The options only the edit page sets (the REST API keeps what the route has). Null in a <see cref="RouteForm"/>: leave them as
 /// the route has them.</summary>
@@ -33,6 +33,7 @@ public static partial class RouteEditor
     /// <summary>Checks the form and copies it onto <paramref name="route"/>. Returns an error message, or null on success (then the route is changed).</summary>
     public static string? Apply(RouteForm form, RouteConfig route)
     {
+        if (!string.IsNullOrWhiteSpace(form.PassthroughUpstream)) return ApplyPassthrough(form, route);
         var listenPort = form.ListenPort is > 0 ? form.ListenPort : null;
         var host = (form.Host ?? "").Trim().ToLowerInvariant();
         var upstream = form.Upstream?.Trim();
@@ -177,7 +178,83 @@ public static partial class RouteEditor
         route.HealthPath = probe.HealthPath;
         route.HealthIntervalSeconds = probe.HealthIntervalSeconds;
         route.HealthStatus = probe.HealthStatus;
+        route.PassthroughUpstream = null;
+        route.PassthroughCatchAll = false;
         return null;
+    }
+
+    /// <summary>The value of <c>target</c> (API) and of the page's Target for a TLS passthrough route.</summary>
+    public const string PassthroughTarget = "passthrough";
+
+    /// <summary>
+    /// A TLS passthrough route (<see cref="RouteConfig.PassthroughUpstream"/>): the host is <c>*.zone</c> and stands for every name below the zone
+    /// at any depth, the TLS upstream is host:port (the connection is handed on as it is: no scheme, no path), the plain-HTTP upstream is
+    /// optional. Caddy never sees the requests on 443, so nothing that works on a request (authentication, guards, headers, locations,
+    /// options) can apply: authentication and guards are refused (a client must not think they hold), the options are dropped.
+    /// </summary>
+    private static string? ApplyPassthrough(RouteForm form, RouteConfig route)
+    {
+        if (form.ListenPort is > 0) return "A passthrough route has a host, not a port.";
+        var host = (form.Host ?? "").Trim().ToLowerInvariant().TrimEnd('.');
+        var zone = host.StartsWith("*.") ? host[2..] : host;
+        if (zone.Length == 0) return "Host is required.";
+        if (!IsHostName(zone) || !zone.Contains('.'))
+            return "The host of a passthrough route is *. and a domain, for example *.my.example.com: it covers every name below that domain, at any depth.";
+        var tls = form.PassthroughUpstream!.Trim();
+        if (!IsPassthroughUpstream(tls))
+            return "The TLS upstream of a passthrough route is host:port, for example backend:8443 (no scheme or path: the connection is handed on as it is).";
+        var upstream = form.Upstream?.Trim();
+        if (!string.IsNullOrEmpty(upstream) && !IsUpstream(upstream))
+            return "The HTTP upstream must look like backend:8080 or http://backend:8080.";
+        if (form.AuthenticationId is > 0)
+            return "A passthrough route cannot have an authentication: Caddy does not see its requests on HTTPS.";
+        if (form.RequireHeader != null || form.AllowedIps is { Count: > 0 } || !string.IsNullOrWhiteSpace(form.UpstreamHost) || form.UpstreamHeaders is { Count: > 0 })
+            return "A passthrough route cannot have guards or headers for the upstream: Caddy does not see its requests on HTTPS. Remove them (send null).";
+
+        var fresh = new RouteConfig();
+        route.Name = !string.IsNullOrWhiteSpace(form.Name) ? form.Name.Trim() : "*." + zone;
+        route.Host = "*." + zone;
+        route.Wildcard = false; // no certificate: the wildcard of a passthrough route is not a DNS-01 one
+        route.ListenPort = null;
+        route.PassthroughUpstream = tls;
+        route.PassthroughCatchAll = form.PassthroughCatchAll;
+        route.Upstream = string.IsNullOrEmpty(upstream) ? null : upstream;
+        route.InsecureSkipVerify = false;
+        route.AllowEmbedding = false;
+        route.FallbackUrl = null;
+        route.RedirectPermanent = false;
+        route.AuthenticationId = null;
+        route.ProviderId = null;
+        route.AcmeEmail = null;
+        route.Enabled = form.Enabled;
+        route.UpstreamHost = null;
+        route.UpstreamHeaders = new();
+        route.RequireHeader = null;
+        route.AllowedIps = new();
+        route.BlockedIps = new();
+        route.RedirectKeepPath = false;
+        route.RedirectKeepMethod = false;
+        route.Hsts = false;
+        route.Compress = false;
+        route.BlockExploits = false;
+        route.ResponseHeaders = new();
+        route.Locations = new();
+        route.ExtraUpstreams = new();
+        route.LoadBalancing = fresh.LoadBalancing;
+        route.HealthPath = null;
+        route.HealthIntervalSeconds = fresh.HealthIntervalSeconds;
+        route.HealthStatus = fresh.HealthStatus;
+        return null;
+    }
+
+    /// <summary>host:port with a port 1-65535: what the layer4 proxy of a passthrough route dials.</summary>
+    public static bool IsPassthroughUpstream(string value)
+    {
+        if (value.Contains("://") || !HostAndPort().IsMatch(value)) return false;
+        var colon = value.LastIndexOf(':');
+        if (colon < 0 || value.EndsWith(']')) return false;
+        return int.TryParse(value[(colon + 1)..], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var port)
+               && port is >= 1 and <= 65535;
     }
 
     /// <summary>The options a route has now.</summary>

@@ -24,7 +24,7 @@ public class IndexModel : PageModel
     private Dictionary<string, string> _wildcardParents = new();
 
     public CertificatePlanner.Coverage Cert(RouteConfig r) =>
-        CertificatePlanner.ForHost(r.Host, _wildcardParents);
+        r.IsPassthrough ? CertificatePlanner.PassthroughCoverage : CertificatePlanner.ForHost(r.Host, _wildcardParents);
 
     public class DomainGroup
     {
