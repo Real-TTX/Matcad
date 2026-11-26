@@ -35,7 +35,7 @@ public class IndexModel : PageModel
 
     /// <summary>Certificate coverage for a route (computed against all routes, not the filtered view).</summary>
     public CertificatePlanner.Coverage Cert(RouteConfig r) =>
-        CertificatePlanner.ForHost(r.Host, _wildcardParents);
+        r.IsPassthrough ? CertificatePlanner.PassthroughCoverage : CertificatePlanner.ForHost(r.Host, _wildcardParents);
 
     public void OnGet()
     {

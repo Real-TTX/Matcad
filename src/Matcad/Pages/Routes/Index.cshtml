@@ -61,7 +61,12 @@
                             <tr class="mat-group__item @(r.Enabled ? "" : "mc-off")">
                                 <td data-label="Host"><partial name="_RouteName" model="new RouteNameModel(r, Model.SubLabel(r.Host), group.BaseDomain)" /></td>
                                 <td data-label="Target" class="mat-hide-sm mat-mono mat-text-break">
-                                    @if (!string.IsNullOrEmpty(r.Upstream))
+                                    @if (r.IsPassthrough)
+                                    {
+                                        <span title="HTTPS is handed on unopened">TLS @r.PassthroughUpstream</span>
+                                        @if (!string.IsNullOrEmpty(r.Upstream)) { <br /><span class="mat-muted" title="Plain HTTP for these names">HTTP @r.Upstream</span> }
+                                    }
+                                    else if (!string.IsNullOrEmpty(r.Upstream))
                                     {
                                         @r.Upstream
                                         @if (r.ExtraUpstreams.Count > 0)
@@ -106,6 +111,9 @@
                                         case CertificatePlanner.CertKind.Covered:
                                             <span class="mat-pill mat-pill--plain" title="Covered by a wildcard certificate">@Ui.Icon("shield")@cert.Subject</span>
                                             break;
+                                        case CertificatePlanner.CertKind.Passthrough:
+                                            <span class="mat-pill mat-pill--plain" title="TLS passthrough: the upstream shows its own certificate">The upstream's</span>
+                                            break;
                                         case CertificatePlanner.CertKind.Internal:
                                             <span class="mat-pill mat-pill--plain" title="Caddy internal CA (localhost/IP)">internal</span>
                                             break;
@@ -124,7 +132,7 @@
                                 </td>
                                 <td class="mat-table__cell-actions">
                                     <div class="mat-table__actions">
-                                        @if (!r.Wildcard && !string.IsNullOrWhiteSpace(r.Host))
+                                        @if (!r.Wildcard && !r.IsPassthrough && !string.IsNullOrWhiteSpace(r.Host))
                                         {
                                             <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm mat-hide-sm" href="/Statistics?host=@Uri.EscapeDataString(r.Host)" aria-label="Requests to @r.Host" data-tip="Requests">@Ui.Icon("bar-chart")</a>
                                             <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm mat-hide-sm" href="https://@r.Host" target="_blank" rel="noopener" aria-label="Open @r.Host" data-tip="Open">@Ui.Icon("external")</a>

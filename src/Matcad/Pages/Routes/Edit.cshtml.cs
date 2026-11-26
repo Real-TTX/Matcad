@@ -22,9 +22,14 @@ public class EditModel : PageModel
     [BindProperty] public string Host { get; set; } = "";
     /// <summary>"single" or "wildcard" - chosen explicitly when creating a route.</summary>
     [BindProperty] public string RouteType { get; set; } = "single";
-    /// <summary>"proxy" (reverse-proxy to an upstream) or "redirect" (302/301 to a URL).</summary>
+    /// <summary>"proxy" (reverse-proxy to an upstream), "redirect" (302/301 to a URL) or "passthrough" (TLS handed on by its server name).</summary>
     [BindProperty] public string Target { get; set; } = "proxy";
     [BindProperty] public string? Upstream { get; set; }
+    /// <summary>Passthrough: where TLS for the names below the zone goes (host:port), and where their plain HTTP goes (optional).</summary>
+    [BindProperty] public string? PassthroughUpstream { get; set; }
+    [BindProperty] public string? PassthroughHttpUpstream { get; set; }
+    /// <summary>Passthrough: also take every name no other route serves (on 443 and 80).</summary>
+    [BindProperty] public bool PassthroughCatchAll { get; set; }
     [BindProperty] public bool InsecureSkipVerify { get; set; }
     // --- Several upstreams: one more per line, the policy, and the active health check (an empty path = none).
     [BindProperty] public string? ExtraUpstreamsText { get; set; }
@@ -129,6 +134,12 @@ public class EditModel : PageModel
             LocationRows = r.Locations.Select(l => new LocationRow(l.Path,
                 l.Upstream != null ? (l.StripPath ? "proxy-strip" : "proxy") : l.RedirectCode.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 l.Upstream ?? l.RedirectUrl ?? "")).ToList();
+            if (r.IsPassthrough)
+            {
+                Target = RouteEditor.PassthroughTarget;
+                PassthroughUpstream = r.PassthroughUpstream; PassthroughHttpUpstream = r.Upstream; Upstream = null;
+                PassthroughCatchAll = r.PassthroughCatchAll;
+            }
         }
         else if (!string.IsNullOrWhiteSpace(Sub))
         {
@@ -148,6 +159,8 @@ public class EditModel : PageModel
         // Work on a copy: a rejected form must not leave half-applied changes in the stored route.
         // A route that another tool (Mattiverse) writes keeps its mark when it is edited by hand, and so does the route of a binding (web.route).
         var route = new RouteConfig { Id = existing?.Id ?? 0, ManagedBy = existing?.ManagedBy, Binding = existing?.Binding };
+        var passthrough = Target == RouteEditor.PassthroughTarget;
+        if (passthrough) return await SavePassthroughAsync(route);
         var (access, accessError) = ReadAccess(existing);
         if (accessError != null) return Fail(accessError);
         var healthStatus = RouteBalancing.ParseStatus(HealthStatus);
@@ -193,6 +206,23 @@ public class EditModel : PageModel
 
         if (warnings.Count > 0) TempData["FlashWarn"] = string.Join(" ", warnings);
 
+        await ApplyAndFlash($"Route '{route.Host}' saved.");
+        return RedirectToPage("Index");
+    }
+
+    /// <summary>A passthrough route: host, the two upstreams and the switch. Caddy never sees its requests on HTTPS, so the rest of the form
+    /// (authentication, guards, headers, locations, options; hidden for this target) is left out.</summary>
+    private async Task<IActionResult> SavePassthroughAsync(RouteConfig route)
+    {
+        if (string.IsNullOrWhiteSpace(PassthroughUpstream)) return Fail("Please enter the TLS upstream (host:port).");
+        var form = new RouteForm(Host, false, false, PassthroughHttpUpstream, false, null, false, null, null, null, Enabled, Name, false, ListenPort: null,
+            PassthroughUpstream: PassthroughUpstream, PassthroughCatchAll: PassthroughCatchAll);
+        if (PassthroughCatchAll && _store.Routes.Any(r => r.PassthroughCatchAll && r.IsPassthrough && r.Id != route.Id))
+            return Fail("Another passthrough route already takes the names no route serves.");
+        var error = RouteEditor.Apply(form, route);
+        if (error != null) return Fail(error);
+        if (!_store.TryUpsertRoute(route, User.GetUserId(), updateSameTarget: false))
+            return Fail($"A route for '{route.Host}' already exists.");
         await ApplyAndFlash($"Route '{route.Host}' saved.");
         return RedirectToPage("Index");
     }

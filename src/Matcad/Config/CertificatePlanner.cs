@@ -12,7 +12,11 @@ namespace Matcad.Config;
 /// </summary>
 public static class CertificatePlanner
 {
-    public enum CertKind { Wildcard, Covered, Individual, Internal }
+    /// <summary>Passthrough: a TLS passthrough route, whose upstream shows its own certificate (Caddy has none for it).</summary>
+    public enum CertKind { Wildcard, Covered, Individual, Internal, Passthrough }
+
+    /// <summary>The coverage of a passthrough route.</summary>
+    public static readonly Coverage PassthroughCoverage = new(CertKind.Passthrough, "passthrough");
 
     public record Coverage(CertKind Kind, string Subject);
 
@@ -48,12 +52,13 @@ public static class CertificatePlanner
     }
 
     public static Coverage ForRoute(RouteConfig route, IEnumerable<RouteConfig> all) =>
-        ForHost(route.Host, WildcardParents(all));
+        route.IsPassthrough ? PassthroughCoverage : ForHost(route.Host, WildcardParents(all));
 
     /// <summary>The certificates Caddy will actually manage for the enabled routes.</summary>
     public static CertPlan Plan(IEnumerable<RouteConfig> all, IEnumerable<ProviderConfig> providers)
     {
-        var enabled = all.Where(r => r.Enabled && !string.IsNullOrWhiteSpace(r.Host)).ToList();
+        // A passthrough route gets no certificate from Caddy.
+        var enabled = all.Where(r => r.Enabled && !r.IsPassthrough && !string.IsNullOrWhiteSpace(r.Host)).ToList();
         var wp = WildcardParents(enabled);
 
         var wildcards = new List<WildcardCert>();

@@ -21,6 +21,8 @@
         @if (r.IsDerived) {<span>@own</span>} else {<a asp-page="/Routes/Edit" asp-route-id="@r.Id">@own</a>}@if (rest != null) {<span class="mat-muted">@rest</span>}
     </span>
     @if (r.Wildcard) { <span class="mat-tag">Wildcard</span> }
+    @if (r.IsPassthrough) { <span class="mat-tag" title="Every name below the domain, at any depth: HTTPS is handed on unopened">Passthrough</span> }
+    @if (r.IsPassthrough && r.PassthroughCatchAll) { <span class="mat-tag" title="Also takes every name no other route serves">Catch-all</span> }
     @if (r.Source == "system") { <span class="mat-tag" title="Matcad self-exposure">System</span> }
     else if (r.Source == "docker") { <span class="mat-tag" title="From Docker container @r.SourceDetail">Docker</span> }
     @Ui.ManagedBy(r.ManagedBy)

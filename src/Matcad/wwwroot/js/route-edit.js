@@ -12,6 +12,7 @@
   try { wildcardParents = JSON.parse(form.getAttribute('data-wildcard-parents') || '[]'); } catch (e) { /* no wildcard known */ }
 
   var routeType = function () { var on = form.querySelector('input[name="RouteType"]:checked'); return on ? on.value : 'single'; };
+  var target = function () { var on = form.querySelector('input[name="Target"]:checked'); return on ? on.value : 'proxy'; };
   var parentOf = function (h) { var i = h.indexOf('.'); return i > 0 ? h.slice(i + 1) : ''; };
 
   // Warn when a single host (subdomain or apex) is not covered by any wildcard route, so it would get its own individual certificate.
@@ -23,7 +24,7 @@
     // A subdomain (3+ labels) needs *.<immediate parent>; an apex (2 labels) is folded into its own *.<host> certificate.
     var base = labels >= 3 ? parentOf(h) : h;
     var covered = wildcardParents.some(function (p) { return p.toLowerCase() === base; });
-    if (routeType() === 'single' && labels >= 2 && h.indexOf('*.') !== 0 && !internal && !covered) {
+    if (target() !== 'passthrough' && routeType() === 'single' && labels >= 2 && h.indexOf('*.') !== 0 && !internal && !covered) {
       $('wildcard-nudge-text').textContent =
         'No wildcard covers "' + h + '", so it gets a certificate of its own. A *.' + base + ' wildcard route would cover it.';
       nudge.setAttribute('data-parent', base);
@@ -36,7 +37,13 @@
   }
 
   function applyRouteType() {
-    if (routeType() === 'wildcard') {
+    if (target() === 'passthrough') {
+      // A passthrough zone: every name below the domain, at any depth. No certificate, so no type and no nudge.
+      var z = host.value.trim();
+      if (z && z.indexOf('*.') !== 0) { host.value = '*.' + z.replace(/^[*.]+/, ''); }
+      host.placeholder = '*.my.example.com';
+      $('host-hint').textContent = 'Every name below the domain, at any depth. No certificate from Caddy.';
+    } else if (routeType() === 'wildcard') {
       // Make the wildcard explicit: the host starts with "*.".
       var h = host.value.trim();
       if (h.indexOf('*.') !== 0) { host.value = '*.' + h.replace(/^[*.]+/, ''); }
@@ -73,7 +80,7 @@
     else { preset.value = '__other__'; urlGroup.hidden = false; }
   }
 
-  Array.prototype.forEach.call(form.querySelectorAll('input[name="RouteType"]'), function (r) { r.addEventListener('change', applyRouteType); });
+  Array.prototype.forEach.call(form.querySelectorAll('input[name="RouteType"], input[name="Target"]'), function (r) { r.addEventListener('change', applyRouteType); });
   host.addEventListener('input', checkWildcard);
   preset.addEventListener('change', applyPreset);
   applyRouteType();

@@ -35,15 +35,18 @@ public static class MatcadApi
         long? AuthenticationId, long? ProviderId, string? AcmeEmail, bool Enabled, string? Name,
         bool AllowEmbedding = false, int? ListenPort = null,
         JsonElement UpstreamHost = default, JsonElement UpstreamHeaders = default,
-        JsonElement RequireHeader = default, JsonElement AllowedIps = default, string? ManagedBy = null);
+        JsonElement RequireHeader = default, JsonElement AllowedIps = default, string? ManagedBy = null,
+        string? PassthroughUpstream = null, JsonElement ResponseHeaders = default, bool? CatchAll = null);
     public record BasicUserInput(string Username, string? Password);
     public record AuthInput(long? Id, string Name, string Type, List<BasicUserInput>? Users,
         string? ManagedBy = null);
     public record SettingsInput(string? BaseDomain, string? AcmeEmail, string? MatcadHost, string? PortalMode,
         int? AcmePropagationDelaySeconds, int? AcmePropagationTimeoutSeconds, bool? SetupCompleted = null);
 
-    /// <summary>"routeGuards": the route fields upstreamHost, upstreamHeaders, requireHeader and allowedIps.</summary>
-    public static readonly string[] Capabilities = ["routeGuards"];
+    /// <summary>"routeGuards": the route fields upstreamHost, upstreamHeaders, requireHeader and allowedIps. "responseHeaders": the route field
+    /// responseHeaders. "passthrough": the target "passthrough" with passthroughUpstream (TLS passed on by SNI, caddy-l4 in the Caddy image).
+    /// "passthroughCatchAll": catchAll on a passthrough route (the names no route serves go to it too).</summary>
+    public static readonly string[] Capabilities = ["routeGuards", "responseHeaders", "passthrough", "passthroughCatchAll"];
 
     public static void MapMatcadApi(this WebApplication app)
     {
@@ -195,6 +198,10 @@ public static class MatcadApi
                     allowedIps = r.AllowedIps,
                     managedBy = r.ManagedBy,
                     binding = r.Binding?.Consumer,
+                    target = TargetOf(r),
+                    passthroughUpstream = r.PassthroughUpstream,
+                    catchAll = r.PassthroughCatchAll,
+                    responseHeaders = ResponseHeadersOf(r),
                     source = r.Source ?? "manual",
                     sourceDetail = r.SourceDetail,
                     editable = r.Source == null,
@@ -211,9 +218,18 @@ public static class MatcadApi
         {
             // Edit a copy: a rejected request must not leave half-applied changes in the stored route.
             var route = new RouteConfig { Id = inp.Id is > 0 ? inp.Id.Value : 0 };
+            // target "passthrough" needs passthroughUpstream, and passthroughUpstream belongs to that target only.
+            var passthrough = string.Equals(inp.Target?.Trim(), RouteEditor.PassthroughTarget, StringComparison.OrdinalIgnoreCase);
+            if (passthrough && string.IsNullOrWhiteSpace(inp.PassthroughUpstream))
+                return Results.BadRequest(new { error = "passthroughUpstream: a passthrough route needs its TLS upstream (host:port)." });
+            if (!passthrough && !string.IsNullOrWhiteSpace(inp.PassthroughUpstream))
+                return Results.BadRequest(new { error = "passthroughUpstream: only a route with \"target\": \"passthrough\" has one." });
+            if (!passthrough && inp.CatchAll == true)
+                return Results.BadRequest(new { error = "catchAll: only a route with \"target\": \"passthrough\" takes the unmatched names." });
             var form = new RouteForm(inp.Host, inp.Wildcard, string.Equals(inp.Target, "redirect", StringComparison.OrdinalIgnoreCase),
                 inp.Upstream, inp.InsecureSkipVerify, inp.FallbackUrl, inp.RedirectPermanent, inp.AuthenticationId,
-                inp.ProviderId, inp.AcmeEmail, inp.Enabled, inp.Name, inp.AllowEmbedding, inp.ListenPort);
+                inp.ProviderId, inp.AcmeEmail, inp.Enabled, inp.Name, inp.AllowEmbedding, inp.ListenPort,
+                PassthroughUpstream: passthrough ? inp.PassthroughUpstream : null);
             var error = RouteEditor.Apply(form, route);
             if (error != null) return Results.BadRequest(new { error });
 
@@ -223,13 +239,25 @@ public static class MatcadApi
             var replaced = s.FindRouteToReplace(route);
             var accessError = RouteAccessFields.Resolve(inp, replaced, out var access);
             if (accessError != null) return Results.BadRequest(new { error = accessError });
+            // responseHeaders: missing keeps what the route has, null or [] removes them all, a list replaces them.
+            var headersError = RouteAccessFields.ResolveResponseHeaders(inp.ResponseHeaders, out var responseHeaders);
+            if (headersError != null) return Results.BadRequest(new { error = headersError });
+            if (passthrough && responseHeaders is { Count: > 0 })
+                return Results.BadRequest(new { error = "responseHeaders: a passthrough route has none, Caddy does not see its answers on HTTPS." });
+            // catchAll: missing keeps what the passthrough route has. One route at most takes the names no route serves.
+            var catchAll = passthrough && (inp.CatchAll ?? replaced?.PassthroughCatchAll ?? false);
+            if (catchAll && s.Routes.Any(r => r.PassthroughCatchAll && r.IsPassthrough && r.Id != (replaced?.Id ?? route.Id)))
+                return Results.Conflict(new { error = "catchAll: another passthrough route already takes the names no route serves." });
+            // The API does not carry the other options of the edit page (blocked IPs, HSTS, ...): the route keeps what it has.
+            var options = replaced is null ? null : RouteEditor.OptionsOf(replaced);
+            if (responseHeaders != null)
+                options = (options ?? RouteEditor.OptionsOf(new RouteConfig())) with { ResponseHeaders = responseHeaders };
             route = new RouteConfig { Id = route.Id };
             error = RouteEditor.Apply(form with
             {
                 UpstreamHost = access.UpstreamHost, UpstreamHeaders = access.UpstreamHeaders,
                 RequireHeader = access.RequireHeader, AllowedIps = access.AllowedIps,
-                // The API does not carry the options of the edit page (blocked IPs, HSTS, ...): the route keeps what it has.
-                Options = replaced is null ? null : RouteEditor.OptionsOf(replaced)
+                Options = options, PassthroughCatchAll = catchAll
             }, route);
             if (error != null) return Results.BadRequest(new { error });
             route.ManagedBy = ResolveManagedBy(inp.ManagedBy, replaced);
@@ -352,8 +380,22 @@ public static class MatcadApi
         managedBy = r.ManagedBy,
         // The app whose web.route binding this route is (null: no binding). Added for Mattiverse: a cleanup of its own routes by managedBy
         // must leave a binding to the platform contract (DELETE /api/bindings/web.route/{app}).
-        binding = r.Binding?.Consumer
+        binding = r.Binding?.Consumer,
+        // Added: "proxy", "redirect" or "passthrough"; the TLS upstream of a passthrough route (null for the others); the headers of the answer
+        // ({name, value}, an empty value = removed). Not secrets: every visitor gets them.
+        target = TargetOf(r),
+        passthroughUpstream = r.PassthroughUpstream,
+        catchAll = r.PassthroughCatchAll,
+        responseHeaders = ResponseHeadersOf(r)
     };
+
+    private static string TargetOf(RouteConfig r) =>
+        r.IsPassthrough ? RouteEditor.PassthroughTarget
+        : string.IsNullOrWhiteSpace(r.Upstream) && !string.IsNullOrWhiteSpace(r.FallbackUrl) ? "redirect"
+        : "proxy";
+
+    private static object[] ResponseHeadersOf(RouteConfig r) =>
+        r.ResponseHeaders.Select(h => (object)new { name = h.Name, value = h.Remove ? "" : h.Value }).ToArray();
 
     private static object[] HeaderNames(RouteConfig r) =>
         r.UpstreamHeaders.Select(h => (object)new { name = h.Name, valueSet = !string.IsNullOrEmpty(h.Value) }).ToArray();

@@ -113,8 +113,22 @@ public class RouteConfig : ConfigEntity
     /// <summary>Host matcher, e.g. app.example.com or *.example.com.</summary>
     public string Host { get; set; } = "";
     public bool Wildcard { get; set; }
-    /// <summary>Reverse-proxy target, e.g. http://backend:8080.</summary>
+    /// <summary>Reverse-proxy target, e.g. http://backend:8080. For a passthrough route the target of plain HTTP (port 80) for its names.</summary>
     public string? Upstream { get; set; }
+    /// <summary>When set, a TLS PASSTHROUGH route: <see cref="Host"/> is <c>*.zone</c> and covers every name below the zone at any depth
+    /// (a.zone, b.a.zone); on 443 Caddy hands such a connection on raw by its TLS server name (SNI), without terminating TLS, to this
+    /// host:port (caddy-l4 listener wrapper), and plain HTTP for those names goes to <see cref="Upstream"/> (no certificate, no redirect
+    /// to HTTPS). Such a route has no certificate, authentication, guard or option. Null for every other route; older files load as null.</summary>
+    public string? PassthroughUpstream { get; set; }
+    /// <summary>A passthrough route that also takes every name no other route serves (a person's own domain that arrives through a tunnel):
+    /// on 443 a TLS connection with a server name that no route of Matcad has goes to <see cref="PassthroughUpstream"/>, on 80 a request for a
+    /// host that no route has goes to <see cref="Upstream"/>. The sites of Matcad always win; a ClientHello without a name is left to Caddy.
+    /// At most one route has it.</summary>
+    public bool PassthroughCatchAll { get; set; }
+    /// <summary>True for a TLS passthrough route (see <see cref="PassthroughUpstream"/>).</summary>
+    [JsonIgnore] public bool IsPassthrough => !string.IsNullOrWhiteSpace(PassthroughUpstream);
+    /// <summary>The zone of a passthrough route: the host without its <c>*.</c> (my.example.com for *.my.example.com).</summary>
+    [JsonIgnore] public string PassthroughZone => Host.StartsWith("*.", StringComparison.Ordinal) ? Host[2..] : Host;
     /// <summary>For HTTPS upstreams: don't verify the backend's TLS certificate
     /// (accept self-signed / invalid certs). Ignored for plain-HTTP upstreams.</summary>
     public bool InsecureSkipVerify { get; set; }

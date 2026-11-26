@@ -43,7 +43,7 @@ else
         <section class="mat-card" aria-labelledby="route-host-title">
             <div class="mat-card__head">@Ui.Icon("route")<h2 class="mat-card__title" id="route-host-title">Host</h2></div>
             <div class="mat-card__body mat-stack">
-                <fieldset class="mat-field mat-fieldset">
+                <fieldset class="mat-field mat-fieldset" data-show-if="#target-proxy" data-show-value="proxy,redirect">
                     <legend class="mat-legend">Type</legend>
                     <div class="mat-choices">
                         <label class="mat-choice">
@@ -109,8 +109,36 @@ else
                             <input type="radio" asp-for="Target" value="redirect" id="target-redirect" />
                             <span class="mat-choice__text"><strong>Redirect</strong><small>Send the visitor to another address</small></span>
                         </label>
+                        <label class="mat-choice">
+                            <input type="radio" asp-for="Target" value="passthrough" id="target-passthrough" />
+                            <span class="mat-choice__text"><strong>TLS passthrough</strong><small>Hand HTTPS on by its name, unopened</small></span>
+                        </label>
                     </div>
                 </fieldset>
+
+                <div class="mat-stack" data-show-if="#target-proxy" data-show-value="passthrough">
+                    <div class="mat-alert mat-alert--info">
+                        @Ui.Icon("info")
+                        <div class="mat-alert__body">
+                            Every name below the domain of the host, at any depth (<code>*.my.example.com</code> covers <code>anna.my.example.com</code> and
+                            <code>app.anna.my.example.com</code>). Caddy hands HTTPS for them on by the name the browser asks for, without opening it:
+                            the upstream shows its own certificate. Caddy gets no certificate for them and does not send plain HTTP to HTTPS.
+                            A route of its own for a name below the domain keeps that name.
+                        </div>
+                    </div>
+                    <div class="mat-form__grid">
+                        <mat-field label="TLS upstream" asp-for="PassthroughUpstream" hint="host:port that speaks TLS itself, for example backend:8443." required>
+                            <input asp-for="PassthroughUpstream" class="mat-input mat-mono" autocapitalize="none" autocomplete="off" spellcheck="false" required data-msg-required="Please enter the TLS upstream (host:port)." />
+                        </mat-field>
+                        <mat-field label="HTTP upstream" asp-for="PassthroughHttpUpstream" hint="Optional. Where plain HTTP (port 80) for these names goes, for example http://backend:8081.">
+                            <input asp-for="PassthroughHttpUpstream" class="mat-input mat-mono" autocapitalize="none" autocomplete="off" spellcheck="false" />
+                        </mat-field>
+                    </div>
+                    <div class="mat-field">
+                        <label class="mat-switch"><input type="checkbox" asp-for="PassthroughCatchAll" /><span class="mat-switch__track"></span><span>Also every name no route serves</span></label>
+                        <span class="mat-hint">For domains of people that point here (a CNAME): HTTPS for a name no route of Matcad has goes to the TLS upstream, plain HTTP for it to the HTTP upstream. Every route of Matcad wins; one route at most.</span>
+                    </div>
+                </div>
 
                 <div class="mat-stack" data-show-if="#target-proxy" data-show-value="proxy">
                     <mat-field label="Upstream" asp-for="Upstream" hint="For example http://backend:8080 or whoami:80." required>
@@ -193,7 +221,7 @@ else
             </div>
         </section>
 
-        <section class="mat-card" aria-labelledby="route-locations-title">
+        <section class="mat-card" aria-labelledby="route-locations-title" data-show-if="#target-proxy" data-show-value="proxy,redirect">
             <div class="mat-card__head">@Ui.Icon("route")<h2 class="mat-card__title" id="route-locations-title">Locations</h2></div>
             <div class="mat-card__body mat-stack">
                 <details class="mat-collapse" open="@(Model.LocationRows.Count > 0)" id="route-locations">
@@ -247,7 +275,7 @@ else
             </div>
         </section>
 
-        <section class="mat-card" aria-labelledby="route-access-title">
+        <section class="mat-card" aria-labelledby="route-access-title" data-show-if="#target-proxy" data-show-value="proxy,redirect">
             <div class="mat-card__head">@Ui.Icon("lock")<h2 class="mat-card__title" id="route-access-title">Access</h2></div>
             <div class="mat-card__body mat-stack">
                 <mat-field label="Authentication" asp-for="AuthenticationId">
@@ -269,7 +297,7 @@ else
             </div>
         </section>
 
-        <section class="mat-card" aria-labelledby="route-response-title">
+        <section class="mat-card" aria-labelledby="route-response-title" data-show-if="#target-proxy" data-show-value="proxy,redirect">
             <div class="mat-card__head">@Ui.Icon("code")<h2 class="mat-card__title" id="route-response-title">Response headers</h2></div>
             <div class="mat-card__body mat-stack">
                 <details class="mat-collapse" open="@(Model.ResponseRows.Count > 0)" id="route-response">
@@ -319,7 +347,7 @@ else
             </div>
         </section>
 
-        <section class="mat-card" aria-labelledby="route-guard-title">
+        <section class="mat-card" aria-labelledby="route-guard-title" data-show-if="#target-proxy" data-show-value="proxy,redirect">
             <div class="mat-card__head">@Ui.Icon("shield")<h2 class="mat-card__title" id="route-guard-title">Guards and upstream</h2></div>
             <div class="mat-card__body mat-stack">
                 <details class="mat-collapse" open="@Model.AccessOpen" id="route-access">
