@@ -22,9 +22,12 @@ public class AccountGuardMiddleware
         var path = context.Request.Path.Value ?? "";
         if (context.User.Identity?.IsAuthenticated == true &&
             !path.Equals("/api", StringComparison.OrdinalIgnoreCase) &&
-            !Exempt.Any(prefix => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+            (!Exempt.Any(prefix => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+             // The form of the Connections area is under /api, but a signed-in administrator posts it with the session cookie (it can remove bindings).
+             || context.Request.Path.StartsWithSegments(MatPlatform.MatConnectionEndpoints.FormPath, StringComparison.OrdinalIgnoreCase)))
         {
-            var setupDone = store.Settings.SetupCompleted;
+            // A settings.json that could not be read says "not set up", but the wizard could not save anything: the way to a backup must stay open.
+            var setupDone = store.Settings.SetupCompleted || store.FailureOf(ConfigStore.SettingsFile) != null;
             if (context.User.MustChangePassword())
             {
                 context.Response.Redirect(context.User.IsAdmin() && !setupDone ? "/Setup?step=account" : "/Account/Profile");

@@ -31,15 +31,11 @@ public class CaddyService
         _geo = geo;
     }
 
-    public string AdminUrl
-    {
-        get
-        {
-            var fromSettings = _store.Settings.CaddyAdminUrl;
-            if (!string.IsNullOrWhiteSpace(fromSettings)) return fromSettings.TrimEnd('/');
-            return (_cfg["Matcad:Caddy:AdminUrl"] ?? "http://caddy:2019").TrimEnd('/');
-        }
-    }
+    /// <summary>The admin API: the address of the settings (when not empty), else <c>Matcad:Caddy:AdminUrl</c> (<c>Matcad__Caddy__AdminUrl</c>), else http://caddy:2019.</summary>
+    public string AdminUrl => CaddyAdminAddress.Resolve(_store.Settings.CaddyAdminUrl, _cfg["Matcad:Caddy:AdminUrl"]);
+
+    /// <summary>The ports of the admin API, which no upstream of a route may dial (<see cref="CaddyAdminAddress.Ports"/>).</summary>
+    public IReadOnlySet<int> AdminPorts => CaddyAdminAddress.Ports(_store.Settings.RawCaddyJson);
 
     public string BuildJson() => BuildNode().ToJsonString(new JsonSerializerOptions { WriteIndented = true });
 
@@ -84,6 +80,13 @@ public class CaddyService
     /// <summary>Regenerates and pushes the config. Returns (success, error?).</summary>
     public async Task<(bool Ok, string? Error)> ApplyAsync(CancellationToken ct = default)
     {
+        // A config file that could not be read loaded as empty: pushing that would take its routes (or settings) off the proxy.
+        if (_store.FailureSummary() is { } failed)
+        {
+            _log.LogWarning("Not pushing to Caddy: {Reason}", failed);
+            return (false, failed);
+        }
+
         // One push at a time, each built when it is its turn: two quick changes cannot reach Caddy in reverse order
         // (and LastApply is the outcome of the push that really came last).
         await _pushLock.WaitAsync(ct);
@@ -99,21 +102,8 @@ public class CaddyService
         }
     }
 
-    /// <summary>True when Caddy's admin API answers (a short timeout: the platform's status must not hang).</summary>
-    public async Task<bool> IsReachableAsync(CancellationToken ct = default)
-    {
-        try
-        {
-            var client = _http.CreateClient();
-            client.Timeout = TimeSpan.FromSeconds(3);
-            using var resp = await client.GetAsync($"{AdminUrl}/config/", HttpCompletionOption.ResponseHeadersRead, ct);
-            return resp.IsSuccessStatusCode;
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or UriFormatException)
-        {
-            return false;
-        }
-    }
+    /// <summary>True when Caddy's admin API answers at all (a short timeout: the platform's status must not hang).</summary>
+    public async Task<bool> IsReachableAsync(CancellationToken ct = default) => (await ProbeAsync(ct)).Reachable;
 
     // Called under _pushLock only.
     private async Task<(bool Ok, string? Error)> PushAsync(CancellationToken ct)
@@ -142,8 +132,8 @@ public class CaddyService
             usedGeo = json.Contains($"\"{GeoMatcher}\"", StringComparison.Ordinal);
             var client = _http.CreateClient();
             client.Timeout = TimeSpan.FromSeconds(15);
-            var content = new StringContent(json, Encoding.UTF8, "application/json");
-            var resp = await client.PostAsync($"{AdminUrl}/load", content, ct);
+            using var content = new StringContent(json, Encoding.UTF8, "application/json");
+            using var resp = await client.PostAsync($"{AdminUrl}/load", content, ct);
             if (resp.IsSuccessStatusCode)
             {
                 _log.LogInformation("Pushed config to Caddy ({Routes} routes).", _store.Routes.Count);
@@ -167,18 +157,31 @@ public class CaddyService
     /// True when Caddy answers but runs the bootstrap config of its image: it was started again (its container recreated, for example when Mattiverse publishes another
     /// port on it, or after a crash) and lost what Matcad pushed. False when it runs Matcad's config, or cannot be asked.
     /// </summary>
-    public async Task<bool> RunsBootstrapConfigAsync(CancellationToken ct = default)
+    public async Task<bool> RunsBootstrapConfigAsync(CancellationToken ct = default) => (await ProbeAsync(ct)).RunsBootstrapConfig;
+
+    /// <summary>The <c>@id</c> of the main server in the generated config: Caddy's <c>/id/</c> endpoint finds it only while Caddy runs Matcad's config.</summary>
+    public const string MainServerId = "matcad-main";
+
+    /// <summary>
+    /// One small request instead of reading the whole running config: <c>GET {admin}/id/matcad-main/listen</c> (the listen addresses of the main server).
+    /// Any HTTP answer means Caddy is reachable. 404 (Caddy knows no such id) or an answer with the bootstrap text means it runs another config than
+    /// Matcad's - the bootstrap Caddyfile of its image after a restart - and needs the config again. Other errors (5xx, 403) say nothing about that.
+    /// </summary>
+    public async Task<CaddyProbe> ProbeAsync(CancellationToken ct = default)
     {
         try
         {
             var client = _http.CreateClient();
             client.Timeout = TimeSpan.FromSeconds(3);
-            var running = await client.GetStringAsync($"{AdminUrl}/config/", ct);
-            return running.Contains(BootstrapAnswer, StringComparison.Ordinal);
+            using var resp = await client.GetAsync($"{AdminUrl}/id/{MainServerId}/listen", ct);
+            if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) return new CaddyProbe(true, true);
+            if (!resp.IsSuccessStatusCode) return new CaddyProbe(true, false);
+            var body = await resp.Content.ReadAsStringAsync(ct);
+            return new CaddyProbe(true, body.Contains(BootstrapAnswer, StringComparison.Ordinal));
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or UriFormatException)
         {
-            return false;
+            return new CaddyProbe(false, false);
         }
     }
 
@@ -200,3 +203,6 @@ public class CaddyService
 
 /// <summary>When Matcad last pushed its config to Caddy and whether Caddy took it.</summary>
 public sealed record CaddyApplyResult(DateTimeOffset At, bool Ok, string? Error);
+
+/// <summary>What one look at Caddy's admin API found: whether it answers, and whether it runs a config other than Matcad's (it needs the config again).</summary>
+public sealed record CaddyProbe(bool Reachable, bool RunsBootstrapConfig);

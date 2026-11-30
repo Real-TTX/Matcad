@@ -270,7 +270,8 @@ public class MatcadSettings
     /// <summary>Show the requests as they arrive: the live log of the dashboard (<c>/logs/stream</c>). Missing in older files = on.
     /// With both logs off Caddy writes no access log at all.</summary>
     public bool LiveLogEnabled { get; set; } = true;
-    public string CaddyAdminUrl { get; set; } = "http://caddy:2019";
+    /// <summary>Caddy's admin API. Empty: <c>Matcad:Caddy:AdminUrl</c> of the configuration, else http://caddy:2019 (<see cref="CaddyAdminAddress.Resolve"/>).</summary>
+    public string CaddyAdminUrl { get; set; } = "";
     /// <summary>Email used for ACME/Let's Encrypt registration.</summary>
     public string AcmeEmail { get; set; } = "";
     /// <summary>Seconds to wait after writing the DNS-01 TXT record before asking the
@@ -310,6 +311,11 @@ public class MatcadSettings
     public RegionPolicy? DefaultRegion { get; set; }
     /// <summary>Show the country of each request in the log and the statistics (looked up in the GeoIP database).</summary>
     public bool LogCountries { get; set; }
+
+    /// <summary>A deep copy (through JSON, so a field added later is copied too). Whoever changes settings changes a copy and saves it: the instance
+    /// the store hands out is read by other requests meanwhile, and keeps its values when the save fails.</summary>
+    public MatcadSettings Clone() =>
+        System.Text.Json.JsonSerializer.Deserialize<MatcadSettings>(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(this)) ?? new MatcadSettings();
 }
 
 /// <summary>A country rule (the GeoIP country of the client address): allow only the listed countries, or block them.</summary>

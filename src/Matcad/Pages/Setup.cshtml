@@ -51,6 +51,12 @@
                 <mat-field label="E-mail address" asp-for="NewEmail" hint="Optional. You can sign in with it, too.">
                     <input asp-for="NewEmail" type="email" class="mat-input" autocomplete="email" autocapitalize="none" data-msg-type="Please enter an address like name@example.com." />
                 </mat-field>
+                @if (!Model.MustChange)
+                {
+                    <mat-field label="Current password" asp-for="CurrentPassword" hint="Only needed for a new password.">
+                        <input asp-for="CurrentPassword" type="password" class="mat-input" autocomplete="current-password" />
+                    </mat-field>
+                }
                 <mat-field label="New password" asp-for="NewPassword" hint="At least 8 characters." required="@Model.MustChange">
                     <input asp-for="NewPassword" type="password" class="mat-input" autocomplete="new-password" autofocus />
                 </mat-field>

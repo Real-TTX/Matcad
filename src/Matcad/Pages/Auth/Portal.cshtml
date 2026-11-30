@@ -25,6 +25,17 @@
         <p class="mat-muted">@text</p>
     </div>
 
+    @if (Model.SignedInAs != null)
+    {
+        @* Signed in already (a protected site can link here to sign out): the way out. *@
+        <form method="post" asp-page-handler="SignOut" class="mat-form">
+            <input type="hidden" name="Auth" value="@Model.Auth" />
+            <div class="mat-alert mat-alert--info" role="status">@Ui.Icon("user")<div class="mat-alert__body">Signed in as <strong>@Model.SignedInAs</strong>.</div></div>
+            <div class="mat-btn-row mat-btn-row--plain">
+                <button type="submit" class="mat-btn mat-btn--block">@Ui.Icon("logout")<span>Sign out</span></button>
+            </div>
+        </form>
+    }
     <form method="post" class="mat-form" novalidate>
         <input type="hidden" asp-for="Auth" />
         <input type="hidden" asp-for="Rd" />

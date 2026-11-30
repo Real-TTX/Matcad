@@ -170,6 +170,7 @@ public class EditModel : PageModel
         var existing = IsNew ? null : _store.Routes.FirstOrDefault(x => x.Id == Id);
         if (!IsNew && existing == null) return RedirectToPage("Index");
         if (existing?.ListenPort > 0) return Fail("Port bindings are managed through the API. Here they can only be deleted.", existing.ListenPort);
+        if (!User.IsAdmin() && IsMatcadHost(existing?.Host)) return Fail(MatcadHostRefused);
 
         // Work on a copy: a rejected form must not leave half-applied changes in the stored route.
         // A route that another tool (Mattiverse) writes keeps its mark when it is edited by hand, and so does the route of a binding (web.route).
@@ -196,8 +197,9 @@ public class EditModel : PageModel
             Options: new RouteExtras(RedirectKeepPath, Hsts, Compress, BlockExploits, RouteGuards.SplitIps(BlockedIpsText), keepMethod, ReadResponseHeaders(), locations, balancing,
                 NoLog: !LogRequests,
                 Region: new RegionPolicy { Mode = RegionMode ?? "default", Countries = RouteGuards.SplitCountries(RegionCountriesText), AllowPrivate = RegionAllowPrivate }));
-        var error = RouteEditor.Apply(form, route);
+        var error = RouteEditor.Apply(form, route, _caddy.AdminPorts);
         if (error != null) return Fail(error);
+        if (!User.IsAdmin() && IsMatcadHost(route.Host)) return Fail(MatcadHostRefused);
         if (!_store.TryUpsertRoute(route, User.GetUserId(), updateSameTarget: false))
             return Fail($"A route for '{route.Host}' already exists.");
 
@@ -246,13 +248,19 @@ public class EditModel : PageModel
             PassthroughUpstream: PassthroughUpstream, PassthroughCatchAll: PassthroughCatchAll);
         if (PassthroughCatchAll && _store.Routes.Any(r => r.PassthroughCatchAll && r.IsPassthrough && r.Id != route.Id))
             return Fail("Another passthrough route already takes the names no route serves.");
-        var error = RouteEditor.Apply(form, route);
+        var error = RouteEditor.Apply(form, route, _caddy.AdminPorts);
         if (error != null) return Fail(error);
         if (!_store.TryUpsertRoute(route, User.GetUserId(), updateSameTarget: false))
             return Fail($"A route for '{route.Host}' already exists.");
         await ApplyAndFlash($"Route '{route.Host}' saved.");
         return RedirectToPage("Index");
     }
+
+    // A manual route of Matcad's own host wins over the system route: whoever sets one up decides what the administrators' sign-in page is.
+    private const string MatcadHostRefused = "Only an administrator can set up a route for Matcad's own host.";
+
+    private bool IsMatcadHost(string? host) =>
+        !string.IsNullOrWhiteSpace(host) && string.Equals(host.Trim(), _store.Settings.MatcadHost?.Trim(), StringComparison.OrdinalIgnoreCase);
 
     private IActionResult Fail(string message, int? portBinding = null)
     {

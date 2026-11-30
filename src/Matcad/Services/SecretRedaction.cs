@@ -15,7 +15,10 @@ public static class SecretRedaction
 
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
-    /// <summary>The config with the secret values replaced, indented. Text that is not valid JSON is not passed on.</summary>
+    /// <summary>
+    /// The config with the secret values replaced, indented. Text that is not valid JSON, or a shape the walk does not expect (the extra JSON of the
+    /// settings can make "dns" a list or "handler" a number), is not passed on: nothing is shown rather than a value that was not checked.
+    /// </summary>
     public static string Redact(string json)
     {
         try
@@ -24,7 +27,7 @@ public static class SecretRedaction
             Walk(node);
             return node?.ToJsonString(Indented) ?? "";
         }
-        catch (JsonException)
+        catch (Exception)
         {
             return "// The configuration could not be read, so it is not shown.";
         }

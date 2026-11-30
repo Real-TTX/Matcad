@@ -25,6 +25,8 @@ public class SetupModel : PageModel
     // --- account ---
     [BindProperty] public string NewUsername { get; set; } = "";
     [BindProperty] public string? NewEmail { get; set; }
+    /// <summary>Needed for a new password unless the password has to be changed anyway (as on the account page): a session alone must not be able to take the account over.</summary>
+    [BindProperty] public string? CurrentPassword { get; set; }
     [BindProperty] public string? NewPassword { get; set; }
     [BindProperty] public string? ConfirmPassword { get; set; }
     // --- domains ---
@@ -85,7 +87,7 @@ public class SetupModel : PageModel
 
         var changePassword = MustChange || !string.IsNullOrEmpty(NewPassword);
         if (changePassword &&
-            AuthService.ValidatePasswordChange(user, requireCurrent: false, null, NewPassword, ConfirmPassword) is { } passwordError)
+            AuthService.ValidatePasswordChange(user, requireCurrent: !MustChange, CurrentPassword, NewPassword, ConfirmPassword) is { } passwordError)
             return Stay("account", passwordError);
 
         var username = string.IsNullOrWhiteSpace(NewUsername) ? user.Username : NewUsername.Trim();
@@ -106,7 +108,7 @@ public class SetupModel : PageModel
         if ((baseDomain.Length > 0 && !RouteEditor.IsHostName(baseDomain)) || (matcadHost.Length > 0 && !RouteEditor.IsHostName(matcadHost)))
             return Stay("domains", "Domains must be plain names like example.com (no http://, path or port).");
 
-        var s = _store.Settings;
+        var s = _store.Settings.Clone();
         s.BaseDomain = baseDomain;
         s.MatcadHost = matcadHost;
         s.SystemRouteEnabled = SystemRouteEnabled;
@@ -144,7 +146,7 @@ public class SetupModel : PageModel
         _store.UpsertProvider(new ProviderConfig { Name = ProviderName.Trim(), Type = module, Credentials = creds }, User.GetUserId());
 
         // Persist the DNS-01 propagation tuning (recommended for slow providers).
-        var s = _store.Settings;
+        var s = _store.Settings.Clone();
         s.AcmePropagationDelaySeconds = PropagationDelay < 0 ? 0 : PropagationDelay;
         s.AcmePropagationTimeoutSeconds = PropagationTimeout < 0 ? -1 : PropagationTimeout;
         _store.SaveSettings(s);
@@ -178,7 +180,7 @@ public class SetupModel : PageModel
     /// push the current config to Caddy. Idempotent.</summary>
     private async Task MarkComplete()
     {
-        var s = _store.Settings;
+        var s = _store.Settings.Clone();
         if (!s.SetupCompleted) { s.SetupCompleted = true; _store.SaveSettings(s); }
         await _caddy.ApplyAsync();
     }

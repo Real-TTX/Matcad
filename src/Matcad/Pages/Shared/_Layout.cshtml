@@ -1,4 +1,5 @@
 @inject Toolkit Toolkit
+@inject Matcad.Config.ConfigStore ConfigStore
 @{
     // A page fills these in: Title, PageSub (one line under the title), Crumbs (the breadcrumb below the app name, see Crumbs.Of) and Width ("narrow" for a form).
     var isAdmin = User.IsInRole("Admin");
@@ -123,6 +124,14 @@
                 @if (!string.IsNullOrEmpty(flashWarn))
                 {
                     <div class="mat-alert mat-alert--warning" role="alert">@Ui.Icon("alert")<div class="mat-alert__body">@flashWarn</div></div>
+                }
+                @if (isAdmin)
+                {
+                    @* A config file that could not be read: Matcad sends nothing to Caddy and refuses changes to it (ConfigStore). *@
+                    foreach (var failure in ConfigStore.Failures)
+                    {
+                        <div class="mat-alert mat-alert--danger" role="alert">@Ui.Icon("alert")<div class="mat-alert__body">@failure.Message</div></div>
+                    }
                 }
 
                 <div class="mat-page__head">

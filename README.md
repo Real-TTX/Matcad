@@ -72,7 +72,12 @@ lose the YAML-in-your-head part.
   everything, users work with routes and authentications (not settings, users or
   DNS provider credentials)
 - A **Matcad login portal** (Caddy `forward_auth`) with its own users and
-  **per-domain branding** (title, colour, logo, welcome text, logo position)
+  **per-domain branding** (title, colour, logo, welcome text, logo position); a signed-in
+  visitor signs out on the same page (`/auth/portal?auth=<id>`), and the sign-in cookie is
+  never passed on to the site behind
+- **Password guessing is slowed down** per account and per client (a held-back attempt
+  answers `429`); a browser that signed in to the account before still gets in, so nobody
+  can lock you out by guessing your name
 - Choose how unauthenticated visitors see it: **inline** on the site, a **redirect**
   to a login host, or a plain **401**
 
@@ -97,7 +102,8 @@ lose the YAML-in-your-head part.
   auth, and keep anything unmappable as raw passthrough (the running Caddy reads the
   Caddyfile, so it has to be reachable; routes are checked like on the route page)
 - **Docker discovery**: turn running containers into routes via labels
-- **Backup / restore** in Matcad's own format, plus a raw Caddy-JSON escape hatch
+- **Backup / restore** in Matcad's own format, plus a raw Caddy-JSON escape hatch; a backup is
+  checked before it replaces anything, and the Caddy admin address of this installation stays
 
 **DNS providers**
 - netcup, Cloudflare, DigitalOcean, Hetzner, Route53, Gandi, deSEC and OVH baked in,
@@ -417,7 +423,14 @@ Everything else is configured in the UI under *Settings* and stored on the data
 volume; an update keeps all of it, including databases from older versions: the
 schema is upgraded on start (an old `admin` / `admin` account has to pick a new
 password then). `Matcad__ApiKey` enables the REST API, `Matcad__Port` changes
-the UI port.
+the UI port, `Matcad__Caddy__AdminUrl` names Caddy's admin API (default
+`http://caddy:2019`; the *Caddy admin address* of the settings wins when it is filled in).
+No route can lead to Caddy's admin port (`2019`): it would publish the whole proxy config.
+
+A config file on the volume that cannot be read (broken JSON) is never written over: Matcad
+keeps a copy (`<name>.corrupt-<time>`), shows administrators which file it is, sends nothing
+to Caddy and refuses changes to it until the file is fixed and Matcad restarted, or a backup
+is restored.
 
 ## The `/data` volume
 

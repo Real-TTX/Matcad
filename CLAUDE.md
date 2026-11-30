@@ -50,8 +50,9 @@ src/Matcad
   Services/             Caddy config generator + admin client, login throttle, forward-auth tokens, log ingest (+ RecentTraffic, RequestLogMaintenance),
                         Docker discovery (DockerService over DockerEngineClient: one GET containers/json on HttpClient, unix:// tcp:// http(s):// npipe://),
                         Caddyfile import (CaddyfileAdapter = POST /adapt of the running Caddy; CaddyfileImporter maps, BuildRoute = RouteEditor.Apply),
-                        ProxyMonitor / ProxyStatusService (Caddy reachability every 10 s - a Caddy that runs the bootstrap Caddyfile again (restarted, its
-                        container recreated) gets the config pushed again -, certificate checks, upstream errors for the platform tiles),
+                        ProxyMonitor / ProxyStatusService (Caddy reachability every 10 s with one small request, `GET {admin}/id/matcad-main/listen`
+                        (`CaddyService.ProbeAsync`; the main server has `"@id": "matcad-main"`): 404 = Caddy runs another config (the bootstrap Caddyfile
+                        again: restarted, its container recreated) and gets the config pushed again -, certificate checks, upstream errors for the platform tiles),
                         RequestLogQueries (dashboard + statistics: pages never hold the DbContext), AuditLog (who changed what),
                         UpstreamHealthService (health checks of the routes for the routes list),
                         GeoIpDatabase (the country database: file, checks, ICountryLookup) + GeoIpUpdateService (its monthly download)
@@ -67,9 +68,32 @@ tests/Matcad.Tests
 **Code:** Microsoft C# guidelines, file-scoped namespaces, short comments that explain *why*. Pages work on a copy of the stored
 object and save only after validation (a rejected form must not change stored state).
 
-**Security:** fail closed (a route that names a missing authentication or a basic auth without users answers 503, never open;
-a Docker container with an unknown `matcad.auth` label is not published). Sign-in is throttled per account and client
-(`LoginAttemptTracker`). The forward-auth cookie carries a fingerprint of the password hash, so a new password ends old sessions.
+**Security:** fail closed (a route that names a missing authentication, one of a type this version does not know (the API, the
+authentication page and a restore refuse it; `type: BasicAuth or Matcad`) or a basic auth without users answers 503, never open;
+a Docker container with an unknown `matcad.auth` label is not published). Sign-in is throttled per client, per account and client,
+and per account (`LoginAttemptTracker`, 429 when held back): the client counter first (a client over its limit books no account keys),
+keys are SHA-256 of the login cut to 256 characters, the store is bounded (100 000 keys, expired ones pruned at most once a minute, then
+the oldest tenth). A successful sign-in sets a known-device cookie (`KnownDevices`, DataProtection, 90 days; `matcad_device` on `/`,
+`matcad_device_portal<id>` on `/auth/`): such a browser is not held back by a tripped account counter (warning + audit entry), so nobody
+locks the owner out. The forward-auth cookie carries a fingerprint of the password hash, so a new password ends old sessions; the portal
+signs out (`OnPostSignOut`: the cookie is deleted host-only and with the Domain it was issued with), and the proxy of a route with a Matcad
+authentication removes `matcad_auth_<id>` from the Cookie header (`headers.request.replace`, `AuthCookieStrip`; the `/auth/verify` call keeps it).
+**Caddy's admin API never becomes an upstream:** `CaddyAdminAddress` - every upstream (own, extra, locations, passthrough TLS and HTTP,
+a binding's `internalUrl`) on 2019 (or the `admin.listen` port of the extra JSON) is refused with the field named (`Upstream: port 2019 is
+Caddy's admin API.`), a stored one answers 503 (a passthrough route is left out). Not the admin URL's port: that is Matcad's view through
+a published port. Only an administrator creates or edits a manual route of `MatcadHost` (it would win over the system route; the API key is
+admin-equivalent). The setup wizard's account step needs the current password for a new one unless the change is forced. The admin URL is
+the settings value (non-empty), else `Matcad:Caddy:AdminUrl`, else http://caddy:2019 (`CaddyAdminUrl` defaults to `""`, the Settings page
+stores `""` for a blank field). A restore checks the lists (no null entry, no twin id, known types, providers through `ProviderRules`) and
+keeps this installation's `CaddyAdminUrl` (`BackupRestore.CheckConfig`, `KeepLocal`). `SecretRedaction.Redact` shows nothing rather than throw.
+
+**Config files that cannot be read** (`ConfigStore`): broken JSON or a null entry in a list is copied to `<name>.corrupt-<yyyyMMddHHmmss>`
+(UTC) and marked (`Failures`, `FailureOf`, `FailureSummary`); every write to it throws `ConfigFileFailedException` (`ConfigFailureMiddleware`:
+503 `{error}` under `/api`, a form goes back to its page with the message), `CaddyService.ApplyAsync` pushes nothing while any file failed,
+health is `degraded` (`config`), admins see an alert in the layout, the account guard does not send admins to the wizard, Program.cs does
+not save its start-up adjustments over a failed settings.json. A restore (`ImportConfig`) replaces the files and clears the marks. Writes go
+to `<name>.tmp` with `WriteThrough` + `Flush(true)` before the move. Settings are changed on a `MatcadSettings.Clone()` and saved - never the
+instance the store hands out (it is read by other requests meanwhile).
 
 **Platform contract and MatIdentity:** `/api`, `/api/health`, `/api/state`, `/api/configure`, `/api/actions`, `/api/bindings`, `/api/connections` come from `MatPlatform/` (key
 `MAT_API_KEY`, falling back to `Matcad__ApiKey`); `/api/v1` stays the engine API. With `MATIDENTITY_AUTHORITY` the sign-in page goes straight
@@ -96,7 +120,7 @@ the consumer's old route); made by hand, by another tool or bound to another con
 the consumer as `binding` (null for other routes; ADDED so Mattiverse's cleanup of its own routes by `managedBy` skips bindings) and never take it. A refusal is MatPlatform's
 `MatBindingRefusedException` (2.2.0): 400/409 `{"errors": {...}}` for a broker, the message in the Connections area. "Connect an app by hand" sends a name only and is
 refused that way; a request with neither host, port nor address for a consumer that has its route ("New key") answers its values unchanged (a port route its stored
-`publicHost`). The route page only deletes a port route ("managed through the API"), so an administrator sets authentication or guards on it while it is a host route. The Connections area is `/Settings/Connections` (admins; `ConnectionsAccess` = role Admin, `DataDirectory` = the data folder). It is English like Matcad's other pages:
+`publicHost`). The route page only deletes a port route ("managed through the API"), so an administrator sets authentication or guards on it while it is a host route. A port route with a Matcad authentication gets the login pages on its own server (a first route `/auth/*` -> Matcad without a host matcher, like the inline login route of a host; not in redirect mode with a portal address) - without it the portal would hit the forward-auth again, forever. The Connections area is `/Settings/Connections` (admins; `ConnectionsAccess` = role Admin, `DataDirectory` = the data folder). It is English like Matcad's other pages:
 `UiLanguage = _ => "en"` in the AddMatPlatform options (since MatPlatform 2.2.0). Never make an "en" culture for it: the image runs with `InvariantGlobalization`, where
 `GetCultureInfo("en")` throws, while the in-memory tests have full culture data and would not notice. *Issue new* is not offered for web.route (no secret).
 
@@ -260,7 +284,7 @@ invalid stored redirect target falls back to the 404 page; a restored backup is 
 (EF Core 10 would wait for it forever); `DatabaseBootstrapper` calls it before `MigrateAsync` and logs a warning. Matcad is the only process on its
 database, so a row found then is always stale.
 
-**Audit log:** `ConfigStore.Changed` and `AuthService` feed `AuditLog` (table `AuditEntry`): actor, kind, action, name - never a value.
+**Audit log:** `ConfigStore.Changed`, `AuthService` and `LoginAttemptTracker` (an account counter that trips) feed `AuditLog` (table `AuditEntry`): actor, kind, action, name - never a value.
 
 **Database:** SQLite for logic, JSON for config. Tables PascalCase and singular, key `Id` (64 bit), audit columns, index and
 constraint names PascalCase without underscores. Schema changes are migrations:
