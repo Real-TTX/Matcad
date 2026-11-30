@@ -370,10 +370,10 @@ public sealed class BrokenConfigTests(BrokenConfigFactory factory) : IClassFixtu
         api.DefaultRequestHeaders.Add("X-Api-Key", MatcadFactory.ApiKey);
 
         var settings = await api.PutAsJsonAsync("/api/v1/settings", new { baseDomain = "new.example" });
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, settings.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, settings.StatusCode); // not 503: that means "no API key" to the clients of /api/v1
         Assert.Contains("settings.json could not be read", await settings.Content.ReadAsStringAsync());
         var route = await api.PostAsJsonAsync("/api/v1/routes", new { host = "b.example.com", upstream = "b:80", enabled = true });
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, route.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, route.StatusCode);
         Assert.Contains("routes.json could not be read", await route.Content.ReadAsStringAsync());
 
         Assert.Equal(BrokenConfigFactory.BrokenSettings, File.ReadAllText(Path.Combine(factory.ConfigDir, ConfigStore.SettingsFile)));

@@ -80,8 +80,9 @@ public class CaddyService
     /// <summary>Regenerates and pushes the config. Returns (success, error?).</summary>
     public async Task<(bool Ok, string? Error)> ApplyAsync(CancellationToken ct = default)
     {
-        // A config file that could not be read loaded as empty: pushing that would take its routes (or settings) off the proxy.
-        if (_store.FailureSummary() is { } failed)
+        // A config file that could not be read loaded as empty: pushing that would take its routes (or settings) off the proxy. A failed
+        // sequences.json (id counters, not part of the config) does not stop the push.
+        if (_store.ConfigFailureSummary() is { } failed)
         {
             _log.LogWarning("Not pushing to Caddy: {Reason}", failed);
             return (false, failed);

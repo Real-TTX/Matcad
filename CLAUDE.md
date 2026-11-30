@@ -96,7 +96,9 @@ keeps this installation's `CaddyAdminUrl` (`BackupRestore.CheckConfig`, `KeepLoc
 
 **Config files that cannot be read** (`ConfigStore`): broken JSON or a null entry in a list is copied to `<name>.corrupt-<yyyyMMddHHmmss>`
 (UTC) and marked (`Failures`, `FailureOf`, `FailureSummary`); every write to it throws `ConfigFileFailedException` (`ConfigFailureMiddleware`:
-503 `{error}` under `/api`, a form goes back to its page with the message), `CaddyService.ApplyAsync` pushes nothing while any file failed,
+409 `{error}` under `/api` - not 503, which means "no API key" to the clients -, a form goes back to its page with the message; an unbind of
+`web.route` refuses too instead of answering 404), `CaddyService.ApplyAsync` and the re-push of `ProxyMonitor` push nothing while a file of the
+Caddy config failed (`ConfigFailureSummary`: a failed sequences.json only refuses new ids, the routes still reach Caddy),
 health is `degraded` (`config`), admins see an alert in the layout, the account guard does not send admins to the wizard, Program.cs does
 not save its start-up adjustments over a failed settings.json. A restore (`ImportConfig`) replaces the files and clears the marks. Writes go
 to `<name>.tmp` with `WriteThrough` + `Flush(true)` before the move. Settings are changed on a `MatcadSettings.Clone()` and saved - never the

@@ -23,6 +23,8 @@ public sealed class MatcadFactory : WebApplicationFactory<Program>
         builder.UseSetting("Matcad:ApiKey", ApiKey);
         // Nothing listens there: the pushes to Caddy fail fast and the tests do not wait for them.
         builder.UseSetting("Matcad:Caddy:AdminUrl", "http://127.0.0.1:1");
+        // A country rule wakes the GeoIP updater: a test must not download from the internet.
+        builder.UseSetting("Matcad:GeoIpUrl", "");
     }
 
     protected override void Dispose(bool disposing)

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Net;
 using System.Threading.Channels;
+using Matcad.Config;
 
 namespace Matcad.Services;
 
@@ -10,9 +11,10 @@ namespace Matcad.Services;
 /// six hours and on demand, when the file is missing or older than the current month, it downloads the database of this month (DB-IP Country
 /// Lite, CC BY 4.0, a new file on the 1st; before it is out, last month's), unpacks and checks it, puts it in place under a new name, pushes
 /// the config (the new path makes Caddy load it) and deletes the older files. <c>Matcad:GeoIpUrl</c> replaces the address ({yyyy-MM} = the month);
-/// an empty value turns downloads off (place country-YYYY-MM.mmdb in the folder yourself).
+/// an empty value turns downloads off (place country-YYYY-MM.mmdb in the folder yourself). Any change of the config (a page, the API, a restored
+/// backup) that needs the database while there is none starts a check at once.
 /// </summary>
-public sealed class GeoIpUpdateService(GeoIpDatabase db, IHttpClientFactory http, CaddyService caddy, IConfiguration cfg,
+public sealed class GeoIpUpdateService(GeoIpDatabase db, ConfigStore store, IHttpClientFactory http, CaddyService caddy, IConfiguration cfg,
     ILogger<GeoIpUpdateService> log, TimeProvider time) : BackgroundService
 {
     /// <summary>The named HTTP client of the downloads.</summary>
@@ -23,6 +25,10 @@ public sealed class GeoIpUpdateService(GeoIpDatabase db, IHttpClientFactory http
     public const string MonthPlaceholder = "{yyyy-MM}";
 
     public static readonly TimeSpan Interval = TimeSpan.FromHours(6);
+
+    /// <summary>The longest one download may take, the body included (HttpClient.Timeout ends at the headers): a connection that stalls silently
+    /// would otherwise hold every later check, and "Update now", until the restart.</summary>
+    internal TimeSpan DownloadTimeout { get; init; } = TimeSpan.FromMinutes(5);
 
     private readonly SemaphoreSlim _run = new(1, 1);
     // The database file the last check saw (under _run).
@@ -41,6 +47,33 @@ public sealed class GeoIpUpdateService(GeoIpDatabase db, IHttpClientFactory http
 
     /// <summary>"Update now": a check even when nothing needs the database, with its outcome for the page.</summary>
     public Task<(bool Ok, string Message)> UpdateNowAsync(CancellationToken ct = default) => RunAsync(force: true, ct);
+
+    public override Task StartAsync(CancellationToken cancellationToken)
+    {
+        store.Changed += OnConfigChanged;
+        return base.StartAsync(cancellationToken);
+    }
+
+    public override Task StopAsync(CancellationToken cancellationToken)
+    {
+        store.Changed -= OnConfigChanged;
+        return base.StopAsync(cancellationToken);
+    }
+
+    // The first country rule (or the countries in the log) can come from anywhere - the route page, Settings, the API, a restored backup on a new
+    // machine: without a database those routes answer 503, so the check must not wait six hours. A wake while one is pending is dropped.
+    private void OnConfigChanged(ConfigChange change)
+    {
+        try
+        {
+            if (db.Needed && db.FilePath == null) RequestCheck();
+        }
+        catch (Exception ex)
+        {
+            // never a failed save because of the updater
+            log.LogWarning(ex, "Could not tell whether the GeoIP database is needed after a change of the config.");
+        }
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -158,18 +191,22 @@ public sealed class GeoIpUpdateService(GeoIpDatabase db, IHttpClientFactory http
     {
         var raw = Path.Combine(db.Folder, $".download-{Guid.NewGuid():N}.tmp");
         var unpacked = raw + ".mmdb";
+        // One limit over the whole download: HttpClient.Timeout ends when the headers are in, and a body that stops coming (a NAT or firewall
+        // that drops the connection without a word) would never end the read.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(DownloadTimeout);
         try
         {
-            using var response = await http.CreateClient(Client).GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+            using var response = await http.CreateClient(Client).GetAsync(url, HttpCompletionOption.ResponseHeadersRead, limit.Token);
             if (response.StatusCode == HttpStatusCode.NotFound) return (false, null);
             if (!response.IsSuccessStatusCode) return (true, $"The download of the GeoIP database of {month} answered {(int)response.StatusCode}.");
             if (response.Content.Headers.ContentLength > GeoIpDatabase.MaxBytes)
                 return (true, $"The GeoIP database of {month} is larger than {GeoIpDatabase.MaxBytes >> 20} MB; it was not downloaded.");
 
             Directory.CreateDirectory(db.Folder);
-            await using (var body = await response.Content.ReadAsStreamAsync(ct))
+            await using (var body = await response.Content.ReadAsStreamAsync(limit.Token))
             await using (var file = File.Create(raw))
-                if (!await CopyLimitedAsync(body, file, ct)) return (true, TooLarge(month));
+                if (!await CopyLimitedAsync(body, file, limit.Token)) return (true, TooLarge(month));
 
             var source = raw;
             if (IsGzip(raw))
@@ -177,14 +214,19 @@ public sealed class GeoIpUpdateService(GeoIpDatabase db, IHttpClientFactory http
                 await using (var input = File.OpenRead(raw))
                 await using (var gzip = new GZipStream(input, CompressionMode.Decompress))
                 await using (var output = File.Create(unpacked))
-                    if (!await CopyLimitedAsync(gzip, output, ct)) return (true, TooLarge(month)); // also the end of a gzip bomb
+                    if (!await CopyLimitedAsync(gzip, output, limit.Token)) return (true, TooLarge(month)); // also the end of a gzip bomb
                 source = unpacked;
             }
             return (true, db.Install(source, month));
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException
-                                       || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        catch (OperationCanceledException) when (limit.IsCancellationRequested && !ct.IsCancellationRequested)
         {
+            return (true, $"The download of the GeoIP database of {month} did not finish within {Describe(DownloadTimeout)}; it was stopped.");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException
+                                       || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            // OperationCanceledException without our limit: HttpClient.Timeout before the headers.
             return (true, $"The download of the GeoIP database of {month} failed: {ex.Message}");
         }
         finally
@@ -194,6 +236,10 @@ public sealed class GeoIpUpdateService(GeoIpDatabase db, IHttpClientFactory http
         }
 
         static string TooLarge(string month) => $"The GeoIP database of {month} is larger than {GeoIpDatabase.MaxBytes >> 20} MB; it was not used.";
+
+        static string Describe(TimeSpan span) => span.TotalMinutes >= 1
+            ? string.Create(CultureInfo.InvariantCulture, $"{span.TotalMinutes:0.#} minutes")
+            : string.Create(CultureInfo.InvariantCulture, $"{span.TotalSeconds:0.#} seconds");
     }
 
     /// <summary>Copies at most <see cref="GeoIpDatabase.MaxBytes"/>; false when there is more.</summary>

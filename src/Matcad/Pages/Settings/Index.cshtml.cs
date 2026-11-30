@@ -419,7 +419,7 @@ public class IndexModel : PageModel
     }
 
     /// <summary>Replaces everything with a backup. A refused file goes back to the Backup tab with the reason at the top (a chosen file cannot be kept anyway).</summary>
-    public async Task<IActionResult> OnPostRestoreAsync()
+    public async Task<IActionResult> OnPostRestoreAsync([FromServices] GeoIpDatabase geo, [FromServices] GeoIpUpdateService geoUpdate)
     {
         IActionResult Fail(string message)
         {
@@ -461,6 +461,15 @@ public class IndexModel : PageModel
             $"Backup restored ({backup.Providers.Count} providers, {backup.Routes.Count} routes, " +
             $"{backup.Authentications.Count} authentications, {users.Count} users)." +
             (ok ? "" : $" Caddy push failed: {error}");
+        // A backup moved to a new machine brings its country rules but not the database (it is no part of a backup): it is fetched now, and
+        // until it is there those routes answer 503.
+        if (geo.Needed && geo.CaddyPath == null)
+        {
+            geoUpdate.RequestCheck();
+            TempData["FlashWarn"] = geoUpdate.DownloadsEnabled
+                ? "The restored config needs the GeoIP database, which is not loaded yet: routes with a country rule answer 503 until it is. The download has started."
+                : "The restored config needs the GeoIP database, which is not loaded: routes with a country rule answer 503 until it is. Downloads are off: place the file in the folder shown under Settings, Region.";
+        }
         return BackTo("backup");
     }
 
