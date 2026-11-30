@@ -20,36 +20,55 @@ public class UserModel : PageModel
     [BindProperty] public bool MustChangePassword { get; set; } = true;
 
     public bool IsNew => Id is null or 0;
-    public string? Error { get; private set; }
+
+    /// <summary>The account is the only administrator (stored): it cannot be demoted or deleted.</summary>
+    public bool LastAdmin { get; private set; }
+
+    /// <summary>The account signs in through MatIdentity only (no password of its own yet).</summary>
+    public bool WithoutPassword { get; private set; }
 
     public async Task<IActionResult> OnGetAsync()
     {
         if (!IsNew)
         {
             var u = await _auth.GetUser(Id!.Value);
-            if (u == null) return RedirectToPage("Index");
+            if (u == null) return RedirectToPage("Users");
             Username = u.Username;
             Email = u.Email;
             Role = u.Role;
             MustChangePassword = u.MustChangePassword;
+            await DescribeAsync(u);
         }
         return Page();
     }
 
+    private async Task DescribeAsync(User? stored)
+    {
+        LastAdmin = stored is { Role: UserRole.Admin } && await IsLastAdmin();
+        WithoutPassword = stored != null && string.IsNullOrEmpty(stored.PasswordHash);
+    }
+
     public async Task<IActionResult> OnPostAsync()
     {
+        // The binder's notes are not ours (a non-nullable string counts as required): the checks below decide, each at its field.
+        ModelState.Clear();
         Username = (Username ?? "").Trim();
         var email = AuthService.NormalizeEmail(Email);
         var user = IsNew ? null : await _auth.GetUser(Id!.Value);
-        if (!IsNew && user == null) return RedirectToPage("Index");
+        if (!IsNew && user == null) return RedirectToPage("Users");
 
-        if (!string.IsNullOrEmpty(Password) || IsNew)
-            Error = AuthService.ValidatePassword(Password);
-        Error ??= await _auth.ValidateIdentity(Username, email, user?.Id);
+        if ((!string.IsNullOrEmpty(Password) || IsNew) && AuthService.ValidatePassword(Password) is { } passwordError)
+            ModelState.AddModelError(nameof(Password), passwordError);
+        if (await _auth.ValidateIdentity(Username, email, user?.Id) is { } identityError)
+            ModelState.AddModelError(IdentityField(identityError), identityError);
         // Keep at least one admin.
-        if (Error == null && user is { Role: UserRole.Admin } && Role != UserRole.Admin && await IsLastAdmin())
-            Error = "The last admin cannot be demoted.";
-        if (Error != null) return Page();
+        if (user is { Role: UserRole.Admin } && Role != UserRole.Admin && await IsLastAdmin())
+            ModelState.AddModelError(nameof(Role), "The last admin cannot be demoted.");
+        if (ModelState.ErrorCount > 0)
+        {
+            await DescribeAsync(user);
+            return Page();
+        }
 
         if (user == null)
         {
@@ -65,8 +84,12 @@ public class UserModel : PageModel
         }
 
         TempData["Flash"] = $"User '{Username}' saved.";
-        return RedirectToPage("Index");
+        return RedirectToPage("Users");
     }
+
+    /// <summary>The field an error of <see cref="AuthService.ValidateIdentity"/> belongs to: the e-mail address when only its form is wrong, else the name.</summary>
+    private static string IdentityField(string error) =>
+        error.StartsWith("Please enter a valid e-mail", StringComparison.Ordinal) ? nameof(Email) : nameof(Username);
 
     public async Task<IActionResult> OnPostDeleteAsync()
     {
@@ -84,7 +107,7 @@ public class UserModel : PageModel
                 TempData["Flash"] = $"User '{u.Username}' deleted.";
             }
         }
-        return RedirectToPage("Index");
+        return RedirectToPage("Users");
     }
 
     private async Task<bool> IsLastAdmin() => await _auth.CountAdmins() <= 1;

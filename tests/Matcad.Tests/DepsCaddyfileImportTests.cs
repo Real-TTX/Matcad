@@ -188,10 +188,12 @@ public sealed class DepsCaddyfileImportTests : IClassFixture<DepsImportFactory>
 
         var html = WebUtility.HtmlDecode(await (await PostAsync(browser, "Preview")).Content.ReadAsStringAsync());
 
-        Assert.Contains("Will not be imported: old.deps-import.test: The redirect target must be an http:// or https:// URL.", html, StringComparison.Ordinal);
-        Assert.Contains("Will not be imported: {env.SITE}: The host must be a plain domain name", html, StringComparison.Ordinal);
-        Assert.Contains("Will not be imported: *.wild.deps-import.test: A wildcard route requires a DNS provider", html, StringComparison.Ordinal);
-        Assert.DoesNotContain("Will not be imported: app.deps-import.test", html, StringComparison.Ordinal);
+        // Every route of the Caddyfile is a row of the preview that says what becomes of it, the refused ones with the reason.
+        Assert.Contains("Refused</span> <span class=\"mat-muted\">The redirect target must be an http:// or https:// URL.", Row(html, "old.deps-import.test"), StringComparison.Ordinal);
+        Assert.Contains("Refused</span> <span class=\"mat-muted\">The host must be a plain domain name", Row(html, "{env.SITE}"), StringComparison.Ordinal);
+        Assert.Contains("Refused</span> <span class=\"mat-muted\">A wildcard route requires a DNS provider", Row(html, "*.wild.deps-import.test"), StringComparison.Ordinal);
+        Assert.DoesNotContain("Refused", Row(html, "app.deps-import.test"), StringComparison.Ordinal); // new, or skipped once the other test imported it
+        Assert.Contains("3 refused", html, StringComparison.Ordinal);
         // The unix socket is no host:port: the block stays raw passthrough instead of becoming a route.
         Assert.Contains("1 route block(s) could not be fully mapped", html, StringComparison.Ordinal);
         var adapt = _site.Caddy.Requests.Last();
@@ -211,6 +213,15 @@ public sealed class DepsCaddyfileImportTests : IClassFixture<DepsImportFactory>
         Assert.Equal(("app.deps-import.test", "app.deps-import.test", "http://backend:8080", true), (route.Host, route.Name, route.Upstream, route.Enabled));
         var page = WebUtility.HtmlDecode(await browser.GetStringAsync(response.Headers.Location!.OriginalString));
         Assert.Contains("Imported 1 route(s), skipped 0 (host already exists). Not imported (the route rules refuse them): old.deps-import.test: ", page, StringComparison.Ordinal);
+    }
+
+    /// <summary>The row of the preview table for a host.</summary>
+    private static string Row(string html, string host)
+    {
+        var row = System.Text.RegularExpressions.Regex.Matches(html, "<tr[ >].*?</tr>", System.Text.RegularExpressions.RegexOptions.Singleline)
+            .Select(m => m.Value).FirstOrDefault(r => r.Contains(">" + host + "<", StringComparison.Ordinal));
+        Assert.NotNull(row);
+        return row;
     }
 
     private async Task<HttpClient> SignedInAsync()

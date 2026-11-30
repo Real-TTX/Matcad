@@ -186,7 +186,12 @@ public class MatUiPagesTests : IClassFixture<MatcadFactory>
     [InlineData("/Certificates")]
     [InlineData("/Statistics")]
     [InlineData("/Settings")]
-    [InlineData("/Settings?tab=users")]
+    [InlineData("/Settings?tab=caddy")]
+    [InlineData("/Settings?tab=logs")]
+    [InlineData("/Settings?tab=region")]
+    [InlineData("/Settings?tab=docker")]
+    [InlineData("/Settings?tab=backup")]
+    [InlineData("/Settings/Users")]
     [InlineData("/Settings/User")]
     [InlineData("/Settings/Import")]
     [InlineData("/Settings/Connections")]
@@ -216,6 +221,8 @@ public class MatUiPagesTests : IClassFixture<MatcadFactory>
     [InlineData("/Providers")]
     [InlineData("/Statistics")]
     [InlineData("/Settings")]
+    [InlineData("/Settings?tab=docker")]
+    [InlineData("/Settings/Users")]
     [InlineData("/Settings/Connections")]
     public async Task Every_cell_of_a_table_has_a_label_for_the_phone(string url)
     {
@@ -304,8 +311,9 @@ public class MatUiPagesTests : IClassFixture<MatcadFactory>
 
         Assert.Equal("/Settings?tab=docker", response.Headers.Location?.OriginalString);
         var (_, page) = await browser.GetAsync("/Settings?tab=docker");
-        Assert.Matches("id=\"tab-docker\"[^>]*aria-selected=\"true\"", page);
-        Assert.Matches("id=\"tab-general\"[^>]*aria-selected=\"false\"", page);
+        // The tabs are links; the one of the page is the current one.
+        Assert.Matches("<a class=\"mat-tab is-active\" href=\"/Settings\\?tab=docker\" aria-current=\"page\">", page);
+        Assert.Matches("<a class=\"mat-tab\" href=\"/Settings\">", page);
     }
 
     [Fact]

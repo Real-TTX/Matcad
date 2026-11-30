@@ -1,0 +1,64 @@
+@model Matcad.Pages.Settings.IndexModel
+
+<section class="mat-card" aria-labelledby="export-title">
+    <div class="mat-card__head">@Ui.Icon("download")<h2 class="mat-card__title" id="export-title">Export</h2></div>
+    <div class="mat-card__body mat-stack">
+        <p class="mat-muted">
+            Settings, DNS providers, routes, authentications and users with their password hashes; no sessions, logs or keys.
+            <strong>Keep it safe</strong>: it contains secrets.
+        </p>
+        <div class="mat-actions"><a class="mat-btn mat-btn--primary" asp-page-handler="Export" download>@Ui.Icon("download")<span>Download the backup (.json)</span></a></div>
+    </div>
+</section>
+
+<form method="post" asp-page-handler="Restore" enctype="multipart/form-data" class="mat-form" novalidate>
+    <section class="mat-card" aria-labelledby="restore-title">
+        <div class="mat-card__head">@Ui.Icon("restore")<h2 class="mat-card__title" id="restore-title">Restore a backup</h2></div>
+        <div class="mat-card__body mat-stack">
+            <div class="mat-alert mat-alert--warning">
+                @Ui.Icon("alert")
+                <div class="mat-alert__body"><strong>This replaces everything.</strong> The configuration and the user accounts become those of the backup.</div>
+            </div>
+            <div class="mat-field">
+                <label class="mat-label" for="BackupFile">Backup file</label>
+                <div class="mat-upload" data-upload data-max-files="1" data-max-size="20MB">
+                    <input class="mat-upload__input" type="file" id="BackupFile" name="BackupFile" accept=".json,application/json" required data-msg-required="Please choose a backup file." />
+                </div>
+                <span class="mat-hint">A file from Download the backup. Everything in it is checked before anything is replaced.</span>
+                <span class="mat-error" aria-live="polite"></span>
+            </div>
+        </div>
+    </section>
+    <mat-form-buttons>
+        <button type="submit" class="mat-btn mat-btn--danger" data-confirm="Replace ALL configuration and users with this backup?" data-confirm-ok="Restore">@Ui.Icon("restore")<span>Restore the backup</span></button>
+    </mat-form-buttons>
+</form>
+
+<div class="mat-grid mat-grid--3">
+    <a class="mat-card" asp-page="Import">
+        <div class="mat-card__head">@Ui.Icon("upload")<h2 class="mat-card__title">Import a Caddyfile</h2>@Ui.Icon("chevron-right")</div>
+        <div class="mat-card__body">
+            <p class="mat-muted">Turns an existing Caddyfile into routes, with a preview before anything is applied.</p>
+        </div>
+    </a>
+
+    <form method="post" asp-page-handler="LoadExample" class="mat-card" novalidate>
+        <div class="mat-card__head">@Ui.Icon("sparkles")<h2 class="mat-card__title">Example data</h2></div>
+        <div class="mat-card__body mat-stack">
+            <p class="mat-muted">Example providers, routes (inactive) and authentications to look around. <strong>Overwrites</strong> the current settings.</p>
+            <div class="mat-actions">
+                <button type="submit" class="mat-btn mat-btn--secondary" data-confirm="Load the example data and overwrite the current settings?" data-confirm-ok="Load">@Ui.Icon("sparkles")<span>Load the example data</span></button>
+            </div>
+        </div>
+    </form>
+
+    <form method="post" asp-page-handler="RerunSetup" class="mat-card" novalidate>
+        <div class="mat-card__head">@Ui.Icon("rocket")<h2 class="mat-card__title">Setup wizard</h2></div>
+        <div class="mat-card__body mat-stack">
+            <p class="mat-muted">The first steps again: your account, the domains and a DNS provider. What is set stays until you change it.</p>
+            <div class="mat-actions">
+                <button type="submit" class="mat-btn mat-btn--secondary" data-confirm="Run the setup again? The wizard opens and leads through the first steps; nothing is reset." data-confirm-ok="Run the setup">@Ui.Icon("rocket")<span>Run the setup again</span></button>
+            </div>
+        </div>
+    </form>
+</div>

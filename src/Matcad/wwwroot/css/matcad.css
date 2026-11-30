@@ -43,7 +43,6 @@
 .mc-brand__img[hidden] { display: none; }
 .mc-preview { padding: var(--mat-space-4); background: var(--mat-bg); border: 1px solid var(--mat-border); border-radius: var(--mat-radius-lg); }
 .mc-preview .mat-auth__card { width: 100%; padding: var(--mat-space-6) var(--mat-space-5); }
-.mat-auth__card.mc-wide { width: min(680px, 100%); }
 
 /* ---- The bar at the bottom while Matcad cannot be reached (matcad.js) ---- */
 .mc-conn { position: fixed; z-index: var(--mat-z-toast); inset-inline: 0; bottom: 0; display: flex; justify-content: center; padding: var(--mat-space-4) var(--mat-space-4) calc(var(--mat-space-4) + var(--mat-safe-bottom)); pointer-events: none; }
@@ -75,6 +74,9 @@
 
 /* ==== ui:settings ==== */
 /* Settings, users and the setup wizard. */
+/* A host or an address in a table cell: it breaks only where it would not fit, so the column is as wide as the name (mat-text-break would make it as
+   narrow as one letter and split every name). */
+.mc-wrap { overflow-wrap: break-word; }
 /* (end of ui:settings) */
 
 

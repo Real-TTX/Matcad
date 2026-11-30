@@ -1,0 +1,125 @@
+@model Matcad.Pages.Settings.IndexModel
+@{
+    var push = Model.LastPush;
+}
+
+<section class="mat-card" aria-labelledby="caddy-state-title">
+    <div class="mat-card__head">
+        @Ui.Icon("server")<h2 class="mat-card__title" id="caddy-state-title">Caddy</h2>
+        @switch (Model.CaddyReachable)
+        {
+            case true: <span class="mat-pill mat-pill--ok">Reachable</span> break;
+            case false: <span class="mat-pill mat-pill--error">Unreachable</span> break;
+            default: <span class="mat-pill mat-pill--plain">Not checked yet</span> break;
+        }
+    </div>
+    <div class="mat-card__body mat-stack">
+        <dl class="mat-kv">
+            <dt>Admin API</dt>
+            <dd class="mat-mono mat-text-break">@Model.AdminUrlInUse</dd>
+            <dt>Last push</dt>
+            <dd>
+                @if (push == null)
+                {
+                    <span class="mat-muted">None since Matcad started</span>
+                }
+                else
+                {
+                    @Ui.LocalTime(push.At.UtcDateTime)
+                    if (push.Ok) { <span class="mat-pill mat-pill--ok">Accepted</span> }
+                    else { <span class="mat-pill mat-pill--error">Refused</span> <span class="mat-muted mat-text-break">@push.Error</span> }
+                }
+            </dd>
+        </dl>
+        @if (Model.CaddyReachable == false)
+        {
+            <p class="mat-hint">Matcad asks every 10 seconds and pushes the configuration as soon as Caddy answers again. Check the admin address below.</p>
+        }
+    </div>
+    <div class="mat-card__foot">
+        @* Its own form: pushing sends none of the fields below (an edit there is saved with Save). *@
+        <form method="post" asp-page-handler="Repush" novalidate>
+            <button type="submit" class="mat-btn mat-btn--secondary mat-btn--sm">@Ui.Icon("refresh")<span>Push the config again</span></button>
+        </form>
+    </div>
+</section>
+
+<form method="post" asp-page-handler="Caddy" class="mat-form" novalidate>
+    <partial name="_SettingsErrors" />
+
+    <section class="mat-card" aria-label="Caddy settings">
+        <div class="mat-card__body">
+            <div class="mat-form__section">
+                <div class="mat-form__section-head">
+                    <h2 class="mat-fs-lg">Admin API</h2>
+                    <p>Where Matcad sends the whole configuration after every change.</p>
+                </div>
+                <mat-field label="Caddy admin address" asp-for="CaddyAdminUrl" hint="Empty: the address of Matcad's configuration, else http://caddy:2019.">
+                    <input asp-for="CaddyAdminUrl" class="mat-input mat-mono" placeholder="http://caddy:2019" autocapitalize="none" spellcheck="false" />
+                </mat-field>
+            </div>
+
+            <div class="mat-form__section">
+                <div class="mat-form__section-head">
+                    <h2 class="mat-fs-lg">Certificates</h2>
+                    <p>Let's Encrypt (ACME) and the DNS-01 challenge of wildcard certificates.</p>
+                </div>
+                <div class="mat-form__grid">
+                    <mat-field label="ACME e-mail address" asp-for="AcmeEmail" hint="Optional. Let's Encrypt sends expiry notices here." class="mat-field--full">
+                        <input asp-for="AcmeEmail" type="email" class="mat-input" autocapitalize="none" data-msg-type="Please enter an address like name@example.com." />
+                    </mat-field>
+                    <mat-field label="DNS propagation delay (seconds)" asp-for="AcmePropagationDelaySeconds" hint="Wait after writing the DNS-01 record. 0 = default; netcup needs about 120.">
+                        <input asp-for="AcmePropagationDelaySeconds" type="number" min="0" inputmode="numeric" class="mat-input mat-mono" data-msg-range="0 or more seconds." />
+                    </mat-field>
+                    <mat-field label="DNS propagation timeout (seconds)" asp-for="AcmePropagationTimeoutSeconds" hint="0 = default, -1 skips the check (helps with netcup).">
+                        <input asp-for="AcmePropagationTimeoutSeconds" type="number" min="-1" inputmode="numeric" class="mat-input mat-mono" data-msg-range="-1, 0 or more seconds." />
+                    </mat-field>
+                </div>
+            </div>
+
+            <div class="mat-form__section">
+                <div class="mat-form__section-head">
+                    <h2 class="mat-fs-lg">Extra configuration</h2>
+                    <p>For what Matcad does not model. Merged into the generated configuration: objects merge, lists such as <code>routes</code> join.</p>
+                </div>
+                <mat-field label="Extra JSON" asp-for="RawCaddyJson" hint="Empty for none. The Caddyfile import keeps what it cannot map here.">
+                    <textarea asp-for="RawCaddyJson" rows="10" class="mat-textarea mat-mono" spellcheck="false" placeholder="{ &quot;apps&quot;: { } }"></textarea>
+                </mat-field>
+            </div>
+        </div>
+    </section>
+
+    <mat-form-buttons>
+        <button type="submit" class="mat-btn mat-btn--primary">@Ui.Icon("save")<span>Save</span></button>
+    </mat-form-buttons>
+</form>
+
+<section class="mat-card" aria-labelledby="caddy-config-title">
+    <div class="mat-card__head">@Ui.Icon("code")<h2 class="mat-card__title" id="caddy-config-title">Configuration</h2></div>
+    <div class="mat-card__body mat-stack">
+        <p class="mat-muted">The JSON Matcad pushes to Caddy's admin API, and the one Caddy runs. Read-only, secrets hidden.</p>
+        <div class="mat-accordion">
+            <details class="mat-accordion__item">
+                <summary><span>Live in Caddy</span>@Ui.Icon("chevron-down", "mat-accordion__chev")</summary>
+                <div class="mat-accordion__body mat-stack">
+                    @if (Model.CaddyLiveJson is { } live)
+                    {
+                        <pre class="mat-code"><code id="cfg-live">@live</code></pre>
+                        <div class="mat-actions"><button type="button" class="mat-btn mat-btn--secondary mat-btn--sm" data-copy="#cfg-live">@Ui.Icon("copy")<span>Copy</span></button></div>
+                    }
+                    else
+                    {
+                        <p class="mat-muted">Caddy did not answer, so its configuration cannot be shown.</p>
+                    }
+                </div>
+            </details>
+            <details class="mat-accordion__item">
+                <summary><span>Generated by Matcad</span>@Ui.Icon("chevron-down", "mat-accordion__chev")</summary>
+                <div class="mat-accordion__body mat-stack">
+                    <pre class="mat-code"><code id="cfg-generated">@Model.CaddyConfigJson</code></pre>
+                    <div class="mat-actions"><button type="button" class="mat-btn mat-btn--secondary mat-btn--sm" data-copy="#cfg-generated">@Ui.Icon("copy")<span>Copy</span></button></div>
+                </div>
+            </details>
+        </div>
+    </div>
+</section>
