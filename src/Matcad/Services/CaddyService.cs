@@ -17,16 +17,18 @@ public class CaddyService
     private readonly ConfigStore _store;
     private readonly IConfiguration _cfg;
     private readonly ILogger<CaddyService> _log;
+    private readonly GeoIpDatabase? _geo;
     private readonly SemaphoreSlim _pushLock = new(1, 1);
 
     public CaddyService(IHttpClientFactory http, CaddyConfigGenerator generator,
-        ConfigStore store, IConfiguration cfg, ILogger<CaddyService> log)
+        ConfigStore store, IConfiguration cfg, ILogger<CaddyService> log, GeoIpDatabase? geo = null)
     {
         _http = http;
         _generator = generator;
         _store = store;
         _cfg = cfg;
         _log = log;
+        _geo = geo;
     }
 
     public string AdminUrl
@@ -116,9 +118,28 @@ public class CaddyService
     // Called under _pushLock only.
     private async Task<(bool Ok, string? Error)> PushAsync(CancellationToken ct)
     {
+        // Every push tries the country rules again, so a fixed setup (the module in the image, the file visible to Caddy) recovers by itself.
+        _geo?.ClearRefusal();
+        var (ok, error, usedGeo) = await PostAsync(ct);
+        // Caddy refuses the WHOLE config when its country matcher cannot load (an older matcad-caddy image without the module, or a file it
+        // cannot open). Then the routes with a country rule answer 503 instead, and every other change still reaches Caddy.
+        if (ok || _geo == null || !usedGeo || error?.Contains(GeoMatcher, StringComparison.Ordinal) != true) return (ok, error);
+        _geo.MarkRefusedByCaddy(error);
+        _log.LogWarning("Caddy refused the country rules; the routes that have one answer 503 until it takes them.");
+        (ok, error, _) = await PostAsync(ct);
+        return (ok, error);
+    }
+
+    private const string GeoMatcher = "maxmind_geolocation";
+
+    /// <summary>One POST /load of the config as it is built now; UsedGeo: the config had the country matcher in it.</summary>
+    private async Task<(bool Ok, string? Error, bool UsedGeo)> PostAsync(CancellationToken ct)
+    {
+        var usedGeo = false;
         try
         {
             var json = BuildJson();
+            usedGeo = json.Contains($"\"{GeoMatcher}\"", StringComparison.Ordinal);
             var client = _http.CreateClient();
             client.Timeout = TimeSpan.FromSeconds(15);
             var content = new StringContent(json, Encoding.UTF8, "application/json");
@@ -126,16 +147,16 @@ public class CaddyService
             if (resp.IsSuccessStatusCode)
             {
                 _log.LogInformation("Pushed config to Caddy ({Routes} routes).", _store.Routes.Count);
-                return (true, null);
+                return (true, null, usedGeo);
             }
             var body = await resp.Content.ReadAsStringAsync(ct);
             _log.LogError("Caddy rejected config ({Status}): {Body}", resp.StatusCode, body);
-            return (false, $"{(int)resp.StatusCode}: {body}");
+            return (false, $"{(int)resp.StatusCode}: {body}", usedGeo);
         }
         catch (Exception ex)
         {
             _log.LogError(ex, "Failed to reach Caddy admin API at {Url}", AdminUrl);
-            return (false, ex.Message);
+            return (false, ex.Message, usedGeo);
         }
     }
 

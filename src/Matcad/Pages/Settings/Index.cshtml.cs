@@ -45,7 +45,13 @@ public class IndexModel : PageModel
     [BindProperty] public string DockerBaseDomain { get; set; } = "";
     [BindProperty] public bool DockerRequireLabel { get; set; } = true;
 
-    private static readonly string[] Tabs = ["general", "users", "docker", "caddy", "system"];
+    // --- Region: the default country rule ("off", "allow" or "block", the codes as typed) and the countries in the log.
+    [BindProperty] public string? DefaultRegionMode { get; set; } = RegionModes.Off;
+    [BindProperty] public string? DefaultRegionCountriesText { get; set; }
+    [BindProperty] public bool DefaultRegionAllowPrivate { get; set; } = true;
+    [BindProperty] public bool LogCountries { get; set; }
+
+    private static readonly string[] Tabs = ["general", "users", "docker", "caddy", "region", "system"];
 
     private const long MaxBackupBytes = 20 * 1024 * 1024;
 
@@ -66,6 +72,7 @@ public class IndexModel : PageModel
         if (Tab == "certificates") return RedirectToPage("/Certificates/Index");
         if (!Tabs.Contains(Tab)) Tab = "general";
         Load();
+        LoadRegion();
         Users = await _auth.ListUsers();
         CaddyConfigJson = SecretRedaction.Redact(_caddy.BuildJson());
         var running = await _caddy.GetRunningConfigAsync();
@@ -246,6 +253,7 @@ public class IndexModel : PageModel
         // Everything is checked before anything is replaced.
         var (users, usersError) = BackupRestore.CheckUsers(backup.Users);
         if (usersError != null) return Fail(usersError);
+        if (BackupRestore.CheckSettings(backup.Settings) is { } settingsError) return Fail(settingsError);
         BackupRestore.SanitizeSettings(backup.Settings);
 
         _store.ImportConfig(backup.Settings, backup.Providers, backup.Routes, backup.Authentications, backup.Sequences);
@@ -281,5 +289,57 @@ public class IndexModel : PageModel
             ? "Raw config saved and merged into Caddy."
             : $"Saved, but Caddy rejected the merged config: {error}";
         return RedirectToPage("Index", new { tab = "caddy" });
+    }
+
+    private void LoadRegion()
+    {
+        var s = _store.Settings;
+        var region = RouteGuards.EffectiveRegion(new RouteConfig(), s);
+        DefaultRegionMode = region?.Mode ?? RegionModes.Off;
+        DefaultRegionCountriesText = string.Join(' ', region?.Countries ?? []);
+        DefaultRegionAllowPrivate = region?.AllowPrivate ?? true;
+        LogCountries = s.LogCountries;
+    }
+
+    /// <summary>Saves the default country rule and the countries switch of the log. An invalid rule changes nothing.</summary>
+    public async Task<IActionResult> OnPostRegionAsync([FromServices] GeoIpDatabase geo, [FromServices] GeoIpUpdateService geoUpdate)
+    {
+        var mode = DefaultRegionMode?.Trim().ToLowerInvariant() ?? "";
+        // "Off" is stored as no default at all; anything else must be a valid rule.
+        var (region, regionError) = mode is "" or RegionModes.Off
+            ? (null, null)
+            : RouteGuards.NormalizeRegion(new RegionPolicy { Mode = mode, Countries = RouteGuards.SplitCountries(DefaultRegionCountriesText), AllowPrivate = DefaultRegionAllowPrivate });
+        if (regionError != null)
+        {
+            TempData["FlashError"] = $"{regionError} Nothing was saved.";
+            return RedirectToPage("Index", new { tab = "region" });
+        }
+
+        var s = _store.Settings;
+        s.DefaultRegion = region;
+        s.LogCountries = LogCountries;
+        _store.SaveSettings(s);
+
+        var (ok, error) = await _caddy.ApplyAsync();
+        TempData[ok ? "Flash" : "FlashError"] = ok
+            ? "Region settings saved and Caddy configuration updated."
+            : $"Region settings saved. Caddy push failed: {error}";
+        // The database is fetched as soon as something needs it; until then a route with a country rule answers 503.
+        if (geo.Needed && geo.CaddyPath == null)
+        {
+            geoUpdate.RequestCheck();
+            TempData["FlashWarn"] = geoUpdate.DownloadsEnabled
+                ? "The GeoIP database is not loaded yet: routes with a country rule answer 503 until it is. The download has started."
+                : "The GeoIP database is not loaded: routes with a country rule answer 503 until it is. Downloads are off: place the file in the folder below.";
+        }
+        return RedirectToPage("Index", new { tab = "region" });
+    }
+
+    /// <summary>"Update now": fetches the database of this month when it is missing or older (also when nothing needs it yet).</summary>
+    public async Task<IActionResult> OnPostGeoIpUpdateAsync([FromServices] GeoIpUpdateService geoUpdate)
+    {
+        var (ok, message) = await geoUpdate.UpdateNowAsync(HttpContext.RequestAborted);
+        TempData[ok ? "Flash" : "FlashError"] = message;
+        return RedirectToPage("Index", new { tab = "region" });
     }
 }

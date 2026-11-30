@@ -30,6 +30,7 @@
     {
         <span class="mat-pill mat-pill--info" title="@guardTitle">@Ui.Icon("shield")Guarded</span>
     }
+    <partial name="_RegionPill" model="r" />
     @if (Model.Cert is { Kind: CertificatePlanner.CertKind.Individual })
     {
         <span class="mat-pill mat-pill--warn" title="Would request its own individual certificate">@Ui.Icon("alert")Individual certificate</span>

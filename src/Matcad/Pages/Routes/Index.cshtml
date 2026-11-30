@@ -179,6 +179,7 @@
                                         else { <a class="mat-mono" asp-page="Edit" asp-route-id="@r.Id">:@r.ListenPort</a> }
                                         @Ui.ManagedBy(r.ManagedBy)
                                         @if (r.HasGuards) { <span class="mat-pill mat-pill--info" title="Requests that do not pass the guard are refused">@Ui.Icon("shield")Guarded</span> }
+                                        <partial name="_RegionPill" model="r" />
                                     </div>
                                 </td>
                                 <td data-label="Target" class="mat-mono mat-text-break">@(string.IsNullOrEmpty(r.Upstream) ? "-" : r.Upstream)</td>

@@ -10,7 +10,8 @@ namespace Matcad.Services;
 ///   admin        -> keep the admin API reachable on the docker network
 ///   logging      -> JSON access log to the shared volume (Matcad ingests it)
 ///   apps.http    -> one route per enabled Matcad route (host matcher +
-///                   optional guard + auth handler + reverse_proxy / fallback redirect)
+///                   optional guard (IP lists, required header, country rule) + auth handler +
+///                   reverse_proxy / fallback redirect)
 ///   apps.tls     -> ACME DNS-01 automation policy per wildcard route
 /// </summary>
 public class CaddyConfigGenerator
@@ -18,12 +19,15 @@ public class CaddyConfigGenerator
     private readonly ConfigStore _store;
     private readonly RouteProvider _routes;
     private readonly IConfiguration _cfg;
+    private readonly GeoIpDatabase? _geo;
 
-    public CaddyConfigGenerator(ConfigStore store, RouteProvider routes, IConfiguration cfg)
+    /// <param name="geo">The GeoIP database of the country rules; without it a route with a rule answers 503.</param>
+    public CaddyConfigGenerator(ConfigStore store, RouteProvider routes, IConfiguration cfg, GeoIpDatabase? geo = null)
     {
         _store = store;
         _routes = routes;
         _cfg = cfg;
+        _geo = geo;
     }
 
     public string AccessLogPath =>
@@ -338,20 +342,17 @@ public class CaddyConfigGenerator
     private Dictionary<string, object?> BuildAuthPathRoute(RouteConfig route)
     {
         var (dial, _) = ParseDial(MatcadUpstream);
-        // A guarded host is closed to everything that does not pass the guard, the login pages included.
-        var handlers = new List<object>();
-        var guard = route.HasGuards ? BuildGuard(route) : null;
-        if (route.HasGuards && guard == null)
-            handlers.Add(Unavailable(GuardInvalid)); // what the guard could not close the login pages must not open
-        else
+        // A guarded host is closed to everything that does not pass the guard, the login pages included; what the guard could not close
+        // (an invalid guard, a country rule without its database) the login pages must not open either.
+        var (guard, closed) = GuardOf(route);
+        var handlers = new List<object>(guard)
         {
-            if (guard != null) handlers.Add(guard);
-            handlers.Add(new Dictionary<string, object?>
+            closed ?? new Dictionary<string, object?>
             {
                 ["handler"] = "reverse_proxy",
                 ["upstreams"] = new[] { new Dictionary<string, object?> { ["dial"] = dial } }
-            });
-        }
+            }
+        };
         return new Dictionary<string, object?>
         {
             ["match"] = new[]
@@ -376,6 +377,37 @@ public class CaddyConfigGenerator
 
     private const string GuardInvalid = "Matcad: the access guard of this route is invalid, so the route is not served.";
 
+    internal const string RegionUnavailable =
+        "Matcad: the country rule of this route needs the GeoIP database, which is not available, so the route is not served.";
+
+    /// <summary>The addresses that have no country (loopback, private, CGNAT/Tailscale, link-local; IPv4 and IPv6), let through by a country
+    /// rule that allows private networks. Written out: Caddy expands its "private_ranges" shortcut only in a Caddyfile, not in JSON.</summary>
+    internal static readonly string[] PrivateRanges =
+        ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10"];
+
+    /// <summary>
+    /// The guard in front of a route's chain (none, or one subroute) and what closes the route instead of serving it: 503 when a guard is
+    /// invalid (also an invalid country rule or default), or when a country rule holds but the GeoIP database is not available - then the
+    /// other guards still come first, so a refused address gets its 403 and nothing else.
+    /// </summary>
+    private (List<object> Guard, object? Closed) GuardOf(RouteConfig route)
+    {
+        var raw = RouteGuards.EffectiveRegion(route, _store.Settings);
+        var (region, regionError) = RouteGuards.NormalizeRegion(raw);
+        if (regionError != null) return ([], Unavailable(GuardInvalid));
+        if (region is not { Mode: RegionModes.Allow or RegionModes.Block }) region = null;
+        var dbPath = region == null ? null : _geo?.CaddyPath;
+        var guard = new List<object>();
+        if (route.HasGuards || dbPath != null)
+        {
+            // Fail closed: a route that asks for a guard is never served open, whatever is wrong with it.
+            var built = BuildGuard(route, dbPath == null ? null : region, dbPath);
+            if (built == null) return ([], Unavailable(GuardInvalid));
+            guard.Add(built);
+        }
+        return region != null && dbPath == null ? (guard, Unavailable(RegionUnavailable)) : (guard, null);
+    }
+
     private static Dictionary<string, object?> Unavailable(string message) => new()
     {
         ["handler"] = "static_response",
@@ -392,8 +424,15 @@ public class CaddyConfigGenerator
     /// Caddy's <c>not</c> matcher matches when none of its matcher sets match; <c>remote_ip</c> looks at the TCP peer
     /// (X-Forwarded-For plays no part), and the header matcher compares the exact value (the validation keeps <c>*</c>
     /// and placeholders out of it).
+    ///
+    /// A country rule (<paramref name="region"/>, normalised, with the file Caddy reads) is the last refusal - the lookup costs the most:
+    /// <c>not [private ranges, maxmind_geolocation]</c>, so a request is refused unless it comes from a private network (when the rule lets
+    /// those through) or from an allowed country. The module's matcher matches for an ALLOWED request in both modes (allow_countries: listed;
+    /// deny_countries: not listed), and it does not match on any error of its own (no client address, a lookup that fails), which refuses:
+    /// fail closed. It reads Caddy's <c>client_ip</c>, which is the TCP peer as long as no trusted proxies are set (Matcad sets none), so the
+    /// private ranges are matched on <c>client_ip</c> too: the two move together.
     /// </summary>
-    private static object? BuildGuard(RouteConfig route)
+    private static object? BuildGuard(RouteConfig route, RegionPolicy? region = null, string? dbPath = null)
     {
         try
         {
@@ -421,6 +460,22 @@ public class CaddyConfigGenerator
                         [RouteGuards.CanonicalName(route.RequireHeader.Name)] = new[] { route.RequireHeader.Value }
                     }
                 }));
+            }
+            if (region != null && dbPath != null)
+            {
+                if (region.Countries.Count == 0) return null;
+                var allowed = new List<Dictionary<string, object?>>();
+                if (region.AllowPrivate)
+                    allowed.Add(new Dictionary<string, object?> { ["client_ip"] = new Dictionary<string, object?> { ["ranges"] = PrivateRanges } });
+                allowed.Add(new Dictionary<string, object?>
+                {
+                    ["maxmind_geolocation"] = new Dictionary<string, object?>
+                    {
+                        ["db_path"] = dbPath,
+                        [region.Mode == RegionModes.Allow ? "allow_countries" : "deny_countries"] = region.Countries
+                    }
+                });
+                refusals.Add(Refuse(new Dictionary<string, object?> { ["not"] = allowed }));
             }
             return refusals.Count == 0 ? null : new Dictionary<string, object?> { ["handler"] = "subroute", ["routes"] = refusals };
         }
@@ -485,14 +540,8 @@ public class CaddyConfigGenerator
     private List<object> BuildHandlers(RouteConfig route)
     {
         // The guard comes first, before authentication, the framing strip or the proxy: a refused request gets nothing else to look at.
-        var guarded = new List<object>();
-        if (route.HasGuards)
-        {
-            // Fail closed: a route that asks for a guard is never served open, whatever is wrong with it.
-            var guard = BuildGuard(route);
-            if (guard == null) return [Unavailable(GuardInvalid)];
-            guarded.Add(guard);
-        }
+        var (guarded, closed) = GuardOf(route);
+        if (closed != null) return [.. guarded, closed];
         // The same for the rest of the access settings (a restored backup or a hand-edited file can carry values the editor would refuse).
         if (RouteGuards.Check(route) != null)
             return [.. guarded, Unavailable("Matcad: the access settings of this route are invalid, so the route is not served.")];

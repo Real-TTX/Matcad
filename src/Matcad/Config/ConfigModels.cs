@@ -171,6 +171,9 @@ public class RouteConfig : ConfigEntity
     public List<string> AllowedIps { get => _allowedIps; set => _allowedIps = value ?? new(); }
     /// <summary>Guard: a request whose direct peer is in this list of IP addresses or CIDR ranges is answered 403.</summary>
     public List<string> BlockedIps { get => _blockedIps; set => _blockedIps = value ?? new(); }
+    /// <summary>Guard: the countries that may (or may not) connect, by the GeoIP country of the address Caddy sees. Null = the default of
+    /// the settings (<see cref="MatcadSettings.DefaultRegion"/>); mode "off" = no rule, whatever the default says. Rules in <see cref="RouteGuards"/>.</summary>
+    public RegionPolicy? Region { get; set; }
     /// <summary>True when a guard (required header, allowed or blocked IPs) is configured.</summary>
     [JsonIgnore] public bool HasGuards => RequireHeader != null || AllowedIps.Count > 0 || BlockedIps.Count > 0;
 
@@ -293,6 +296,33 @@ public class MatcadSettings
         if (SystemRouteEnabled && !string.IsNullOrWhiteSpace(MatcadHost)) return $"https://{MatcadHost.Trim()}";
         return "";
     }
+
+    /// <summary>The country rule of every route that has none of its own (null = no rule). The system route (the Matcad UI) is exempt,
+    /// so a default cannot lock the administrator out. Set on Settings -> Region only.</summary>
+    public RegionPolicy? DefaultRegion { get; set; }
+    /// <summary>Show the country of each request in the log and the statistics (looked up in the GeoIP database).</summary>
+    public bool LogCountries { get; set; }
+}
+
+/// <summary>A country rule (the GeoIP country of the client address): allow only the listed countries, or block them.</summary>
+public class RegionPolicy
+{
+    private List<string> _countries = new();
+
+    /// <summary>One of <see cref="RegionModes"/>.</summary>
+    public string Mode { get; set; } = RegionModes.Off;
+    /// <summary>ISO 3166-1 alpha-2 codes, upper case, sorted (<see cref="Matcad.Config.Countries"/> has the table).</summary>
+    public List<string> Countries { get => _countries; set => _countries = value ?? new(); }
+    /// <summary>Let private, loopback, CGNAT and link-local addresses (LAN, VPN, Docker) through: they have no country.</summary>
+    public bool AllowPrivate { get; set; } = true;
+}
+
+/// <summary>The modes of a <see cref="RegionPolicy"/>.</summary>
+public static class RegionModes
+{
+    public const string Off = "off";
+    public const string Allow = "allow";
+    public const string Block = "block";
 }
 
 /// <summary>

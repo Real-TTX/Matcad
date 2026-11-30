@@ -1,0 +1,22 @@
+@model RouteConfig
+@inject ConfigStore Store
+@inject Matcad.Services.GeoIpDatabase Geo
+@*
+    The country rule of a route in a list (its own or the default of the settings), and a warning while the GeoIP database is not
+    available: then the route answers 503.
+*@
+@{
+    var region = RouteGuards.EffectiveRegion(Model, Store.Settings);
+}
+@if (region != null)
+{
+    var text = Countries.Describe(region) + (RouteGuards.InheritsRegion(Model) ? " (the default)" : "");
+    if (Geo.CaddyPath == null)
+    {
+        <span class="mat-pill mat-pill--warn" title="@text. The GeoIP database is not available: the route answers 503.">@Ui.Icon("globe")Countries: no database</span>
+    }
+    else
+    {
+        <span class="mat-pill mat-pill--info" title="@text">@Ui.Icon("globe")Countries</span>
+    }
+}

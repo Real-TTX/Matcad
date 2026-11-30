@@ -31,6 +31,8 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.11" />
     <!-- Override the transitive 2.1.11 (advisory GHSA-2m69-gcr7-jv3q) with the patched 2.1.12. -->
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.12" />
+    <!-- The GeoIP country of a client address (the request log, the statistics; the file Caddy's country rule reads). -->
+    <PackageReference Include="MaxMind.Db" Version="5.3.0" />
   </ItemGroup>
 
 </Project>
