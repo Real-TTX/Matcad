@@ -33,7 +33,10 @@
     var d = new Date(el.getAttribute('datetime'));
     if (isNaN(d.getTime())) { return; }
     var kind = el.getAttribute('data-local');
-    el.textContent = kind === 'short'
+    // 'time': the hour and minute of today, with the date on another day.
+    if (kind === 'time' && d.toDateString() === new Date().toDateString()) { kind = 'clock'; } else if (kind === 'time') { kind = 'short'; }
+    el.textContent = kind === 'clock' ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : kind === 'short'
       ? d.toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
       : kind === 'date' ? d.toLocaleDateString() : d.toLocaleString();
     el.title = d.toISOString();
@@ -142,69 +145,9 @@
     showBanner('offline', 'No connection. Your changes were not sent; they stay on this page until Matcad is reachable again.', 'Retry');
   }, true);
 
-  window.matcadConnection = { markOffline: goOffline, probe: probe };
+  window.matcadConnection = { markOffline: goOffline, probe: probe, isOffline: function () { return offline; } };
 
-  // ------------------------------------------------------------------ live request log (dashboard)
-
-  // Only a page with #log-stream opens the stream (the dashboard renders none while the live log is switched off).
-  var stream = document.getElementById('log-stream');
-  if (stream && window.EventSource) {
-    var statusEl = document.getElementById('log-status');
-    var empty = stream.querySelector('.mc-log__empty');
-    // 'live', 'reconnecting' or 'off' (switched off in the settings, or the stream refused: it is not tried again)
-    var setStatus = function (state) {
-      if (!statusEl) { return; }
-      statusEl.className = 'mat-pill mc-log__status' + (state === 'live' ? ' mat-pill--ok' : state === 'off' ? '' : ' mat-pill--warn');
-      statusEl.textContent = state === 'live' ? 'Live' : state === 'off' ? 'Off' : 'Reconnecting';
-    };
-    var pad = function (n) { return (n < 10 ? '0' : '') + n; };
-    var cell = function (text, cls) {
-      var span = document.createElement('span');
-      span.textContent = text == null ? '' : String(text);
-      if (cls) { span.className = cls; }
-      return span;
-    };
-
-    var addLine = function (e) {
-      var d = new Date(e.timestamp + (/[zZ]|[+-]\d\d:?\d\d$/.test(e.timestamp) ? '' : 'Z'));
-      var row = document.createElement('div');
-      row.className = 'mc-log__line';
-      row.appendChild(cell(pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()), 'mc-log__muted'));
-      row.appendChild(cell(e.status, 'mc-log__st-' + Math.floor(e.status / 100)));
-      row.appendChild(cell(e.method));
-      row.appendChild(cell((e.host || '') + (e.path || '')));
-      row.appendChild(cell(e.remoteIp, 'mc-log__muted'));
-      row.appendChild(cell(Math.round(e.durationMs) + ' ms', 'mc-log__muted'));
-      stream.insertBefore(row, stream.firstChild);
-      while (stream.childElementCount > 200) { stream.removeChild(stream.lastChild); }
-    };
-
-    var es = new EventSource('/logs/stream');
-    var closed = false;
-    var stop = function () { closed = true; es.close(); setStatus('off'); };
-    document.addEventListener('matcad:offline', function () { if (!closed) { setStatus('reconnecting'); } });
-    // Every (re)connection starts with the server's latest entries again: begin from an empty list, so nothing shows twice.
-    es.onopen = function () {
-      stream.textContent = '';
-      if (empty) { stream.appendChild(empty); }
-      setStatus('live');
-      if (offline) { probe(); }
-    };
-    es.onmessage = function (ev) {
-      try { addLine(JSON.parse(ev.data)); if (empty && empty.parentNode) { empty.remove(); } } catch (err) { /* skip a damaged line */ }
-    };
-    // The live log was switched off while the page was open.
-    es.addEventListener('off', stop);
-    es.onerror = function () {
-      // A stream the server refused (204 when the live log is off, the sign-in page after a sign-out) is not tried again: no probing loop,
-      // one look at the server only (a proxy's 502 while Matcad restarts also ends the stream; then the connection banner takes over).
-      if (closed) { return; }
-      if (es.readyState === EventSource.CLOSED) { stop(); probe(); return; }
-      setStatus('reconnecting');
-      // EventSource retries by itself; the probe tells whether the whole server is gone or just this stream.
-      probe();
-    };
-  }
+  // The live request log (dashboard, /Logs) is js/live-log.js; it uses window.matcadConnection.
 
   // ------------------------------------------------------------------ service worker (installable app, offline page)
   // Needs a secure context (HTTPS or localhost); elsewhere the app still works as a normal website.

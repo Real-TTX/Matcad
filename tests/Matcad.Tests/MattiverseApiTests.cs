@@ -212,7 +212,8 @@ public class MattiverseApiTests : IClassFixture<MatcadFactory>
             """{ "name": "mv-page-login", "type": "BasicAuth", "users": [ { "username": "u", "password": "secret-pass" } ], "managedBy": "mattiverse" }""");
         var browser = await SignedIn();
 
-        foreach (var page in new[] { "/", "/Routes", "/Providers", "/Authentications" })
+        // The lists (the dashboard lists no routes any more).
+        foreach (var page in new[] { "/Routes", "/Providers", "/Authentications" })
         {
             var (response, html) = await browser.GetAsync(page);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);

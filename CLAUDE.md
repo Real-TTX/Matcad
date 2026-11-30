@@ -310,6 +310,22 @@ screens (no zoom on focus); do not disable pinch zoom. The login portal is serve
 `/auth/*`: `_PortalLayout` loads the toolkit from `/auth/ui/` and `matcad.css` from `/auth/css/`, and takes its colour from the
 authentication (`data-accent="custom"`).
 
+**Shell, dashboard, live log** (`_Layout`, `Pages/Index`, `Pages/Logs`, CSS section `ui:shell`): `data-density="compact"` on the `<html>` of `_Layout`
+only (not the plain or portal layouts). The menu: the primary "New route" first, then Overview (Dashboard, Statistics, Live log), Proxy (Routes,
+Authentications, Certificates, DNS providers for admins) and System for admins (Settings, Users, Connections, Audit log); `IsCurrent` gives the
+pages below /Settings that have an item of their own (Users = `/Settings/Users` and `/Settings/User`, Connections, Audit log) that item, not
+Settings. The frame reads memory only (`Controls/ShellUi.cs` `ShellStatus`; never the database or Caddy per page): the badge of Certificates
+(failed or under 14 days, `ProxyMonitor.Certificates`) and the Caddy button of the top bar (a dot when Caddy is unreachable or the last push
+failed; its name says which; a link to `/Settings?tab=caddy` for admins, a plain state for users), placed before a page's own `TopbarActions`.
+The dashboard: an alert (Caddy unreachable, else a failed push; the layout already shows config files that could not be read), a `mat-stats` strip
+of `a.mat-stat` (`ProxyStatusService.GetAsync`), the bars of the last 24 hours (`RequestLogQueries.Last24HoursAsync`: 24 one-hour buckets counted
+back from now, each with its 5xx; `.mc-bars--spark`, heights through `data-mc-value`), "Needs attention" (failing health checks, certificates,
+country rules without a usable GeoIP database, hosts with 502/504; never a repeat of the alert) and, while there is no route of the user's own or
+from Docker, "Get started" instead of the bars. The live log is the partial `_LiveLog` (`LiveLogModel(Full)`: compact on the dashboard, the whole
+page on `/Logs`) with `js/live-log.js` (it uses `window.matcadConnection` of `matcad.js`): a status pill, Pause/Resume (`aria-pressed`, the newest
+500 lines collected meanwhile), All/Errors, on /Logs a text filter and the DB-IP credit once a country shows. While the live log is off there is no
+`#log-stream` (no stream is opened); a stream the server ended or refused is not tried again.
+
 **PWA:** `sw.js` caches static files only (the toolkit included) and serves `offline.html`, which uses the toolkit too; it never
 stores pages or queues requests (signed-in views of a live system). It is registered as `/sw.js?v=<app version>`. `/healthz` is the
 reachability probe for the banner and the offline page; the Docker health check asks `/api/health` of the platform contract (Caddy
