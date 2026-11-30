@@ -1,5 +1,7 @@
 # Review 2026-10
 
+> 2026-11-30: this review describes the state of 0.11 (menu, settings, logs and the plan have changed since); README.md and CLAUDE.md describe the current state.
+
 Branch `feature/review` (from `dev`). Every page was opened locally (Development, temp data dir) in light, dark and at 390 px with
 Edge/Playwright; the new route options and the certificate check also ran against a throwaway `caddy:2` container. Not exercised:
 real ACME issuance and renewal (no public DNS), Docker discovery (no socket mounted), sign-in through MatIdentity.
