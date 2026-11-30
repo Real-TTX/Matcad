@@ -56,7 +56,19 @@ public static class ProviderTypes
             new CredentialField("application_secret", "Application secret"),
             new CredentialField("consumer_key", "Consumer key"),
         }),
+        // MatOS Services (services.mattiverse.de): the DNS challenge of a free address <name>.my.mattiverse.de, through the API of acme-dns
+        // (Caddy's acmedns module). The credential sets only the TXT record _acme-challenge.<name>.my.mattiverse.de; MatOS puts it here.
+        new ProviderType(AcmeDnsId, "MatOS Services", "acmedns", new()
+        {
+            new CredentialField("server_url", "Server URL", Secret: false),
+            new CredentialField("username", "User name", Secret: false),
+            new CredentialField("password", "Password"),
+            new CredentialField("subdomain", "Name (subdomain)", Secret: false),
+        }),
     };
+
+    /// <summary>The type of the DNS challenge through MatOS Services (acme-dns's API); its presence tells MatOS that this Caddy has the module.</summary>
+    public const string AcmeDnsId = "acmedns";
 
     public static ProviderType? Find(string id) => All.FirstOrDefault(t => t.Id == id);
 

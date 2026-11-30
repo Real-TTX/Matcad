@@ -203,6 +203,39 @@ public sealed class CaddyConfigTests : IDisposable
     }
 
     [Fact]
+    public void The_matos_services_provider_is_caddys_acmedns_module_with_the_credential_of_the_free_address()
+    {
+        var type = ProviderTypes.Find(ProviderTypes.AcmeDnsId)!;
+        Assert.Equal("MatOS Services", type.DisplayName);
+        Assert.Equal(["server_url", "username", "password", "subdomain"], type.Fields.Select(f => f.Key));
+        Assert.Equal(["password"], type.Fields.Where(f => f.Secret).Select(f => f.Key));
+
+        _store.UpsertProvider(new ProviderConfig
+        {
+            Name = "MatOS",
+            Type = ProviderTypes.AcmeDnsId,
+            Credentials = new()
+            {
+                ["server_url"] = "https://services.mattiverse.de/acme-dns", ["username"] = "8b5a8a51-7a3e-4b3c-9a51-0d6f2b0f3d11",
+                ["password"] = "mad_secret", ["subdomain"] = "anna",
+            },
+        }, null);
+        _store.UpsertRoute(new RouteConfig
+        {
+            Host = "*.anna.my.mattiverse.de", Wildcard = true, Upstream = "a:1", ProviderId = _store.Providers.Single().Id,
+        }, null);
+
+        var policy = Build()["apps"]!["tls"]!["automation"]!["policies"]![0]!;
+        Assert.Equal(["*.anna.my.mattiverse.de"], policy["subjects"]!.AsArray().Select(s => s!.GetValue<string>()));
+        var provider = policy["issuers"]![0]!["challenges"]!["dns"]!["provider"]!;
+        Assert.Equal("acmedns", provider["name"]!.GetValue<string>());
+        Assert.Equal("https://services.mattiverse.de/acme-dns", provider["server_url"]!.GetValue<string>());
+        Assert.Equal("8b5a8a51-7a3e-4b3c-9a51-0d6f2b0f3d11", provider["username"]!.GetValue<string>());
+        Assert.Equal("mad_secret", provider["password"]!.GetValue<string>());
+        Assert.Equal("anna", provider["subdomain"]!.GetValue<string>());
+    }
+
+    [Fact]
     public void A_placeholder_acme_email_on_example_com_is_dropped()
     {
         _store.UpsertProvider(new ProviderConfig { Name = "p", Type = "netcup" }, null);
