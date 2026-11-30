@@ -41,21 +41,16 @@ public class IndexModel : PageModel
     private bool _requested;
     public ToolbarModel Toolbar { get; private set; } = null!;
 
-    /// <summary>Every certificate of the plan with what the last check found for it (null: the check did not include it). The dashboard
+    /// <summary>Every certificate of the plan with what the last check found for it (null: the check did not include it), as the monitor
+    /// keeps it per certificate (<see cref="ProxyMonitor.CheckOf"/>: it knows which name it asked for a wildcard, the apex too). The dashboard
     /// counts the same rows, so the two pages never disagree about what was checked.</summary>
-    public static List<Row> RowsOf(CertificatePlanner.CertPlan plan, IReadOnlyList<CertificateCheck> checks)
+    public static List<Row> RowsOf(CertificatePlanner.CertPlan plan, Func<string, CertificateCheck?> checkOf)
     {
         var all = new List<Row>();
         foreach (var w in plan.Wildcards)
-        {
-            var domain = w.WildcardHost[2..];
-            // The monitor asks for one name below the wildcard (a covered route, else a made-up one).
-            var check = checks.FirstOrDefault(c => c.Host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase)
-                                                   && !c.Host[..^(domain.Length + 1)].Contains('.'));
-            all.Add(new Row(w.Subjects, true, w.Provider, w.CoveredHosts, check));
-        }
+            all.Add(new Row(w.Subjects, true, w.Provider, w.CoveredHosts, checkOf(w.WildcardHost)));
         foreach (var host in plan.Individual)
-            all.Add(new Row(host, false, null, [], checks.FirstOrDefault(c => c.Host.Equals(host, StringComparison.OrdinalIgnoreCase))));
+            all.Add(new Row(host, false, null, [], checkOf(host)));
         return all;
     }
 
@@ -63,7 +58,7 @@ public class IndexModel : PageModel
     {
         _requested = TempData[CheckRequested] as string == "1";
         var plan = CertificatePlanner.Plan(_routes.All(), _store.Providers);
-        var all = RowsOf(plan, _monitor.Certificates);
+        var all = RowsOf(plan, _monitor.CheckOf);
         UncheckedCount = all.Count(r => r.Check == null);
         Internal = plan.Internal;
 

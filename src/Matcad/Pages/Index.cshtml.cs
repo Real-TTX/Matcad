@@ -89,7 +89,7 @@ public class IndexModel : PageModel
 
         var routes = _routes.All();
         // The same rows the certificates page shows (its plan matched with the monitor's results), so the two never disagree.
-        UncheckedCertificates = Certificates.IndexModel.RowsOf(CertificatePlanner.Plan(routes, _store.Providers), _monitor.Certificates)
+        UncheckedCertificates = Certificates.IndexModel.RowsOf(CertificatePlanner.Plan(routes, _store.Providers), _monitor.CheckOf)
             .Count(r => r.Check == null);
         FirstRun = !routes.Any(r => r.Source != "system");
         if (FirstRun) FillGetStarted(routes);

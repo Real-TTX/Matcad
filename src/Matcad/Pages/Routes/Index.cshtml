@@ -16,6 +16,8 @@
         if (!r.Enabled) { <span class="mat-pill">Inactive</span> }
         else if (closed != null) { <span class="mc-route__closed"><span class="mat-pill mat-pill--error">Answers 503</span><span class="mc-route__why">@closed.Text</span></span> }
         else { <span class="mat-pill mat-pill--ok">Active</span> }
+        // When it was last asked for: a quiet route (or a typo in its DNS) shows at a glance.
+        if (Model.LastRequest(r) is { } at) { <span class="mc-route__more mat-muted">Last request @Ui.LocalTime(at, "short")</span> }
     }
 
     void Auth(RouteConfig r)

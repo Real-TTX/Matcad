@@ -11,8 +11,10 @@ public class IndexModel : PageModel
     private readonly Matcad.Services.RouteProvider _routes;
     private readonly Matcad.Services.UpstreamHealthService _health;
     private readonly FailClosed _closed;
-    public IndexModel(ConfigStore store, Matcad.Services.RouteProvider routes, Matcad.Services.UpstreamHealthService health, Matcad.Services.GeoIpDatabase geo)
-    { _store = store; _routes = routes; _health = health; _closed = FailClosed.For(store, geo); }
+    private readonly Matcad.Services.RequestLogQueries _log;
+    public IndexModel(ConfigStore store, Matcad.Services.RouteProvider routes, Matcad.Services.UpstreamHealthService health, Matcad.Services.GeoIpDatabase geo,
+        Matcad.Services.RequestLogQueries log)
+    { _store = store; _routes = routes; _health = health; _closed = FailClosed.For(store, geo); _log = log; }
 
     /// <summary>The last health check of a route with an active check (null: none, or not checked yet).</summary>
     public Matcad.Services.RouteHealth? Health(RouteConfig r) => r.IsDerived ? null : _health.For(r);
@@ -49,10 +51,19 @@ public class IndexModel : PageModel
     /// <summary>The address a browser opens a port route under, when the broker named the machine (else null).</summary>
     public static string? PublicUrl(RouteConfig r) => RouteBindings.PublicUrlOf(r);
 
-    public void OnGet()
+    /// <summary>The last request of each route host (UTC), from the request log and what the ingest saw since the start.</summary>
+    public IReadOnlyDictionary<string, DateTime> LastAccess { get; private set; } = new Dictionary<string, DateTime>();
+
+    /// <summary>When the route last got a request, or null: none yet, or a port binding (its requests carry no host of its own).</summary>
+    public DateTime? LastRequest(RouteConfig r) =>
+        !string.IsNullOrWhiteSpace(r.Host) && LastAccess.TryGetValue(r.Host, out var at) ? at : null;
+
+    public async Task OnGetAsync()
     {
         var all = _routes.All();
         NoRoutes = all.Count == 0;
+        LastAccess = await _log.LastAccessAsync(
+            all.Where(r => !string.IsNullOrWhiteSpace(r.Host)).Select(r => r.Host).ToList(), HttpContext.RequestAborted);
         // Coverage is judged against the full route set, independent of the filter.
         _wildcardParents = all
             .Where(r => r.Enabled && r.Wildcard && r.Host.StartsWith("*."))

@@ -219,8 +219,9 @@ too: batches of 20 000 (`RequestLogMaintenance`), then `wal_checkpoint(TRUNCATE)
 keep-alive (15 s; `Matcad:LiveLogCheckSeconds` for the tests) the session is asked again (`AuthService.GetUserBySession`, cached): signed out,
 password changed or user deleted ends the stream with `event: signedout` (the page reloads to the sign-in). `RequestLogQueries`: unix-ms timestamps, integer-division buckets (UTC; `TrafficBucket.At`
 is the instant), one `GroupBy(_ => 1)` pass for the totals, the average without status 101, the logged hosts (the host filter of the
-statistics) by a recursive CTE that jumps along `IxRequestLogHostTimestamp`; the dashboard asks only `Last24HoursAsync`. No page shows a last
-access any more: `DashboardAsync` / `LastAccessOfRoutes` and `RecentTraffic.LastAccess` are left from the old dashboard and reached only by tests.
+statistics) by a recursive CTE that jumps along `IxRequestLogHostTimestamp`; the dashboard asks only `Last24HoursAsync`. The routes list shows
+"Last request" under the status (`LastAccessAsync`: the stored last request of each logged host merged with `RecentTraffic.LastAccess`, a
+wildcard route from its one-label names without a route of their own, a port the visitor sent ignored; port bindings get none).
 
 **Region block** (a country rule: `RouteConfig.Region`, the default `MatcadSettings.DefaultRegion`, both `RegionPolicy {Mode off|allow|block,
 Countries, AllowPrivate = true}`; `LogCountries` = the countries in the log; rules in `RouteGuards.NormalizeRegion` / `EffectiveRegion`; route page

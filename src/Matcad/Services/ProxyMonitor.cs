@@ -197,6 +197,20 @@ public sealed class ProxyMonitor : BackgroundService
         return targets;
     }
 
+    /// <summary>Keeps the results of a check: the list, its time, and the result of each certificate of the plan by the name it was asked for
+    /// (a target without a result - a host the check did not reach - stays "not checked").</summary>
+    internal void RememberCheck(IReadOnlyList<ProbeTarget> targets, IReadOnlyList<CertificateCheck> results, DateTimeOffset? at)
+    {
+        var byHost = new Dictionary<string, CertificateCheck>(StringComparer.OrdinalIgnoreCase);
+        foreach (var result in results) byHost[result.Host] = result;
+        var byCertificate = new Dictionary<string, CertificateCheck>(StringComparer.OrdinalIgnoreCase);
+        foreach (var target in targets)
+            if (byHost.TryGetValue(target.Host, out var result)) byCertificate[target.Certificate] = result;
+        _byCertificate = byCertificate;
+        Certificates = results;
+        CertificatesCheckedAt = at;
+    }
+
     internal async Task CheckCertificatesAsync(CancellationToken ct)
     {
         if (Interlocked.Exchange(ref _checking, 1) == 1) return;
@@ -213,12 +227,7 @@ public sealed class ProxyMonitor : BackgroundService
                 try { results[i] = await ProbeAsync(server, port, host, ct); }
                 finally { limit.Release(); }
             }));
-            var byHost = results.ToDictionary(r => r.Host, StringComparer.OrdinalIgnoreCase);
-            var byCertificate = new Dictionary<string, CertificateCheck>(StringComparer.OrdinalIgnoreCase);
-            foreach (var target in targets) byCertificate[target.Certificate] = byHost[target.Host];
-            _byCertificate = byCertificate;
-            Certificates = results;
-            CertificatesCheckedAt = DateTimeOffset.Now;
+            RememberCheck(targets, results, DateTimeOffset.Now);
             _log.LogInformation("Checked {Count} certificates at {Server}:{Port}, {Errors} with a problem",
                 results.Length, server, port, results.Count(r => r.Error != null));
         }

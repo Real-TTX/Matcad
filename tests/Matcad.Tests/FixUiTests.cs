@@ -57,9 +57,10 @@ public sealed class QuietFactory : WebApplicationFactory<Program>
     /// <summary>What the proxy monitor saw at its last certificate check (its setters are its own).</summary>
     public void MonitorSaw(IReadOnlyList<CertificateCheck> checks, DateTimeOffset? at)
     {
+        // As a check of the monitor would leave it: the certificates of the plan, each with the result of the name it asked for (if there is one).
         var monitor = Services.GetRequiredService<ProxyMonitor>();
-        typeof(ProxyMonitor).GetProperty(nameof(ProxyMonitor.Certificates))!.SetValue(monitor, checks);
-        typeof(ProxyMonitor).GetProperty(nameof(ProxyMonitor.CertificatesCheckedAt))!.SetValue(monitor, at);
+        var targets = ProxyMonitor.ProbeTargets(Services.GetRequiredService<RouteProvider>().All(), Store.Providers);
+        monitor.RememberCheck(targets, checks, at);
     }
 
     protected override void Dispose(bool disposing)
@@ -153,7 +154,7 @@ public sealed class FixUiPageTests(QuietFactory factory) : IClassFixture<QuietFa
     }
 
     [Fact]
-    public void The_rows_of_the_certificates_match_a_wildcard_by_one_name_below_it_and_a_host_by_itself()
+    public void The_rows_of_the_certificates_take_the_result_the_monitor_keeps_for_each_certificate()
     {
         var plan = CertificatePlanner.Plan(
         [
@@ -162,8 +163,12 @@ public sealed class FixUiPageTests(QuietFactory factory) : IClassFixture<QuietFa
             new RouteConfig { Host = "alone.example", Upstream = "a:80", Enabled = true },
         ], [new ProviderConfig { Id = 1, Name = "dns" }]);
 
-        var rows = Pages.Certificates.IndexModel.RowsOf(plan, [new CertificateCheck("app.rows.example", DateTimeOffset.Now.AddDays(50), null),
-            new CertificateCheck("deep.app.rows.example", DateTimeOffset.Now.AddDays(50), null)]);
+        // As the monitor answers: a result per certificate of the plan (the wildcard under its *.domain name), none for one it did not check.
+        var checks = new Dictionary<string, CertificateCheck>
+        {
+            ["*.rows.example"] = new("app.rows.example", DateTimeOffset.Now.AddDays(50), null),
+        };
+        var rows = Pages.Certificates.IndexModel.RowsOf(plan, name => checks.GetValueOrDefault(name));
 
         Assert.Equal(2, rows.Count);
         Assert.NotNull(rows.Single(r => r.Wildcard).Check);

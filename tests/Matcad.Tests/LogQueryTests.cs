@@ -33,12 +33,12 @@ public sealed class LogQueryTests : IDisposable
     private const long Minute = 60_000, Hour = 3_600_000, Day = 86_400_000;
 
     [Fact]
-    public async Task The_dashboard_counts_the_last_day_and_finds_the_last_access_of_each_route()
+    public async Task The_last_access_of_each_route_comes_from_the_log_and_from_what_the_ingest_saw()
     {
         Add("a.example.com", 200, 5 * Minute);
         Add("a.example.com", 404, 2 * Hour);
         Add("b.example.com", 503, 3 * Hour);
-        Add("c.example.com", 200, 2 * Day); // only in the total
+        Add("c.example.com", 200, 2 * Day); // stored long ago; what the ingest saw since is newer
         Add("x.wild.example.com", 200, 1 * Minute);
         Add("y.wild.example.com:8443", 200, 30 * 1000); // the port the visitor sent does not count
         Add("deep.x.wild.example.com", 200, 1000); // two labels below: not the wildcard's (Caddy matches one)
@@ -47,20 +47,15 @@ public sealed class LogQueryTests : IDisposable
         var recent = new RecentTraffic();
         recent.Record("c.example.com", _now - 10 * 1000, 200); // seen by the ingest since the start, e.g. with the history off
 
-        var traffic = await new RequestLogQueries(_db, recent).DashboardAsync(
+        var last = await new RequestLogQueries(_db, recent).LastAccessAsync(
             ["a.example.com", "c.example.com", "*.wild.example.com", "own.wild.example.com", "none.example.com"]);
-
-        Assert.Equal(8, traffic.Total);
-        Assert.Equal(7, traffic.Last24h);
-        Assert.Equal(1, traffic.ClientErrors24h);
-        Assert.Equal(1, traffic.ServerErrors24h);
         DateTime At(long ms) => DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime;
-        Assert.Equal(At(_now - 5 * Minute), traffic.LastAccessByHost["a.example.com"]);
-        Assert.Equal(At(_now - 10 * 1000), traffic.LastAccessByHost["c.example.com"]);
-        Assert.Equal(At(_now - 30 * 1000), traffic.LastAccessByHost["*.wild.example.com"]);
-        Assert.Equal(At(_now - 500), traffic.LastAccessByHost["own.wild.example.com"]);
-        Assert.False(traffic.LastAccessByHost.ContainsKey("none.example.com"));
-        Assert.Equal(DateTimeKind.Utc, traffic.LastAccessByHost["a.example.com"].Kind);
+        Assert.Equal(At(_now - 5 * Minute), last["a.example.com"]);
+        Assert.Equal(At(_now - 10 * 1000), last["c.example.com"]);
+        Assert.Equal(At(_now - 30 * 1000), last["*.wild.example.com"]);
+        Assert.Equal(At(_now - 500), last["own.wild.example.com"]);
+        Assert.False(last.ContainsKey("none.example.com"));
+        Assert.Equal(DateTimeKind.Utc, last["a.example.com"].Kind);
     }
 
     [Fact]
@@ -130,11 +125,10 @@ public sealed class LogQueryTests : IDisposable
         var queries = new RequestLogQueries(_db);
 
         var stats = await queries.StatisticsAsync(new TrafficFilter("all", null, null, null, null));
-        var traffic = await queries.DashboardAsync(["a.example.com"]);
+        var last = await queries.LastAccessAsync(["a.example.com"]);
 
         Assert.Equal(0, stats.Total);
         Assert.Empty(stats.Hosts);
-        Assert.Equal(0, traffic.Total);
-        Assert.Empty(traffic.LastAccessByHost);
+        Assert.Empty(last);
     }
 }

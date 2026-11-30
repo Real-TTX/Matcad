@@ -45,7 +45,9 @@ lose the YAML-in-your-head part.
   path - or a redirect; the most specific path wins, guards, login and headers of the route hold for every path (route page only)
 - **Several upstreams** per route with **load balancing** (round robin, least connections, first available) and an **active health
   check** (path, interval, expected status such as `200` or `2xx`); an upstream that fails is left out until it answers again, and the
-  routes list shows how many upstreams are healthy (as Matcad sees them from its container; route page only)
+  routes list shows how many upstreams are healthy (as Matcad sees them from its container; route page only). The routes list also
+  says when each route last got a request, and shows "Answers 503" with the reason for a route Matcad keeps closed (a login without
+  users, a country rule without its GeoIP database, an invalid guard)
 - Plain HTTP to a known host is **redirected to HTTPS** (308, path and query kept)
 - **Unknown hosts** (*Settings -> General*): a host without a route gets Caddy's default (plain HTTP to HTTPS), a small 404 page, a redirect
   or a closed connection

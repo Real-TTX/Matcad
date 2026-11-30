@@ -4,9 +4,6 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Matcad.Services;
 
-/// <summary>The numbers of the dashboard. <see cref="LastAccessByHost"/> is keyed by the host of a route (a wildcard route by its <c>*.zone</c>), in UTC.</summary>
-public sealed record DashboardTraffic(int Total, int Last24h, int ClientErrors24h, int ServerErrors24h, IReadOnlyDictionary<string, DateTime> LastAccessByHost);
-
 /// <summary>What the statistics page filters by. Range: 1h, 24h, 7d, 30d or all; Status: the first digit of the status code; Country: an ISO code;
 /// Client: one client address, exactly as it is stored.</summary>
 public sealed record TrafficFilter(string Range, string? Host, string? Status, string? Method, string? PathContains, string? Country = null, string? Client = null);
@@ -64,23 +61,15 @@ public sealed class RequestLogQueries
     /// <summary>Deletes every stored request and shrinks the database file; returns how many were deleted.</summary>
     public Task<long> ClearAsync(CancellationToken ct = default) => RequestLogMaintenance.ClearAsync(_db, ct);
 
-    public async Task<DashboardTraffic> DashboardAsync(IReadOnlyCollection<string> hosts, CancellationToken ct = default)
+    /// <summary>The last request of each route host (UTC; a wildcard route under its <c>*.zone</c>): stored, and what the ingest saw since the
+    /// start (so it also works with the stored history off). Hosts without a request are left out.</summary>
+    public async Task<IReadOnlyDictionary<string, DateTime>> LastAccessAsync(IReadOnlyCollection<string> routeHosts, CancellationToken ct = default)
     {
-        var since = DateTimeOffset.UtcNow.AddHours(-24).ToUnixTimeMilliseconds();
-        var total = await _db.RequestLogs.CountAsync(ct);
-        var day = await _db.RequestLogs
-            .Where(r => r.Timestamp >= since)
-            .GroupBy(_ => 1)
-            .Select(g => new { All = g.Count(), C4 = g.Count(r => r.Status >= 400 && r.Status < 500), C5 = g.Count(r => r.Status >= 500) })
-            .FirstOrDefaultAsync(ct);
-
-        // The last access per logged host: stored, and what the ingest saw since the start (it also works with the stored history off).
         var seen = (await LoggedHostsAsync(1000, ct)).ToDictionary(h => h.Host, h => h.LastAt, StringComparer.OrdinalIgnoreCase);
         if (_recent != null)
             foreach (var (host, at) in _recent.LastAccess)
                 seen[host] = seen.TryGetValue(host, out var known) ? Math.Max(known, at) : at;
-
-        return new DashboardTraffic(total, day?.All ?? 0, day?.C4 ?? 0, day?.C5 ?? 0, LastAccessOfRoutes(hosts, seen));
+        return LastAccessOfRoutes(routeHosts, seen);
     }
 
     /// <summary>
