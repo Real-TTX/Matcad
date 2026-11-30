@@ -30,6 +30,8 @@ public sealed class ProxyMonitor : BackgroundService
 {
     private static readonly TimeSpan CaddyInterval = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan CertificateInterval = TimeSpan.FromHours(6);
+    /// <summary>A check that could not run at all (its address cannot be used, say) is tried again after this, not every ten seconds.</summary>
+    internal static readonly TimeSpan CertificateRetry = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
     /// <summary>How long the plan must stay the same before its new certificates are checked.</summary>
     internal static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(30);
@@ -122,6 +124,7 @@ public sealed class ProxyMonitor : BackgroundService
                     _certificatesRequested = false;
                     if (fresh) _followUps = 0;
                     if (followUp) _followUpAt = null; // a check that throws is not repeated every ten seconds
+                    nextCertificates = DateTimeOffset.Now + CertificateRetry; // the same when the check throws: it waits, then tries again
                     await CheckCertificatesAsync(stoppingToken);
                     nextCertificates = DateTimeOffset.Now + CertificateInterval;
                     // A certificate just added (or one of a Caddy started together with Matcad) may not be issued yet: a problem is looked at again.
