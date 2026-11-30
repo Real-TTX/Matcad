@@ -146,14 +146,16 @@
 
   // ------------------------------------------------------------------ live request log (dashboard)
 
+  // Only a page with #log-stream opens the stream (the dashboard renders none while the live log is switched off).
   var stream = document.getElementById('log-stream');
   if (stream && window.EventSource) {
     var statusEl = document.getElementById('log-status');
     var empty = stream.querySelector('.mc-log__empty');
-    var setStatus = function (live) {
+    // 'live', 'reconnecting' or 'off' (switched off in the settings, or the stream refused: it is not tried again)
+    var setStatus = function (state) {
       if (!statusEl) { return; }
-      statusEl.className = 'mat-pill mc-log__status ' + (live ? 'mat-pill--ok' : 'mat-pill--warn');
-      statusEl.textContent = live ? 'Live' : 'Reconnecting';
+      statusEl.className = 'mat-pill mc-log__status' + (state === 'live' ? ' mat-pill--ok' : state === 'off' ? '' : ' mat-pill--warn');
+      statusEl.textContent = state === 'live' ? 'Live' : state === 'off' ? 'Off' : 'Reconnecting';
     };
     var pad = function (n) { return (n < 10 ? '0' : '') + n; };
     var cell = function (text, cls) {
@@ -177,20 +179,28 @@
       while (stream.childElementCount > 200) { stream.removeChild(stream.lastChild); }
     };
 
-    document.addEventListener('matcad:offline', function () { setStatus(false); });
     var es = new EventSource('/logs/stream');
+    var closed = false;
+    var stop = function () { closed = true; es.close(); setStatus('off'); };
+    document.addEventListener('matcad:offline', function () { if (!closed) { setStatus('reconnecting'); } });
     // Every (re)connection starts with the server's latest entries again: begin from an empty list, so nothing shows twice.
     es.onopen = function () {
       stream.textContent = '';
       if (empty) { stream.appendChild(empty); }
-      setStatus(true);
+      setStatus('live');
       if (offline) { probe(); }
     };
     es.onmessage = function (ev) {
       try { addLine(JSON.parse(ev.data)); if (empty && empty.parentNode) { empty.remove(); } } catch (err) { /* skip a damaged line */ }
     };
+    // The live log was switched off while the page was open.
+    es.addEventListener('off', stop);
     es.onerror = function () {
-      setStatus(false);
+      // A stream the server refused (204 when the live log is off, the sign-in page after a sign-out) is not tried again: no probing loop,
+      // one look at the server only (a proxy's 502 while Matcad restarts also ends the stream; then the connection banner takes over).
+      if (closed) { return; }
+      if (es.readyState === EventSource.CLOSED) { stop(); probe(); return; }
+      setStatus('reconnecting');
       // EventSource retries by itself; the probe tells whether the whole server is gone or just this stream.
       probe();
     };

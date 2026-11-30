@@ -153,7 +153,10 @@ public sealed class MatcadPlatform(
         return new Dictionary<string, MatStateValue>
         {
             ["routes"] = new(s.Routes, Text: s.RoutesDisabled > 0 ? call.T($"{s.RoutesDisabled} ausgeschaltet", $"{s.RoutesDisabled} disabled") : null),
-            ["upstreamErrors"] = new(s.UpstreamErrorHosts, s.UpstreamErrorHosts > 0 ? "warn" : "ok"),
+            // With both logs off Caddy writes no access log: not known, rather than a reassuring 0.
+            ["upstreamErrors"] = s.UpstreamErrorHosts is { } failing
+                ? new(failing, failing > 0 ? "warn" : "ok")
+                : new(null, null, call.T("Anfragelog aus", "Request log off")),
             ["certificates"] = new(s.Certificates),
             ["certificateExpiry"] = new(s.SoonestExpiry, expiryLevel,
                 s.CertificatesChecked ? null : call.T("Noch nicht geprüft", "Not checked yet")),

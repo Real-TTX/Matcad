@@ -14,11 +14,14 @@ public class IndexModel : PageModel
     private readonly AuthService _auth;
     private readonly DockerService _docker;
     private readonly DockerRouteCache _dockerRoutes;
+    private readonly RequestLogQueries _requestLog;
+    private readonly AuditLog _audit;
 
     public IndexModel(ConfigStore store, CaddyService caddy, AuthService auth,
-        DockerService docker, DockerRouteCache dockerRoutes)
+        DockerService docker, DockerRouteCache dockerRoutes, RequestLogQueries requestLog, AuditLog audit)
     {
         _store = store; _caddy = caddy; _auth = auth; _docker = docker; _dockerRoutes = dockerRoutes;
+        _requestLog = requestLog; _audit = audit;
     }
 
     /// <summary>The tab to open: after a save the page shows the tab it was saved from.</summary>
@@ -29,8 +32,13 @@ public class IndexModel : PageModel
     [BindProperty] public bool SystemRouteEnabled { get; set; } = true;
     [BindProperty] public string PortalMode { get; set; } = "inline";
     [BindProperty] public string AuthPortalUrl { get; set; } = "";
-    [BindProperty] public int LogRetentionDays { get; set; } = 30;
-    [BindProperty] public long LogRetentionMaxRows { get; set; } = 1_000_000;
+    // Nullable: a form that does not send them (a field the page hides is not posted) keeps the stored values instead of the defaults.
+    [BindProperty] public int? LogRetentionDays { get; set; }
+    [BindProperty] public long? LogRetentionMaxRows { get; set; }
+    [BindProperty] public bool RequestLogEnabled { get; set; } = true;
+    [BindProperty] public bool LiveLogEnabled { get; set; } = true;
+    /// <summary>How many requests are stored (for the question before they are deleted).</summary>
+    public int StoredRequests { get; private set; }
     [BindProperty] public string CaddyAdminUrl { get; set; } = "";
     [BindProperty] public string AcmeEmail { get; set; } = "";
     [BindProperty] public int AcmePropagationDelaySeconds { get; set; }
@@ -67,6 +75,7 @@ public class IndexModel : PageModel
         if (!Tabs.Contains(Tab)) Tab = "general";
         Load();
         Users = await _auth.ListUsers();
+        StoredRequests = await _requestLog.CountAsync(HttpContext.RequestAborted);
         CaddyConfigJson = SecretRedaction.Redact(_caddy.BuildJson());
         var running = await _caddy.GetRunningConfigAsync();
         CaddyStatus = running != null ? "reachable" : "unreachable";
@@ -84,6 +93,8 @@ public class IndexModel : PageModel
         AuthPortalUrl = s.AuthPortalUrl;
         LogRetentionDays = s.LogRetentionDays;
         LogRetentionMaxRows = s.LogRetentionMaxRows;
+        RequestLogEnabled = s.RequestLogEnabled;
+        LiveLogEnabled = s.LiveLogEnabled;
         CaddyAdminUrl = s.CaddyAdminUrl;
         AcmeEmail = s.AcmeEmail;
         AcmePropagationDelaySeconds = s.AcmePropagationDelaySeconds;
@@ -136,8 +147,11 @@ public class IndexModel : PageModel
         s.SystemRouteEnabled = SystemRouteEnabled;
         s.PortalMode = PortalMode is "inline" or "redirect" or "unauthorized" ? PortalMode : "inline";
         s.AuthPortalUrl = portalUrl;
-        s.LogRetentionDays = LogRetentionDays < 1 ? 1 : LogRetentionDays;
-        s.LogRetentionMaxRows = LogRetentionMaxRows < 0 ? 0 : LogRetentionMaxRows;
+        if (LogRetentionDays is { } days) s.LogRetentionDays = days < 1 ? 1 : days;
+        if (LogRetentionMaxRows is { } rows) s.LogRetentionMaxRows = rows < 0 ? 0 : rows;
+        // Caddy's logging follows these two (the push below): with both off it writes no access log.
+        s.RequestLogEnabled = RequestLogEnabled;
+        s.LiveLogEnabled = LiveLogEnabled;
         s.CaddyAdminUrl = string.IsNullOrWhiteSpace(CaddyAdminUrl) ? "http://caddy:2019" : CaddyAdminUrl.Trim();
         s.AcmeEmail = AcmeEmail?.Trim() ?? "";
         s.AcmePropagationDelaySeconds = AcmePropagationDelaySeconds < 0 ? 0 : AcmePropagationDelaySeconds;
@@ -148,6 +162,15 @@ public class IndexModel : PageModel
         TempData[ok ? "Flash" : "FlashError"] = ok
             ? "Settings saved and Caddy configuration updated."
             : $"Settings saved. Caddy push failed: {error}";
+        return RedirectToPage("Index", new { tab = "general" });
+    }
+
+    /// <summary>Deletes every stored request and shrinks the database file (the live log and the settings stay as they are).</summary>
+    public async Task<IActionResult> OnPostClearRequestLogAsync()
+    {
+        var deleted = await _requestLog.ClearAsync(HttpContext.RequestAborted);
+        _audit.Record("Request log", "cleared", $"{deleted} stored requests");
+        TempData["Flash"] = $"{deleted:N0} stored requests deleted.";
         return RedirectToPage("Index", new { tab = "general" });
     }
 

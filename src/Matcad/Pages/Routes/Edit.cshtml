@@ -294,6 +294,10 @@ else
                     <label class="mat-switch"><input type="checkbox" asp-for="Hsts" /><span class="mat-switch__track"></span><span>HSTS</span></label>
                     <span class="mat-hint">Browsers use only HTTPS for this host, for a year.</span>
                 </div>
+                <div class="mat-field">
+                    <label class="mat-switch"><input type="checkbox" asp-for="LogRequests" /><span class="mat-switch__track"></span><span>Log the requests of this route</span></label>
+                    <span class="mat-hint">Off: Caddy writes no log line for them, so they are neither stored nor shown live (refusals included).</span>
+                </div>
             </div>
         </section>
 

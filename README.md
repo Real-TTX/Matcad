@@ -82,6 +82,9 @@ lose the YAML-in-your-head part.
 
 **Insight**
 - A **live dashboard** with the route tree, last access and a real-time request log
+- **Logs you control** (Settings -> General -> Logs): store the requests for the statistics, show them live, both or neither
+  (then Caddy writes no access log at all); a route can be left out of the log; query strings and headers are never stored,
+  and the stored requests can be deleted with one button
 - **Statistics** with filters (time range, host, status class, method, path) and
   charts for traffic over time, status codes and **top hosts, paths and client IPs**;
   the routes list opens the requests of a host
@@ -156,7 +159,7 @@ system address of a site on another server, whose Matcad only takes requests fro
 | Headers to the upstream | Set on every request to the upstream, replacing a header of the same name the visitor sent. Not `Host` (own field), `Content-Length`, `Transfer-Encoding`, `Connection`. |
 
 The values of the secret headers are never shown again (not by the pages, the REST API, or the config view on the Settings page, and
-Matcad has Caddy leave the required header out of its access log). A guard that cannot be built (for example from a damaged backup)
+Matcad has Caddy leave every header out of its access log). A guard that cannot be built (for example from a damaged backup)
 answers 503 instead of serving the route open. A backup file contains the values: keep it safe.
 
 REST (`X-Api-Key`): `POST /api/v1/routes` takes the optional fields `upstreamHost` (string), `upstreamHeaders`
@@ -463,7 +466,8 @@ engine API above, which does not change:
 | `GET /api/connections` | key or token | what the Connections page shows, as JSON |
 
 - **Tiles:** active routes (with how many are switched off), hosts whose upstream could
-  not be reached in the last hour (Caddy answered `502`/`504`, from the access log),
+  not be reached in the last hour (Caddy answered `502`/`504`, from the access log; no value,
+  "Request log off", while both logs are switched off),
   certificates Caddy manages, the next certificate expiry (warning under 14 days,
   error under 3), certificate errors, DNS providers and Caddy's state (admin API
   reachable, last config taken). The certificates are checked by a TLS handshake with
@@ -582,8 +586,9 @@ always gets in with its password.
   caddy-maxmind-geolocation compiled in, at pinned versions. Matcad
   generates the full Caddy JSON config and pushes it through the **admin API** on
   every change and at startup, so Caddy always reflects the UI.
-- Caddy writes JSON access logs to a shared volume; Matcad tails them into SQLite
-  and streams new entries to the dashboard over **Server-Sent Events**.
+- Caddy writes JSON access logs (without headers) to a shared volume; Matcad tails them into a lean SQLite
+  table (time, host, method, path without query, status, duration, client, country) and streams new entries
+  to the dashboard over **Server-Sent Events** - each only while it is switched on.
 - The interface is server-rendered with a little plain JavaScript - **no build step**.
   It is built on **MatUi**, the toolkit of the Mat apps' design system (MatDesign): flat surfaces, light and dark, a drawer menu on
   phones. The toolkit is copied into `src/Matcad/wwwroot/matui`; `scripts/update-matui.ps1` brings a newer one.

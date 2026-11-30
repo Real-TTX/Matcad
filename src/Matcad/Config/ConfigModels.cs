@@ -177,6 +177,9 @@ public class RouteConfig : ConfigEntity
     // --- Options of the response (off by default; the page sets them, the REST API keeps what the route has).
     /// <summary>Requests that look like common attacks (SQL injection or script in the query, paths such as /.git or /.env) get 403.</summary>
     public bool BlockExploits { get; set; }
+    /// <summary>Caddy writes no access-log line for the requests of this route (refusals of its guard included): they are neither stored
+    /// nor shown live. Older files do not have it and load as false (logged).</summary>
+    public bool NoLog { get; set; }
     /// <summary>Send Strict-Transport-Security, so browsers use HTTPS only for this host for a year.</summary>
     public bool Hsts { get; set; }
     /// <summary>Compress the responses of the upstream (zstd or gzip, whatever the browser takes).</summary>
@@ -259,6 +262,11 @@ public class MatcadSettings
     /// <summary>Hard upper bound on stored request-log rows (0 = unlimited).
     /// Bounds growth under high traffic even within the retention window.</summary>
     public long LogRetentionMaxRows { get; set; } = 1_000_000;
+    /// <summary>Store the requests in the database: the numbers of the dashboard and the statistics. Missing in older files = on.</summary>
+    public bool RequestLogEnabled { get; set; } = true;
+    /// <summary>Show the requests as they arrive: the live log of the dashboard (<c>/logs/stream</c>). Missing in older files = on.
+    /// With both logs off Caddy writes no access log at all.</summary>
+    public bool LiveLogEnabled { get; set; } = true;
     public string CaddyAdminUrl { get; set; } = "http://caddy:2019";
     /// <summary>Email used for ACME/Let's Encrypt registration.</summary>
     public string AcmeEmail { get; set; } = "";

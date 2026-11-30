@@ -2,10 +2,11 @@ using System.Threading.Channels;
 
 namespace Matcad.Services;
 
-/// <summary>Lightweight DTO pushed to the real-time log stream (SSE).</summary>
+/// <summary>Lightweight DTO pushed to the real-time log stream (SSE). The path has no query string (tokens live there);
+/// the country is the ISO code of the client address, or null when it is not known.</summary>
 public record LogEntry(
     DateTime Timestamp, string Host, string Method, string Path,
-    int Status, string RemoteIp, double DurationMs);
+    int Status, string RemoteIp, double DurationMs, string? Country = null);
 
 /// <summary>
 /// Fan-out hub for the live log stream. The ingest service publishes entries;
@@ -19,6 +20,7 @@ public class LogBroadcaster
     private readonly object _lock = new();
     private readonly LinkedList<LogEntry> _recent = new();
     private readonly List<Channel<LogEntry>> _subscribers = new();
+    private bool _disabled;
 
     public IReadOnlyList<LogEntry> Recent()
     {
@@ -29,16 +31,38 @@ public class LogBroadcaster
     {
         lock (_lock)
         {
+            if (_disabled) return;
             _recent.AddFirst(entry);
             while (_recent.Count > RecentSize) _recent.RemoveLast();
             foreach (var ch in _subscribers) ch.Writer.TryWrite(entry);
         }
     }
 
+    /// <summary>The live log is switched off: what it kept is forgotten and every open stream ends (the page then says "Off").
+    /// Called on every round of the ingest while it is off, so a stream that slipped in meanwhile ends too.</summary>
+    public void Disable()
+    {
+        lock (_lock)
+        {
+            _disabled = true;
+            _recent.Clear();
+            foreach (var ch in _subscribers) ch.Writer.TryComplete();
+            _subscribers.Clear();
+        }
+    }
+
+    /// <summary>The live log is on (again): new entries are published.</summary>
+    public void Enable()
+    {
+        lock (_lock) _disabled = false;
+    }
+
     public (ChannelReader<LogEntry> Reader, IDisposable Lease) Subscribe()
     {
         var channel = Channel.CreateBounded<LogEntry>(
             new BoundedChannelOptions(200) { FullMode = BoundedChannelFullMode.DropOldest });
+        // Also while disabled: the stream refuses to start when the setting is off, so this is the short time until the ingest
+        // notices that the live log was switched on again (the stream itself checks the setting on every keep-alive).
         lock (_lock) _subscribers.Add(channel);
         return (channel.Reader, new Subscription(this, channel));
     }

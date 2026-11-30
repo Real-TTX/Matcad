@@ -110,7 +110,7 @@ public class DatabaseTests
             INSERT INTO "UserSessions" (Id, Token, UserId, ExpiryDate, CreateDate) VALUES (1, '11111111-1111-1111-1111-111111111111', 2, '2099-01-01 00:00:00', '2026-01-02 10:00:00');
             INSERT INTO "RequestLogs" (Id, Host, Path, Method, Status, RemoteIp, DurationMs, Timestamp, CreateDate) VALUES
               (1, 'a.example.com', '/', 'GET', 200, '1.2.3.4', 1.5, '2026-01-02 10:00:00', '2026-01-02 10:00:01'),
-              (2, 'a.example.com', '/x', 'POST', 500, '1.2.3.4', 2.5, '2026-01-02 10:00:02', '2026-01-02 10:00:03');
+              (2, 'A.Example.com', '/x?token=secret', 'POST', 500, '1.2.3.4', 2.5, '2026-01-02 10:00:02.25', '2026-01-02 10:00:03');
             """);
 
         await InitializeAsync(database);
@@ -122,7 +122,12 @@ public class DatabaseTests
         Assert.Equal(UserRole.Admin, users[0].Role);
         Assert.Equal(1, await db.UserSessions.CountAsync());
         Assert.Equal(2, await db.RequestLogs.CountAsync());
-        Assert.Equal(500, (await db.RequestLogs.SingleAsync(r => r.Id == 2)).Status);
+        var post = await db.RequestLogs.SingleAsync(r => r.Id == 2);
+        Assert.Equal(500, post.Status);
+        // Into the lean request log: the time as UTC unix milliseconds, the host in lower case, the path without its query string.
+        Assert.Equal(new DateTimeOffset(2026, 1, 2, 10, 0, 2, 250, TimeSpan.Zero).ToUnixTimeMilliseconds(), post.Timestamp);
+        Assert.Equal("a.example.com", post.Host);
+        Assert.Equal("/x", post.Path);
 
         var names = database.Schema().Select(s => s.Name).ToList();
         Assert.DoesNotContain(names, n => n.Contains("Legacy") || n is "Users" or "UserSessions" or "RequestLogs" || n.StartsWith("IX_") || n.StartsWith("PK_Users"));

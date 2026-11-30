@@ -59,18 +59,24 @@ public class UserSession : AuditedEntity
 }
 
 /// <summary>
-/// One ingested Caddy access-log line. Used for statistics and the
-/// real-time / last-access views. High-volume table with rolling retention.
+/// One ingested Caddy access-log line, for the statistics and the dashboard. A high-volume log table with rolling retention, kept lean:
+/// no audit columns (<see cref="Timestamp"/> is the time, a row is never edited), short values, no query strings.
 /// </summary>
-public class RequestLog : AuditedEntity
+public class RequestLog
 {
+    public long Id { get; set; }
+    /// <summary>When Caddy logged the request: UTC, milliseconds since 1970. An integer is cheap to compare and to put into hours or days.</summary>
+    public long Timestamp { get; set; }
+    /// <summary>Lower case, at most 255 characters (with a port when the visitor sent one).</summary>
     public string Host { get; set; } = "";
-    public string Path { get; set; } = "";
     public string Method { get; set; } = "";
+    /// <summary>The path without the query string (tokens live there), at most 512 characters.</summary>
+    public string Path { get; set; } = "";
     public int Status { get; set; }
-    public string RemoteIp { get; set; } = "";
     public double DurationMs { get; set; }
-    public DateTime Timestamp { get; set; }
+    public string RemoteIp { get; set; } = "";
+    /// <summary>ISO 3166-1 alpha-2 of the client address, null when it is not known.</summary>
+    public string? Country { get; set; }
 }
 
 /// <summary>

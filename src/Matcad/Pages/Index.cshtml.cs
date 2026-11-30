@@ -9,7 +9,12 @@ public class IndexModel : PageModel
     private readonly RequestLogQueries _log;
     private readonly RouteProvider _routes;
     private readonly CaddyService _caddy;
-    public IndexModel(RequestLogQueries log, RouteProvider routes, CaddyService caddy) { _log = log; _routes = routes; _caddy = caddy; }
+    private readonly ConfigStore _store;
+    public IndexModel(RequestLogQueries log, RouteProvider routes, CaddyService caddy, ConfigStore store) { _log = log; _routes = routes; _caddy = caddy; _store = store; }
+
+    /// <summary>The stored history is on (the traffic numbers), the live log is on (the stream of the last card).</summary>
+    public bool RequestLogOn => _store.Settings.RequestLogEnabled;
+    public bool LiveLogOn => _store.Settings.LiveLogEnabled;
 
     /// <summary>The last push to Caddy when it failed (the routes on this page are then not what Caddy serves); null when it worked or none ran yet.</summary>
     public CaddyApplyResult? FailedPush => _caddy.LastApply is { Ok: false } last ? last : null;

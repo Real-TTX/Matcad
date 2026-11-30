@@ -106,14 +106,25 @@
 
             <section class="mat-card" aria-labelledby="set-logs-title">
                 <div class="mat-card__head">@Ui.Icon("clock")<h2 class="mat-card__title" id="set-logs-title">Logs</h2></div>
-                <div class="mat-card__body">
+                <div class="mat-card__body mat-stack">
+                    <div class="mat-field">
+                        <label class="mat-switch"><input type="checkbox" asp-for="RequestLogEnabled" /><span class="mat-switch__track"></span><span>Store the requests (statistics)</span></label>
+                        <span class="mat-hint">The numbers of the dashboard and the statistics. Off: nothing new is stored; what is stored stays until the retention removes it.</span>
+                    </div>
+                    <div class="mat-field">
+                        <label class="mat-switch"><input type="checkbox" asp-for="LiveLogEnabled" /><span class="mat-switch__track"></span><span>Show requests as they arrive (live log)</span></label>
+                        <span class="mat-hint">The live log of the dashboard. With both switches off Caddy writes no access log at all.</span>
+                    </div>
                     <div class="mat-form__grid">
-                        <mat-field label="Keep for (days)" asp-for="LogRetentionDays">
+                        <mat-field label="Keep for (days)" asp-for="LogRetentionDays" hint="For the stored requests.">
                             <input asp-for="LogRetentionDays" type="number" min="1" inputmode="numeric" class="mat-input mat-mono" />
                         </mat-field>
                         <mat-field label="Keep at most (rows)" asp-for="LogRetentionMaxRows" hint="A hard limit for the stored request log. 0 means no limit.">
                             <input asp-for="LogRetentionMaxRows" type="number" min="0" inputmode="numeric" class="mat-input mat-mono" />
                         </mat-field>
+                    </div>
+                    <div class="mat-actions">
+                        <button type="submit" form="clear-request-log" class="mat-btn mat-btn--danger mat-btn--sm" data-confirm="Delete all @Model.StoredRequests.ToString("N0") stored requests? The statistics start empty; this cannot be undone." data-confirm-ok="Delete">@Ui.Icon("trash")<span>Delete the stored requests</span></button>
                     </div>
                 </div>
             </section>
@@ -124,6 +135,8 @@
                 <button type="submit" class="mat-btn mat-btn--ghost" asp-page-handler="RerunSetup" formnovalidate>@Ui.Icon("rocket")<span>Run the setup wizard again</span></button>
             </mat-form-buttons>
         </form>
+        @* Its own form: the button of the Logs card above belongs to it (form="clear-request-log"), so deleting posts none of the settings. *@
+        <form method="post" asp-page-handler="ClearRequestLog" id="clear-request-log" novalidate></form>
     </div>
 
     <div class="mat-tabpanel" role="tabpanel" id="panel-users" aria-labelledby="tab-users" hidden="@(Model.Tab != "users")">
