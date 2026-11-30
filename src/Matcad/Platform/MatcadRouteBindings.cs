@@ -34,7 +34,17 @@ public sealed class MatcadRouteBindings(
         ArgumentNullException.ThrowIfNull(request);
         var input = new RouteBindInput(request.Consumer.Id, request.Consumer.Name, request.Param("host", ""), request.Consumer.InternalUrl, request.ManagedBy,
             request.Param("port", ""), request.Param("publicHost", ""));
-        var (route, refusal) = RouteBindings.Bind(store, input, Language(), time.GetUtcNow().UtcDateTime);
+        RouteConfig? route;
+        RouteBindRefusal? refusal;
+        try
+        {
+            (route, refusal) = RouteBindings.Bind(store, input, Language(), time.GetUtcNow().UtcDateTime, caddy.AdminPorts);
+        }
+        catch (ConfigFileFailedException failed)
+        {
+            // routes.json could not be read at the start: nothing is written over it (a conflict, not a wrong request).
+            throw new MatBindingRefusedException("", failed.Message, conflict: true);
+        }
         if (refusal != null)
         {
             log.LogInformation("The route of {Consumer} was refused ({ManagedBy}): {Reason}", request.Consumer.Id, request.ManagedBy, refusal.Message);
@@ -54,7 +64,16 @@ public sealed class MatcadRouteBindings(
 
     public async Task<bool> UnbindAsync(string consumer, string? managedBy, CancellationToken ct)
     {
-        if (!RouteBindings.Unbind(store, consumer, managedBy))
+        bool removed;
+        try
+        {
+            removed = RouteBindings.Unbind(store, consumer, managedBy);
+        }
+        catch (ConfigFileFailedException failed)
+        {
+            throw new MatBindingRefusedException("", failed.Message, conflict: true);
+        }
+        if (!removed)
             return false;
 
         log.LogInformation("The route of {Consumer} was removed ({ManagedBy})", consumer, managedBy ?? "any");

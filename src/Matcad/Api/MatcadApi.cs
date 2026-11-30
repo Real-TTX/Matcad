@@ -135,8 +135,13 @@ public static class MatcadApi
         api.MapPost("/authentications", async (ConfigStore s, CaddyService caddy, AuthInput inp) =>
         {
             if (string.IsNullOrWhiteSpace(inp.Name)) return Results.BadRequest(new { error = "Name is required." });
-            if (!Enum.TryParse<AuthType>(inp.Type, ignoreCase: true, out var type)) type = AuthType.BasicAuth;
             var existing = inp.Id is > 0 ? s.Authentications.FirstOrDefault(x => x.Id == inp.Id) : null;
+            // The names only: a number would parse into a type nobody knows (a route with it would have no login), a typo is no type either.
+            // Missing keeps what the authentication has (a new one is basic auth, as it always was).
+            var typeName = Enum.GetNames<AuthType>().FirstOrDefault(n => n.Equals(inp.Type?.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(inp.Type) && typeName == null)
+                return Results.BadRequest(new { error = "type: BasicAuth or Matcad." });
+            var type = typeName != null ? Enum.Parse<AuthType>(typeName) : existing?.Type ?? AuthType.BasicAuth;
             var previous = (existing?.Users ?? new()).ToDictionary(u => u.Username, u => u.PasswordHash, StringComparer.OrdinalIgnoreCase);
             var users = new List<BasicAuthUser>();
             foreach (var u in inp.Users ?? new())
@@ -230,7 +235,7 @@ public static class MatcadApi
                 inp.Upstream, inp.InsecureSkipVerify, inp.FallbackUrl, inp.RedirectPermanent, inp.AuthenticationId,
                 inp.ProviderId, inp.AcmeEmail, inp.Enabled, inp.Name, inp.AllowEmbedding, inp.ListenPort,
                 PassthroughUpstream: passthrough ? inp.PassthroughUpstream : null);
-            var error = RouteEditor.Apply(form, route);
+            var error = RouteEditor.Apply(form, route, caddy.AdminPorts);
             if (error != null) return Results.BadRequest(new { error });
 
             // The access fields are settled against the route this call is going to replace (the one with the id, else the one
@@ -258,7 +263,7 @@ public static class MatcadApi
                 UpstreamHost = access.UpstreamHost, UpstreamHeaders = access.UpstreamHeaders,
                 RequireHeader = access.RequireHeader, AllowedIps = access.AllowedIps,
                 Options = options, PassthroughCatchAll = catchAll
-            }, route);
+            }, route, caddy.AdminPorts);
             if (error != null) return Results.BadRequest(new { error });
             route.ManagedBy = ResolveManagedBy(inp.ManagedBy, replaced);
             // A route that is the web.route binding of an app stays its binding (the API shows the mark as "binding" but does not take it).
@@ -313,7 +318,8 @@ public static class MatcadApi
         });
         api.MapPut("/settings", async (ConfigStore s, CaddyService caddy, SettingsInput inp) =>
         {
-            var x = s.Settings;
+            // A copy: the stored settings are read by other requests meanwhile, and stay as they are when the save fails.
+            var x = s.Settings.Clone();
             // Check everything first, so a rejected call changes nothing.
             foreach (var domain in new[] { inp.BaseDomain, inp.MatcadHost })
                 if (!string.IsNullOrWhiteSpace(domain) && !RouteEditor.IsHostName(domain.Trim()))

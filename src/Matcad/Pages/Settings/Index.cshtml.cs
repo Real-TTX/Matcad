@@ -128,7 +128,7 @@ public class IndexModel : PageModel
             return RedirectToPage("Index", new { tab = "general" });
         }
 
-        var s = _store.Settings;
+        var s = _store.Settings.Clone();
         s.BaseDomain = baseDomain;
         s.UnknownHost = unknownHost;
         s.UnknownHostRedirect = unknownRedirect;
@@ -138,7 +138,8 @@ public class IndexModel : PageModel
         s.AuthPortalUrl = portalUrl;
         s.LogRetentionDays = LogRetentionDays < 1 ? 1 : LogRetentionDays;
         s.LogRetentionMaxRows = LogRetentionMaxRows < 0 ? 0 : LogRetentionMaxRows;
-        s.CaddyAdminUrl = string.IsNullOrWhiteSpace(CaddyAdminUrl) ? "http://caddy:2019" : CaddyAdminUrl.Trim();
+        // Blank: the address of the configuration (Matcad__Caddy__AdminUrl), else http://caddy:2019 (CaddyService.AdminUrl).
+        s.CaddyAdminUrl = string.IsNullOrWhiteSpace(CaddyAdminUrl) ? "" : CaddyAdminUrl.Trim();
         s.AcmeEmail = AcmeEmail?.Trim() ?? "";
         s.AcmePropagationDelaySeconds = AcmePropagationDelaySeconds < 0 ? 0 : AcmePropagationDelaySeconds;
         s.AcmePropagationTimeoutSeconds = AcmePropagationTimeoutSeconds < 0 ? -1 : AcmePropagationTimeoutSeconds;
@@ -159,7 +160,7 @@ public class IndexModel : PageModel
             TempData["FlashError"] = "The base domain must be a plain name like example.com. Nothing was saved.";
             return RedirectToPage("Index", new { tab = "docker" });
         }
-        var s = _store.Settings;
+        var s = _store.Settings.Clone();
         s.Docker.Enabled = DockerEnabled;
         s.Docker.Endpoint = string.IsNullOrWhiteSpace(DockerEndpoint) ? "unix:///var/run/docker.sock" : DockerEndpoint.Trim();
         s.Docker.BaseDomain = dockerDomain;
@@ -183,7 +184,7 @@ public class IndexModel : PageModel
 
     public IActionResult OnPostRerunSetup()
     {
-        var s = _store.Settings;
+        var s = _store.Settings.Clone();
         s.SetupCompleted = false;
         _store.SaveSettings(s);
         return Redirect("/Setup");
@@ -246,7 +247,9 @@ public class IndexModel : PageModel
         // Everything is checked before anything is replaced.
         var (users, usersError) = BackupRestore.CheckUsers(backup.Users);
         if (usersError != null) return Fail(usersError);
+        if (BackupRestore.CheckConfig(backup) is { } configError) return Fail(configError + " Nothing was restored.");
         BackupRestore.SanitizeSettings(backup.Settings);
+        BackupRestore.KeepLocal(backup.Settings, _store.Settings);
 
         _store.ImportConfig(backup.Settings, backup.Providers, backup.Routes, backup.Authentications, backup.Sequences);
         if (users.Count > 0)
@@ -272,7 +275,7 @@ public class IndexModel : PageModel
                 return RedirectToPage("Index", new { tab = "caddy" });
             }
         }
-        var s = _store.Settings;
+        var s = _store.Settings.Clone();
         s.RawCaddyJson = raw;
         _store.SaveSettings(s);
 

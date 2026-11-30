@@ -71,13 +71,16 @@ public static class RouteBindings
 
     /// <summary>
     /// Makes or moves the route of the consumer. Returns the saved route, or why nothing was saved. The same input twice is one route; Caddy is not
-    /// told here (the caller pushes the config).
+    /// told here (the caller pushes the config). <paramref name="adminPorts"/>: the ports of Caddy's admin API (by default 2019), which the internal
+    /// address must not have.
     /// </summary>
-    public static (RouteConfig? Route, RouteBindRefusal? Refusal) Bind(ConfigStore store, RouteBindInput input, string language, DateTime now)
+    public static (RouteConfig? Route, RouteBindRefusal? Refusal) Bind(ConfigStore store, RouteBindInput input, string language, DateTime now,
+        IReadOnlySet<int>? adminPorts = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(input);
         string T(string de, string en) => language == "de" ? de : en;
+        adminPorts ??= CaddyAdminAddress.Ports(null);
 
         var host = (input.Host ?? "").Trim().ToLowerInvariant();
         var portText = (input.Port ?? "").Trim();
@@ -134,6 +137,9 @@ public static class RouteBindings
         if (!IsInternalUrl(upstream))
             return Refused("internalUrl", T("Die Adresse der App im Netz muss wie http://container:8080 aussehen (http oder https, ohne Pfad).",
                 "The app's address on the network must look like http://container:8080 (http or https, no path)."));
+        // A route to Caddy's admin API would publish it, and every secret of Caddy's config with it.
+        if (CaddyAdminAddress.PortOf(upstream) is { } upstreamPort && adminPorts.Contains(upstreamPort))
+            return Refused("internalUrl", T($"internalUrl: Port {upstreamPort} ist die Admin-API von Caddy.", $"internalUrl: port {upstreamPort} is Caddy's admin API."));
 
         // What the messages call the target (in a sentence and at its start) and the field they name.
         var field = port is null ? "host" : "port";
@@ -178,7 +184,7 @@ public static class RouteBindings
                 Enabled: current?.Enabled ?? true, name, current?.AllowEmbedding ?? false, ListenPort: port,
                 current?.UpstreamHost, current?.UpstreamHeaders, current?.RequireHeader, current?.AllowedIps,
                 current is null ? null : RouteEditor.OptionsOf(current));
-            var error = RouteEditor.Apply(form, route);
+            var error = RouteEditor.Apply(form, route, adminPorts);
             if (error != null) return Refused("", error);
 
             route.ManagedBy = input.ManagedBy == ByHand ? null : input.ManagedBy;

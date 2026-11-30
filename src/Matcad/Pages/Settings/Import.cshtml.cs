@@ -89,7 +89,7 @@ public class ImportModel : PageModel
         {
             if (string.IsNullOrWhiteSpace(_store.Settings.RawCaddyJson))
             {
-                var s = _store.Settings;
+                var s = _store.Settings.Clone();
                 s.RawCaddyJson = plan.RawRemainder;
                 _store.SaveSettings(s);
                 rawNote = " Unmapped parts were stored as raw passthrough.";

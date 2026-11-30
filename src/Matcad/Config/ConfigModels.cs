@@ -259,7 +259,8 @@ public class MatcadSettings
     /// <summary>Hard upper bound on stored request-log rows (0 = unlimited).
     /// Bounds growth under high traffic even within the retention window.</summary>
     public long LogRetentionMaxRows { get; set; } = 1_000_000;
-    public string CaddyAdminUrl { get; set; } = "http://caddy:2019";
+    /// <summary>Caddy's admin API. Empty: <c>Matcad:Caddy:AdminUrl</c> of the configuration, else http://caddy:2019 (<see cref="CaddyAdminAddress.Resolve"/>).</summary>
+    public string CaddyAdminUrl { get; set; } = "";
     /// <summary>Email used for ACME/Let's Encrypt registration.</summary>
     public string AcmeEmail { get; set; } = "";
     /// <summary>Seconds to wait after writing the DNS-01 TXT record before asking the
@@ -293,6 +294,11 @@ public class MatcadSettings
         if (SystemRouteEnabled && !string.IsNullOrWhiteSpace(MatcadHost)) return $"https://{MatcadHost.Trim()}";
         return "";
     }
+
+    /// <summary>A deep copy (through JSON, so a field added later is copied too). Whoever changes settings changes a copy and saves it: the instance
+    /// the store hands out is read by other requests meanwhile, and keeps its values when the save fails.</summary>
+    public MatcadSettings Clone() =>
+        System.Text.Json.JsonSerializer.Deserialize<MatcadSettings>(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(this)) ?? new MatcadSettings();
 }
 
 /// <summary>

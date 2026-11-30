@@ -47,6 +47,7 @@ builder.Services.AddSingleton<ConfigStore>();
 builder.Services.AddSingleton<Toolkit>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddSingleton<LoginAttemptTracker>();
+builder.Services.AddSingleton<KnownDevices>();
 builder.Services.AddHttpClient();
 builder.Services.AddSingleton<ForwardAuthTokens>();
 builder.Services.AddSingleton<CaddyfileAdapter>();
@@ -167,14 +168,16 @@ using (var scope = app.Services.CreateScope())
     // interrupts them. So is a headless install: the wizard's first step only
     // exists to replace admin/admin.
     var store = scope.ServiceProvider.GetRequiredService<ConfigStore>();
-    var settings = store.Settings;
-    if (seededFromEnv && !settings.SetupCompleted)
+    // A settings.json that could not be read stays as it is: these defaults are not its values (ConfigStore keeps a copy and refuses writes).
+    var settings = store.Settings.Clone();
+    var settingsRead = store.FailureOf(ConfigStore.SettingsFile) == null;
+    if (settingsRead && seededFromEnv && !settings.SetupCompleted)
     {
         settings.SetupCompleted = true;
         store.SaveSettings(settings);
         app.Logger.LogInformation("MATCAD_ADMIN_PASSWORD set - setup wizard skipped.");
     }
-    if (!settings.SetupCompleted &&
+    if (settingsRead && !settings.SetupCompleted &&
         (store.Providers.Any() || store.Routes.Any() || store.Authentications.Any()
          || !string.IsNullOrWhiteSpace(settings.BaseDomain)))
     {
@@ -203,6 +206,8 @@ _ = Task.Run(async () =>
 app.UseForwardedHeaders();
 if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Error");
+// A change to a config file that could not be read is refused: a clear answer instead of an error page.
+app.UseMiddleware<ConfigFailureMiddleware>();
 
 app.Use(async (context, next) =>
 {

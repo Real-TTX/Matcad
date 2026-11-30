@@ -30,10 +30,14 @@ public record RouteBalancingForm(IReadOnlyList<string> ExtraUpstreams, string Lo
 /// </summary>
 public static partial class RouteEditor
 {
-    /// <summary>Checks the form and copies it onto <paramref name="route"/>. Returns an error message, or null on success (then the route is changed).</summary>
-    public static string? Apply(RouteForm form, RouteConfig route)
+    /// <summary>
+    /// Checks the form and copies it onto <paramref name="route"/>. Returns an error message, or null on success (then the route is changed).
+    /// <paramref name="adminPorts"/>: the ports of Caddy's admin API (<see cref="CaddyAdminAddress.Ports"/>; by default 2019), which no upstream may dial.
+    /// </summary>
+    public static string? Apply(RouteForm form, RouteConfig route, IReadOnlySet<int>? adminPorts = null)
     {
-        if (!string.IsNullOrWhiteSpace(form.PassthroughUpstream)) return ApplyPassthrough(form, route);
+        adminPorts ??= CaddyAdminAddress.Ports(null);
+        if (!string.IsNullOrWhiteSpace(form.PassthroughUpstream)) return ApplyPassthrough(form, route, adminPorts);
         var listenPort = form.ListenPort is > 0 ? form.ListenPort : null;
         var host = (form.Host ?? "").Trim().ToLowerInvariant();
         var upstream = form.Upstream?.Trim();
@@ -81,6 +85,10 @@ public static partial class RouteEditor
         {
             return "The upstream must look like backend:8080 or http(s)://backend:8080.";
         }
+        else if (CaddyAdminAddress.Check("Upstream", upstream, adminPorts) is { } adminError)
+        {
+            return adminError;
+        }
 
         var acmeEmail = form.AcmeEmail?.Trim();
         if (wildcard && !string.IsNullOrEmpty(acmeEmail) && !acmeEmail.Contains('@'))
@@ -119,6 +127,7 @@ public static partial class RouteEditor
             var (path, pathError) = RouteLocations.NormalizePath(l.Path);
             if (pathError != null) return pathError;
             var upstreamOf = l.Upstream?.Trim();
+            if (CaddyAdminAddress.Check($"Location {path}", upstreamOf, adminPorts) is { } locationAdminError) return locationAdminError;
             var redirectOf = l.RedirectUrl?.Trim();
             locations.Add(new RouteLocation
             {
@@ -143,6 +152,8 @@ public static partial class RouteEditor
         if (!proxies) { probe.ExtraUpstreams = []; probe.HealthPath = null; }
         var balancingError = RouteBalancing.Check(probe);
         if (balancingError != null) return balancingError;
+        foreach (var extra in probe.ExtraUpstreams)
+            if (CaddyAdminAddress.Check("More upstreams", extra, adminPorts) is { } extraAdminError) return extraAdminError;
 
         route.Name = !string.IsNullOrWhiteSpace(form.Name) ? form.Name.Trim()
                    : host.Length > 0 ? host
@@ -192,7 +203,7 @@ public static partial class RouteEditor
     /// optional. Caddy never sees the requests on 443, so nothing that works on a request (authentication, guards, headers, locations,
     /// options) can apply: authentication and guards are refused (a client must not think they hold), the options are dropped.
     /// </summary>
-    private static string? ApplyPassthrough(RouteForm form, RouteConfig route)
+    private static string? ApplyPassthrough(RouteForm form, RouteConfig route, IReadOnlySet<int> adminPorts)
     {
         if (form.ListenPort is > 0) return "A passthrough route has a host, not a port.";
         var host = (form.Host ?? "").Trim().ToLowerInvariant().TrimEnd('.');
@@ -206,6 +217,8 @@ public static partial class RouteEditor
         var upstream = form.Upstream?.Trim();
         if (!string.IsNullOrEmpty(upstream) && !IsUpstream(upstream))
             return "The HTTP upstream must look like backend:8080 or http://backend:8080.";
+        if ((CaddyAdminAddress.Check("TLS upstream", tls, adminPorts) ?? CaddyAdminAddress.Check("HTTP upstream", upstream, adminPorts)) is { } adminError)
+            return adminError;
         if (form.AuthenticationId is > 0)
             return "A passthrough route cannot have an authentication: Caddy does not see its requests on HTTPS.";
         if (form.RequireHeader != null || form.AllowedIps is { Count: > 0 } || !string.IsNullOrWhiteSpace(form.UpstreamHost) || form.UpstreamHeaders is { Count: > 0 })

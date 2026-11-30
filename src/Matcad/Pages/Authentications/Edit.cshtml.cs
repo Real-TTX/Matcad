@@ -55,6 +55,8 @@ public partial class EditModel : PageModel
         if (!IsNew && existing == null) return RedirectToPage("Index");
 
         if (string.IsNullOrWhiteSpace(Name)) return Fail("Name is required.");
+        // The form binds a number too: a type nobody knows would leave its routes without a login.
+        if (!Enum.IsDefined(Type)) return Fail("Choose Basic Auth or Matcad login.");
 
         // Both Basic Auth and Matcad keep their login accounts in Users. A blank password keeps the existing one.
         var previous = (existing?.Users ?? new()).ToDictionary(u => u.Username, u => u.PasswordHash, StringComparer.OrdinalIgnoreCase);
