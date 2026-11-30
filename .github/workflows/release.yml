@@ -19,6 +19,7 @@ env:
     github.com/caddy-dns/gandi
     github.com/caddy-dns/desec
     github.com/caddy-dns/ovh
+    github.com/caddy-dns/acmedns
 
 jobs:
   test:
