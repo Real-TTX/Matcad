@@ -1,4 +1,4 @@
-/* MatUi local-20261013 (547ba6c173) - bundled from matui.tokens.css, matui.base.css, matui.shell.css, matui.controls.css, matui.forms.css, matui.pickers.css, matui.lists.css, matui.dialogs.css, matui.layout.css, matui.apps.css */
+/* MatUi 0.12.0 (0d2362c61e) - build local-20261116 - bundled from matui.tokens.css, matui.base.css, matui.shell.css, matui.controls.css, matui.forms.css, matui.pickers.css, matui.lists.css, matui.dialogs.css, matui.layout.css, matui.apps.css */
 /* ==========================================================================
    MatUi · tokens
    The single source of the look of every Mat app. Components use only these custom properties, never a raw colour.
@@ -10,6 +10,7 @@
    - An app sets ONE colour: `--mat-app-accent` (see matui.apps.css, on <html data-app="...">). Everything else (hover,
      tint, text colour, ring) is derived from it, in both modes. The derived accent tokens are declared for
      `:root` AND `[data-app]`, so a preview inside a page (<div data-app="matcad">) gets its own accent.
+   - Colour schemes (`data-scheme` on <html>, opt-in) are at the END of this file: they change surfaces only, never an accent token.
    ========================================================================== */
 
 :root {
@@ -33,6 +34,7 @@
   --mat-text: #1f1e1b;                     /* Primary text. */
   --mat-text-muted: #5d5b55;               /* Secondary text, labels, hints (AA on every surface). */
   --mat-text-faint: #85827a;               /* Placeholders and disabled text only. Never for information. */
+  --mat-accent-text-keep: 100%;            /* Share of the accent that its text colour keeps, the rest is --mat-text: a colour scheme lowers it where its surfaces need darker links. */
 
   /* ---- Status ---- */
   --mat-danger: #d92d4a;                   /* Errors and destructive actions. */
@@ -131,7 +133,7 @@
   --mat-accent-active: color-mix(in oklab, var(--mat-accent) 74%, black); /* Primary button pressed. */
   --mat-accent-soft: color-mix(in srgb, var(--mat-accent) 11%, transparent); /* Tint: hover of ghost items, selected row. */
   --mat-accent-soft-strong: color-mix(in srgb, var(--mat-accent) 19%, transparent); /* Stronger tint: active menu item. */
-  --mat-accent-text: var(--mat-app-accent-text, color-mix(in oklab, var(--mat-accent) 78%, black)); /* Accent as text or link on a surface (AA). */
+  --mat-accent-text: color-mix(in oklab, var(--mat-app-accent-text, color-mix(in oklab, var(--mat-accent) 78%, black)) var(--mat-accent-text-keep, 100%), var(--mat-text)); /* Accent as text or link on a surface (AA). */
   --mat-on-accent: var(--mat-app-on-accent, #ffffff); /* Text on --mat-accent. */
   --mat-focus-ring: 0 0 0 3px color-mix(in srgb, var(--mat-accent) 42%, transparent); /* Keyboard focus ring. */
   --mat-selection: color-mix(in srgb, var(--mat-accent) 28%, transparent); /* Text selection. */
@@ -143,6 +145,29 @@
     --mat-control-h: 44px;
     --mat-control-h-sm: 36px;
     --mat-control-h-lg: 52px;
+  }
+}
+
+
+/* ---- Density (data-density on <html>) ----
+   Opt-in: <html data-density="compact">. Absent or any other value is the look above. For an app whose pages are dense - a back
+   office with a long menu, many fields, long tables (MatCMS, Matmon) - where the default air is made for a sparse page. It
+   changes sizes only: the menu is narrower, the top bar lower, the body type 14 px and the page padding smaller; with a MOUSE the
+   controls are 34 px, the menu rows 32 px and the table cells tighter (those two as rules in matui.shell.css / matui.lists.css,
+   so the component properties stay the app's to set). A touch screen keeps the 44 px targets above (MOBILE-04)
+   and its 16 px field type (MOBILE-06); nothing is ever under 32 px. The rules for the menu's own spacing are in matui.shell.css. */
+:root[data-density="compact"] {
+  --mat-nav-w: 236px;
+  --mat-topbar-h: 52px;
+  --mat-content-pad: 28px;
+  --mat-fs-md: .875rem;
+}
+@media (max-width: 1199px) { :root[data-density="compact"] { --mat-content-pad: 24px; } }
+@media (max-width: 899px) { :root[data-density="compact"] { --mat-content-pad: 16px; } }
+@media (pointer: fine) {
+  :root[data-density="compact"] {
+    --mat-control-h: 34px;
+    --mat-control-h-lg: 40px;
   }
 }
 
@@ -192,7 +217,7 @@
   --mat-accent-active: color-mix(in oklab, var(--mat-accent) 76%, white);
   --mat-accent-soft: color-mix(in srgb, var(--mat-accent) 16%, transparent);
   --mat-accent-soft-strong: color-mix(in srgb, var(--mat-accent) 26%, transparent);
-  --mat-accent-text: color-mix(in oklab, var(--mat-accent) 78%, white);
+  --mat-accent-text: color-mix(in oklab, color-mix(in oklab, var(--mat-accent) 78%, white) var(--mat-accent-text-keep, 100%), var(--mat-text));
   --mat-on-accent: #0b1020;
   --mat-focus-ring: 0 0 0 3px color-mix(in srgb, var(--mat-accent) 50%, transparent);
   --mat-selection: color-mix(in srgb, var(--mat-accent) 36%, transparent);
@@ -241,10 +266,186 @@
     --mat-accent-active: color-mix(in oklab, var(--mat-accent) 76%, white);
     --mat-accent-soft: color-mix(in srgb, var(--mat-accent) 16%, transparent);
     --mat-accent-soft-strong: color-mix(in srgb, var(--mat-accent) 26%, transparent);
-    --mat-accent-text: color-mix(in oklab, var(--mat-accent) 78%, white);
+    --mat-accent-text: color-mix(in oklab, color-mix(in oklab, var(--mat-accent) 78%, white) var(--mat-accent-text-keep, 100%), var(--mat-text));
     --mat-on-accent: #0b1020;
     --mat-focus-ring: 0 0 0 3px color-mix(in srgb, var(--mat-accent) 50%, transparent);
     --mat-selection: color-mix(in srgb, var(--mat-accent) 36%, transparent);
+  }
+}
+
+/* ==========================================================================
+   Colour schemes (COLOR-09). Opt-in: <html data-scheme="paper|contrast|oled">. Absent, "standard" or any other value is the look above.
+   - A scheme changes SURFACES only: the backgrounds, the lines, the text colours, the status texts where AA needs it, the shadows, the dim layer and the
+     scrollbar. It never sets an accent token, so every combination of scheme, mode, accent and app works without a rule of its own. Where its surfaces need
+     darker links it lowers --mat-accent-text-keep, the share of the accent that the colour of a link keeps (the rest is --mat-text).
+   - Written like the dark set: the light values are the scheme on its own (also while the system is light), the dark values are written TWICE (explicit and
+     system) and a unit test keeps the two identical. A scheme sets the same tokens in light and in dark, so its light values never show through in dark.
+   - oled has no light values on purpose: in light mode it is the standard look.
+   - The selectors start with :root[data-scheme=...] so that they are not read as the dark values of the base tokens (:root[data-theme="dark"]).
+   ========================================================================== */
+
+/* ---- Scheme paper: warm, slightly yellowed surfaces ---- */
+:root[data-scheme="paper"] {
+  --mat-bg: #f3eee3;
+  --mat-bg-2: #ebe5d6;
+  --mat-surface: #fcf9f2;
+  --mat-surface-2: #f7f3ea;
+  --mat-surface-3: #f1ebdf;
+  --mat-glass: #f3eee3;
+  --mat-nav-bg: #ece6d8;
+  --mat-border: rgba(90, 60, 10, .19);
+  --mat-border-strong: rgba(90, 60, 10, .36);
+  --mat-text: #2b2620;
+  --mat-text-muted: #675d4f;
+  --mat-text-faint: #8c8170;
+  --mat-success-text: #0a7340;
+  --mat-accent-text-keep: 75%;
+}
+
+:root[data-scheme="paper"][data-theme="dark"] {
+  --mat-bg: #1b1814;
+  --mat-bg-2: #1f1c17;
+  --mat-surface: #23201a;
+  --mat-surface-2: #28251f;
+  --mat-surface-3: #2c2821;
+  --mat-glass: #1b1814;
+  --mat-nav-bg: #161310;
+  --mat-border: rgba(255, 240, 214, .10);
+  --mat-border-strong: rgba(255, 240, 214, .22);
+  --mat-text: #ece4d6;
+  --mat-text-muted: #ab9f8b;
+  --mat-text-faint: #7f7565;
+  --mat-success-text: #72efbb;
+  --mat-accent-text-keep: 85%;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-scheme="paper"]:not([data-theme="light"]):not([data-theme="dark"]) {
+    --mat-bg: #1b1814;
+    --mat-bg-2: #1f1c17;
+    --mat-surface: #23201a;
+    --mat-surface-2: #28251f;
+    --mat-surface-3: #2c2821;
+    --mat-glass: #1b1814;
+    --mat-nav-bg: #161310;
+    --mat-border: rgba(255, 240, 214, .10);
+    --mat-border-strong: rgba(255, 240, 214, .22);
+    --mat-text: #ece4d6;
+    --mat-text-muted: #ab9f8b;
+    --mat-text-faint: #7f7565;
+    --mat-success-text: #72efbb;
+    --mat-accent-text-keep: 85%;
+  }
+}
+
+/* ---- Scheme contrast: pure white and pure black, strong lines instead of shadows, near-black and near-white muted text ---- */
+:root[data-scheme="contrast"] {
+  --mat-bg: #ffffff;
+  --mat-bg-2: #f2f2f2;
+  --mat-surface: #ffffff;
+  --mat-surface-2: #f5f5f5;
+  --mat-surface-3: #ebebeb;
+  --mat-glass: #ffffff;
+  --mat-nav-bg: #ffffff;
+  --mat-overlay: rgba(0, 0, 0, .7);
+  --mat-border: #5c5c5c;
+  --mat-border-strong: #1f1f1f;
+  --mat-text: #000000;
+  --mat-text-muted: #333333;
+  --mat-text-faint: #595959;
+  --mat-danger-text: #8f0f26;
+  --mat-success-text: #07592f;
+  --mat-warning-text: #6e4000;
+  --mat-info-text: #0f3f9a;
+  --mat-shadow-1: none;
+  --mat-shadow-2: 0 0 0 1px #1f1f1f;
+  --mat-shadow-3: 0 0 0 1px #1f1f1f;
+  --mat-scroll-thumb: rgba(0, 0, 0, .6);
+  --mat-accent-text-keep: 90%;
+}
+
+:root[data-scheme="contrast"][data-theme="dark"] {
+  --mat-bg: #000000;
+  --mat-bg-2: #0d0d0d;
+  --mat-surface: #000000;
+  --mat-surface-2: #0f0f0f;
+  --mat-surface-3: #1c1c1c;
+  --mat-glass: #000000;
+  --mat-nav-bg: #000000;
+  --mat-overlay: rgba(0, 0, 0, .8);
+  --mat-border: #9a9a9a;
+  --mat-border-strong: #e6e6e6;
+  --mat-text: #ffffff;
+  --mat-text-muted: #d6d6d6;
+  --mat-text-faint: #b0b0b0;
+  --mat-danger-text: #ffc2cc;
+  --mat-success-text: #9ff7cf;
+  --mat-warning-text: #ffe08a;
+  --mat-info-text: #c9daff;
+  --mat-shadow-1: none;
+  --mat-shadow-2: 0 0 0 1px #e6e6e6;
+  --mat-shadow-3: 0 0 0 1px #e6e6e6;
+  --mat-scroll-thumb: rgba(255, 255, 255, .6);
+  --mat-accent-text-keep: 100%;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-scheme="contrast"]:not([data-theme="light"]):not([data-theme="dark"]) {
+    --mat-bg: #000000;
+    --mat-bg-2: #0d0d0d;
+    --mat-surface: #000000;
+    --mat-surface-2: #0f0f0f;
+    --mat-surface-3: #1c1c1c;
+    --mat-glass: #000000;
+    --mat-nav-bg: #000000;
+    --mat-overlay: rgba(0, 0, 0, .8);
+    --mat-border: #9a9a9a;
+    --mat-border-strong: #e6e6e6;
+    --mat-text: #ffffff;
+    --mat-text-muted: #d6d6d6;
+    --mat-text-faint: #b0b0b0;
+    --mat-danger-text: #ffc2cc;
+    --mat-success-text: #9ff7cf;
+    --mat-warning-text: #ffe08a;
+    --mat-info-text: #c9daff;
+    --mat-shadow-1: none;
+    --mat-shadow-2: 0 0 0 1px #e6e6e6;
+    --mat-shadow-3: 0 0 0 1px #e6e6e6;
+    --mat-scroll-thumb: rgba(255, 255, 255, .6);
+    --mat-accent-text-keep: 100%;
+  }
+}
+
+/* ---- Scheme oled: dark mode only. A black page and menu, near-black surfaces (in light mode the standard look) ---- */
+:root[data-scheme="oled"][data-theme="dark"] {
+  --mat-bg: #000000;
+  --mat-bg-2: #050505;
+  --mat-surface: #0a0a0a;
+  --mat-surface-2: #101010;
+  --mat-surface-3: #161616;
+  --mat-glass: #000000;
+  --mat-nav-bg: #000000;
+  --mat-border: rgba(255, 255, 255, .12);
+  --mat-border-strong: rgba(255, 255, 255, .26);
+  --mat-text: #e8e8e8;
+  --mat-text-muted: #9c9c9c;
+  --mat-text-faint: #6b6b6b;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-scheme="oled"]:not([data-theme="light"]):not([data-theme="dark"]) {
+    --mat-bg: #000000;
+    --mat-bg-2: #050505;
+    --mat-surface: #0a0a0a;
+    --mat-surface-2: #101010;
+    --mat-surface-3: #161616;
+    --mat-glass: #000000;
+    --mat-nav-bg: #000000;
+    --mat-border: rgba(255, 255, 255, .12);
+    --mat-border-strong: rgba(255, 255, 255, .26);
+    --mat-text: #e8e8e8;
+    --mat-text-muted: #9c9c9c;
+    --mat-text-faint: #6b6b6b;
   }
 }
 
@@ -346,6 +547,10 @@ kbd {
 .mat-grid--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (max-width: 900px) { .mat-grid--3, .mat-grid--4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .mat-grid--2, .mat-grid--3, .mat-grid--4 { grid-template-columns: minmax(0, 1fr); } }
+/* A grid of figures (mat-stat, bare or as the body of a card) keeps two columns on a phone: a figure is short, and one per line turned a row of
+   key figures into a long column of mostly empty cards. Only on the narrowest screens does it go to one. */
+@media (max-width: 600px) { .mat-grid:has(> .mat-stat, > .mat-card > .mat-stat) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 340px) { .mat-grid:has(> .mat-stat, > .mat-card > .mat-stat) { grid-template-columns: minmax(0, 1fr); } }
 .mat-muted { color: var(--mat-text-muted); }
 .mat-faint { color: var(--mat-text-faint); }
 .mat-mono { font-family: var(--mat-mono); }
@@ -373,11 +578,13 @@ kbd {
   vertical-align: -.2em;
 }
 
+/* Transitions are 0s, not .01ms: a transition of .01ms still starts on every change of a property, and every element the script measures while it sets up the controls
+   is then measured again with them (a long page on a phone was busy for 32 s instead of 6). Nothing of the toolkit waits for transitionend. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: .01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: .01ms !important;
+    transition-duration: 0s !important;
     scroll-behavior: auto !important;
   }
 }
@@ -388,6 +595,7 @@ kbd {
      - the menu is on the LEFT, the logo ABOVE it
      - at the bottom of the menu: the 3-state theme button, the user (click = context menu), and below that the version
      - the menu scrolls SEPARATELY from the content on the right
+     - a main action may be the first item of the menu, filled with the accent (SHELL-19); the switcher of several menus sits under the logo or at the end of the menu (SHELL-15)
      - the content always has a BREADCRUMB above it
      - on a phone the menu is a drawer
    ========================================================================== */
@@ -401,6 +609,16 @@ kbd {
   background: var(--mat-bg);
 }
 
+/* The shell scrolls inside (the content, the list of the menu); the document itself never does. Without this a wheel over a part that does not
+   scroll (the foot of the menu with the account) is handed on to the document, and any pixel of overflow (rounding at a zoom, a popover, a toast,
+   a touchpad) lets the whole app slide out of the window. Pages without the shell (sign-in, .mat-auth) still scroll. */
+html:has(> body > .mat-app),
+html:has(> body > .mat-app) > body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 /* ---- The menu ---- */
 .mat-nav {
   position: relative;
@@ -412,6 +630,7 @@ kbd {
   border-right: 1px solid var(--mat-border);
   padding-top: var(--mat-safe-top);
   padding-left: var(--mat-safe-left);
+  overscroll-behavior: contain;
 }
 
 .mat-nav__brand {
@@ -441,6 +660,18 @@ kbd {
 .mat-logo--xl { width: 88px; height: 88px; }
 .mat-nav__name { font-size: var(--mat-fs-lg); font-weight: 650; line-height: 1.1; }
 .mat-nav__brand a > span:last-child { min-width: 0; }
+/* The logo and the word mark of a brand (IDENT-08): a picture from the company's own files instead of the tile with a glyph, or instead of the name. A variant for dark surfaces is a second image;
+   the theme shows one of the two (the dark set is written twice, like in the tokens). A wide logo carries the name itself, so the name and tagline stay for screen readers only. */
+.mat-brandmark { display: block; flex: none; height: 38px; width: auto; max-width: 100%; }
+.mat-brandmark--word { height: 22px; }
+.mat-brandmark--dark { display: none; }
+:root[data-theme="dark"] .mat-brandmark--light { display: none; }
+:root[data-theme="dark"] .mat-brandmark--dark { display: block; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) .mat-brandmark--light { display: none; }
+  :root:not([data-theme="light"]):not([data-theme="dark"]) .mat-brandmark--dark { display: block; }
+}
+.mat-nav__brand-link--logo-only > span:last-child { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .mat-nav__tagline { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--mat-fs-xs); font-weight: 500; color: var(--mat-text-muted); margin-top: 2px; }
 
 /* The part of the menu that scrolls; the brand above and the foot below stay in place. */
@@ -458,16 +689,38 @@ kbd {
   font-weight: 600;
   color: var(--mat-text-muted);
 }
+/* A group heading with one small icon action at its right end (SHELL-02): the title takes the room, the action is a compact square that adds no height to the row
+   (a touch screen gets 44 px by a negative margin, the row stays as it is). */
+.mat-nav__group--action { display: flex; align-items: center; gap: var(--mat-space-2); padding-right: var(--mat-space-1); }
+.mat-nav__group-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mat-nav__group-action {
+  flex: none; display: inline-grid; place-items: center;
+  width: 1.75rem; height: 1.75rem; margin-block: -.25rem;
+  padding: 0; border: 0; border-radius: var(--mat-radius-sm);
+  background: transparent; color: var(--mat-text-muted); cursor: pointer; text-decoration: none;
+  transition: background var(--mat-dur-fast) var(--mat-ease), color var(--mat-dur-fast) var(--mat-ease);
+}
+.mat-nav__group-action .mat-icon { font-size: 1.1rem; }
+.mat-nav__group-action:hover, .mat-nav__group-action[aria-expanded="true"] { background: var(--mat-surface-3); color: var(--mat-text); text-decoration: none; }
+/* An action that is a link to the current page is marked like a current item: a tint of the accent behind it and the accent on its icon (SHELL-02, COLOR-08). After the hover rule, so it wins. */
+.mat-nav__group-action.is-active, .mat-nav__group-action[aria-current="page"] { background: var(--mat-accent-soft-strong); color: var(--mat-accent-text); }
+.mat-nav__group-action:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--mat-accent) 70%, transparent); }
+@media (pointer: coarse) { .mat-nav__group-action { width: 2.75rem; height: 2.75rem; margin-block: -.75rem; } }
+/* @prop nav | --mat-nav-item-radius | length | var(--mat-radius) | Corner radius of an item of the menu (the focus ring of an item follows it). */
+/* @prop nav | --mat-nav-item-height | length | var(--mat-control-h) | Least height of an item of the menu. A floor: on a touch screen keep it at 44 px or more (MOBILE-04). */
+/* @prop nav | --mat-nav-item-pad-x | length | var(--mat-space-3) | Space between the edge of an item of the menu and its icon and label. */
+/* @prop nav | --mat-nav-item-gap | length | var(--mat-space-3) | Space between the icon of an item of the menu and its label. */
+/* @prop nav | --mat-nav-item-font-weight | number | 500 | Weight of the label of an item of the menu (the current item and the main action keep their own). */
 .mat-nav__item {
   position: relative;
   display: flex;
   align-items: center;
-  gap: var(--mat-space-3);
-  min-height: var(--mat-control-h);
-  padding: 0 var(--mat-space-3);
-  border-radius: var(--mat-radius);
+  gap: var(--mat-nav-item-gap, var(--mat-space-3));
+  min-height: var(--mat-nav-item-height, var(--mat-control-h));
+  padding: 0 var(--mat-nav-item-pad-x, var(--mat-space-3));
+  border-radius: var(--mat-nav-item-radius, var(--mat-radius));
   color: var(--mat-text);
-  font-weight: 500;
+  font-weight: var(--mat-nav-item-font-weight, 500);
   text-decoration: none;
   transition: background var(--mat-dur-fast) var(--mat-ease), color var(--mat-dur-fast) var(--mat-ease);
 }
@@ -479,7 +732,27 @@ kbd {
 .mat-nav__item.is-active .mat-icon,
 .mat-nav__item[aria-current="page"] .mat-icon { color: var(--mat-accent-text); }
 /* Keyboard focus: inside the menu the ring is drawn inward (the submenu clips what is outside its box). */
-.mat-nav__item:focus-visible, .mat-switcher:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--mat-accent) 70%, transparent); border-radius: var(--mat-radius); }
+.mat-nav__item:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--mat-accent) 70%, transparent); border-radius: var(--mat-nav-item-radius, var(--mat-radius)); }
+.mat-switcher:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--mat-accent) 70%, transparent); border-radius: var(--mat-radius); }
+
+/* ---- A main action (SHELL-19): the first item of the menu, filled with the accent, for the one thing the app is mostly used for ---- */
+.mat-nav__item--primary {
+  min-height: var(--mat-control-h-lg);
+  margin-bottom: var(--mat-space-2);
+  background: var(--mat-accent);
+  color: var(--mat-on-accent);
+  font-weight: 620;
+}
+.mat-nav__item--primary .mat-icon { color: inherit; }
+.mat-nav__item--primary:hover { background: var(--mat-accent-hover); }
+.mat-nav__item--primary:active { background: var(--mat-accent-active); }
+/* On its own page it stays filled, a step darker, like the current item of the menu (SHELL-02). */
+.mat-nav__item--primary.is-active,
+.mat-nav__item--primary[aria-current="page"] { background: var(--mat-accent-active); font-weight: 650; }
+.mat-nav__item--primary.is-active .mat-icon,
+.mat-nav__item--primary[aria-current="page"] .mat-icon { color: inherit; }
+/* The ring of the other items is the accent; on an item that is filled with it the ring has the colour of the text. */
+.mat-nav__item--primary:focus-visible { box-shadow: inset 0 0 0 2px var(--mat-on-accent); }
 
 /* ---- Badges in the menu (SHELL-14): a count at the right end of the item, or a dot for "something new" ---- */
 .mat-nav__badge {
@@ -507,7 +780,7 @@ kbd {
 .mat-nav__badge--dot.mat-nav__badge--plain { background: var(--mat-text-faint); }
 
 /* ---- Submenus (SHELL-13): a parent opens its children; the branch with the current page is open ---- */
-button.mat-nav__item { width: 100%; border: 0; background: transparent; font: inherit; font-weight: 560; text-align: left; cursor: pointer; }
+button.mat-nav__item { width: 100%; border: 0; background: transparent; font: inherit; font-weight: var(--mat-nav-item-font-weight, 560); text-align: left; cursor: pointer; }
 button.mat-nav__item:hover { background: var(--mat-surface-3); }
 .mat-nav__chev { margin-left: auto; flex: none; color: var(--mat-text-muted); font-size: 1rem; transition: transform var(--mat-dur) var(--mat-ease); }
 .mat-nav__badge + .mat-nav__chev { margin-left: var(--mat-space-2); }
@@ -534,6 +807,8 @@ button.mat-nav__item:hover { background: var(--mat-surface-3); }
 
 /* ---- More than one menu (SHELL-15): the switcher under the logo; only the current menu's items are shown ---- */
 .mat-nav__switch { flex: none; padding: 0 var(--mat-space-3) var(--mat-space-2); }
+/* At the end of the menu, directly above the foot: for an app whose menu starts with a main action (SHELL-19). Its popup opens upwards (data-menu-place="top"). */
+.mat-nav__switch--end { padding: var(--mat-space-2) var(--mat-space-3) var(--mat-space-3); }
 .mat-switcher {
   position: relative;
   width: 100%;
@@ -579,6 +854,8 @@ button.mat-nav__item:hover { background: var(--mat-surface-3); }
 .mat-menu__parent[aria-expanded="true"] .mat-menu__chev { transform: rotate(180deg); }
 .mat-menu__parent[aria-expanded="true"] .mat-nav__badge--sum { display: none; }
 .mat-menu__sub { margin: 2px 0 var(--mat-space-1) calc(var(--mat-space-3) + .6rem); padding-left: var(--mat-space-2); border-left: 1px solid var(--mat-border-strong); }
+/* A choice in the popup of the switcher (the tenant) is a button of a small form: the form takes no room of its own, the button is the entry. */
+.mat-menu__form { display: contents; }
 .mat-menu .mat-menu__item--sub { min-height: var(--mat-control-h-sm); font-size: var(--mat-fs-sm); }
 
 /* ---- The foot of the menu: theme button + user (context menu) + version ---- */
@@ -653,7 +930,12 @@ button.mat-nav__item:hover { background: var(--mat-surface-3); }
 }
 
 /* ---- The content side ---- */
+/* position: relative makes the content the box an absolutely placed element inside it is placed in. Without it a visually hidden caption
+   (mat-sr-only) or a table head hidden on a phone, far down a long page, was placed against the document and made the document as tall as
+   the content: invisible since the document is locked (SHELL-07), but focusing such an element or searching the page still scrolled the
+   locked document and slid the whole app out of the window. */
 .mat-main {
+  position: relative;
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
@@ -662,6 +944,9 @@ button.mat-nav__item:hover { background: var(--mat-surface-3); }
   flex-direction: column;
 }
 
+/* @prop topbar | --mat-topbar-pad-x | length | var(--mat-content-pad) | Space between the sides of the window and the content of the header bar (its height is the token for the height of the bar). */
+/* @prop topbar | --mat-topbar-gap | length | var(--mat-space-3) | Space between the burger button, the breadcrumb and the actions of the header bar. */
+/* @prop topbar | --mat-topbar-border-width | length | 1px | Thickness of the line under the header bar. */
 .mat-topbar {
   position: sticky;
   top: 0;
@@ -669,11 +954,11 @@ button.mat-nav__item:hover { background: var(--mat-surface-3); }
   flex: none;
   display: flex;
   align-items: center;
-  gap: var(--mat-space-3);
+  gap: var(--mat-topbar-gap, var(--mat-space-3));
   min-height: var(--mat-topbar-h);
-  padding: 0 var(--mat-content-pad);
+  padding: 0 var(--mat-topbar-pad-x, var(--mat-content-pad));
   background: var(--mat-glass);
-  border-bottom: 1px solid var(--mat-border);
+  border-bottom: var(--mat-topbar-border-width, 1px) solid var(--mat-border);
 }
 .mat-burger {
   display: none;
@@ -693,7 +978,8 @@ button.mat-nav__item:hover { background: var(--mat-surface-3); }
 /* The breadcrumb: the last item is the current page and is not a link. */
 .mat-crumbs { min-width: 0; flex: 1 1 auto; }
 .mat-crumbs ol { list-style: none; display: flex; align-items: center; flex-wrap: nowrap; gap: var(--mat-space-2); min-width: 0; }
-.mat-crumbs li { display: flex; align-items: center; gap: var(--mat-space-2); min-width: 0; font-size: var(--mat-fs-sm); color: var(--mat-text-muted); white-space: nowrap; }
+/* @prop topbar | --mat-topbar-crumb-font-size | length | var(--mat-fs-sm) | Size of the text of the breadcrumb. */
+.mat-crumbs li { display: flex; align-items: center; gap: var(--mat-space-2); min-width: 0; font-size: var(--mat-topbar-crumb-font-size, var(--mat-fs-sm)); color: var(--mat-text-muted); white-space: nowrap; }
 .mat-crumbs li + li::before { content: "/"; color: var(--mat-text-faint); flex: none; }
 .mat-crumbs a { color: var(--mat-text-muted); overflow: hidden; text-overflow: ellipsis; }
 .mat-crumbs a:hover { color: var(--mat-accent-text); }
@@ -708,6 +994,9 @@ button.mat-nav__item:hover { background: var(--mat-surface-3); }
   margin-right: calc(var(--mat-space-2) * -1);
 }
 .mat-topbar__actions .mat-btn { position: relative; }
+/* The main action of the app (scan, add) is highlighted: a filled accent button instead of a ghost one, at the right end; a second action that should be seen but is not the main
+   one is a secondary icon button (a surface with a line), so that one icon only has the accent colour. A button with a fill or a line needs room around it and lines up with the edge of the content. */
+.mat-topbar__actions:has(> .mat-btn--primary, > .mat-btn--secondary) { gap: var(--mat-space-2); margin-right: 0; }
 .mat-topbar__badge {
   position: absolute; top: 3px; right: 3px;
   min-width: 16px; height: 16px;
@@ -725,6 +1014,19 @@ button.mat-nav__item:hover { background: var(--mat-surface-3); }
 .mat-topbar__badge--error { background: var(--mat-danger); color: var(--mat-on-danger); }
 .mat-topbar__badge--dot { top: 9px; right: 9px; min-width: 0; width: 8px; height: 8px; padding: 0; }
 .mat-topbar__badge--dot.mat-topbar__badge--warn { background: var(--mat-warning); }
+
+/* Search in the header bar (SHELL-20): an inline field after the breadcrumb and before the icons, whatever the order of the markup (the order is enforced here: the breadcrumb and the burger keep
+   the order 0 they always had, the search is 1, the icons 2). It is a search with suggestions (FORM-23, matui.pickers.css). Below 640 px it is one icon button that opens the full-screen
+   panel, so the breadcrumb and the icons keep their room. */
+.mat-topbar > .mat-topbar__actions { order: 2; }
+/* @prop search | --mat-search-width | length | 18rem | Width of the search field in the header bar; it gets narrower when the bar has no room for it. */
+.mat-topbar > .mat-topbar__search { order: 1; flex: 0 1 var(--mat-search-width, 18rem); min-width: 0; }
+@media (max-width: 640px) {
+  .mat-topbar > .mat-topbar__search { flex: none; margin-right: calc(var(--mat-space-2) * -1); }
+  .mat-topbar__search .mat-search { width: auto; }
+  .mat-topbar__search .mat-search:not(.is-full) .mat-search__bar { display: none; }
+  .mat-topbar__search .mat-search:not(.is-full) .mat-search__open { display: inline-flex; }
+}
 
 .mat-page {
   width: 100%;
@@ -797,7 +1099,9 @@ button.mat-nav__item:hover { background: var(--mat-surface-3); }
   .mat-app.is-nav-open .mat-nav { transform: none; visibility: visible; transition-delay: 0s; }
   .mat-app.is-nav-open .mat-backdrop { opacity: 1; pointer-events: auto; }
   .mat-burger { display: inline-grid; }
-  .mat-topbar { padding-top: var(--mat-safe-top); padding-left: calc(var(--mat-content-pad) + var(--mat-safe-left)); padding-right: calc(var(--mat-content-pad) + var(--mat-safe-right)); }
+  /* on a touch screen a sideways swipe at the edge is the app's (the drawer), not the browser's back and forward (a trackpad on a wide screen keeps them) */
+  html { overscroll-behavior-x: none; }
+  .mat-topbar { padding-top: var(--mat-safe-top); padding-left: calc(var(--mat-topbar-pad-x, var(--mat-content-pad)) + var(--mat-safe-left)); padding-right: calc(var(--mat-topbar-pad-x, var(--mat-content-pad)) + var(--mat-safe-right)); }
 }
 
 /* Phones: of the breadcrumb only the last two items stay. */
@@ -827,8 +1131,38 @@ html.mat-lock { overflow: hidden; }
   border: 1px solid var(--mat-border);
   border-radius: var(--mat-radius-lg);
 }
+/* The wide card of an assistant (FORM-26): 760 px at most, more air at the sides from 600 px. */
+.mat-auth__card--wide { width: min(760px, 100%); }
+@media (min-width: 600px) { .mat-auth__card--wide { padding-inline: var(--mat-space-8); } }
 .mat-auth__brand { display: flex; flex-direction: column; align-items: center; gap: var(--mat-space-3); text-align: center; }
 .mat-auth__brand .mat-logo { width: 56px; height: 56px; }
+
+/* ---- Touch targets (MOBILE-04): what the shell has that is smaller than 44 px with a mouse is 44 px on a touch screen. The look is the same, there is more room around it. ---- */
+@media (pointer: coarse) {
+  .mat-nav__item--sub, .mat-menu .mat-menu__item--sub { min-height: 44px; }
+  .mat-crumbs a { display: block; min-width: 44px; line-height: 44px; text-align: center; }
+  .mat-footer__links { row-gap: 0; }
+  .mat-footer__links a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
+}
+
+/* ---- Density compact (data-density="compact", the tokens are in matui.tokens.css): the menu's own spacing, which has no
+   property of its own yet ---- */
+:root[data-density="compact"] .mat-nav__brand { padding: 14px 14px 10px; }
+:root[data-density="compact"] .mat-nav__scroll { padding: 0 8px 8px; }
+:root[data-density="compact"] .mat-nav__group { padding: 14px 10px 4px; font-size: var(--mat-fs-xs); }
+:root[data-density="compact"] .mat-nav__list > li:first-child.mat-nav__group { padding-top: 4px; }
+:root[data-density="compact"] .mat-nav__foot { padding: 8px 8px calc(8px + var(--mat-safe-bottom)); gap: 4px; }
+:root[data-density="compact"] .mat-user { min-height: var(--mat-control-h); padding: 4px 8px; gap: 10px; }
+:root[data-density="compact"] .mat-avatar { width: 28px; height: 28px; font-size: var(--mat-fs-xs); }
+:root[data-density="compact"] .mat-page { padding-top: var(--mat-space-5); }
+/* the rows of the menu with a mouse - :where() keeps the weight of .mat-nav__item, so an app's --mat-nav-item-* still applies */
+@media (pointer: fine) {
+  :where(:root[data-density="compact"]) .mat-nav__item {
+    gap: var(--mat-nav-item-gap, 10px);
+    min-height: var(--mat-nav-item-height, 32px);
+    padding: 0 var(--mat-nav-item-pad-x, 10px);
+  }
+}
 
 /* ==========================================================================
    MatUi · controls
@@ -837,18 +1171,23 @@ html.mat-lock { overflow: hidden; }
 
 /* ---- Buttons --------------------------------------------------------------------------------------------------
    Four kinds only: primary, secondary, ghost, danger. A button with an icon puts the icon BEFORE the label. */
+/* @prop btn | --mat-btn-radius | length | var(--mat-radius) | Corner radius of every button, in every size, in a button group and on an icon button (a button inside an input group takes the radius of the group). */
+/* @prop btn | --mat-btn-height | length | var(--mat-control-h) | Least height of a button of the default size, and the width of its icon-only form. A floor: on a touch screen keep it at 44 px or more (MOBILE-04). */
+/* @prop btn | --mat-btn-pad-x | length | var(--mat-space-4) | Space between the edge of a button of the default size and its content. */
+/* @prop btn | --mat-btn-border-width | length | 1px | Width of the border of every button (a secondary button shows it, the others keep it transparent). */
+/* @prop btn | --mat-btn-font-weight | number | 600 | Weight of the letters of every button. */
 .mat-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--mat-space-2);
-  min-height: var(--mat-control-h);
-  padding: 0 var(--mat-space-4);
-  border: 1px solid transparent;
-  border-radius: var(--mat-radius);
+  min-height: var(--mat-btn-height, var(--mat-control-h));
+  padding: 0 var(--mat-btn-pad-x, var(--mat-space-4));
+  border: var(--mat-btn-border-width, 1px) solid transparent;
+  border-radius: var(--mat-btn-radius, var(--mat-radius));
   background: var(--mat-surface);
   color: var(--mat-text);
-  font-weight: 600;
+  font-weight: var(--mat-btn-font-weight, 600);
   line-height: 1;
   white-space: nowrap;
   text-decoration: none;
@@ -876,9 +1215,9 @@ html.mat-lock { overflow: hidden; }
 .mat-btn--danger.mat-btn--solid { background: var(--mat-danger); border-color: var(--mat-danger); color: var(--mat-on-danger); }
 .mat-btn--danger.mat-btn--solid:hover { background: color-mix(in oklab, var(--mat-danger) 86%, black); }
 
-.mat-btn--sm { min-height: var(--mat-control-h-sm); padding: 0 var(--mat-space-3); font-size: var(--mat-fs-sm); border-radius: var(--mat-radius-sm); }
+.mat-btn--sm { min-height: var(--mat-control-h-sm); padding: 0 var(--mat-space-3); font-size: var(--mat-fs-sm); border-radius: var(--mat-btn-radius, var(--mat-radius-sm)); }
 .mat-btn--lg { min-height: var(--mat-control-h-lg); padding: 0 var(--mat-space-6); font-size: var(--mat-fs-lg); }
-.mat-btn--icon { padding: 0; width: var(--mat-control-h); }
+.mat-btn--icon { padding: 0; width: var(--mat-btn-height, var(--mat-control-h)); }
 .mat-btn--icon.mat-btn--sm { width: var(--mat-control-h-sm); }
 .mat-btn--block { display: flex; width: 100%; }
 .mat-btn .mat-icon { font-size: 1.15em; }
@@ -887,10 +1226,15 @@ html.mat-lock { overflow: hidden; }
   content: "";
   position: absolute; inset: 0; margin: auto;
   width: 1.1em; height: 1.1em;
-  border: 2px solid var(--mat-on-accent); border-right-color: transparent;
+  border: 2px solid var(--mat-text-muted); border-right-color: transparent;
   border-radius: 50%;
   animation: mat-spin .7s linear infinite;
 }
+/* The ring takes the colour that stands on the button: on a filled one the colour on its fill, on a light one (secondary,
+   ghost, danger) a text colour. It used to be the colour on the accent everywhere: white on the white of a secondary button. */
+.mat-btn--primary.is-loading::after { border-color: var(--mat-on-accent); border-right-color: transparent; }
+.mat-btn--danger.is-loading::after { border-color: var(--mat-danger-text); border-right-color: transparent; }
+.mat-btn--danger.mat-btn--solid.is-loading::after { border-color: var(--mat-on-danger); border-right-color: transparent; }
 @keyframes mat-spin { to { transform: rotate(360deg); } }
 
 /* ---- Button row ------------------------------------------------------------------------------------------------
@@ -921,21 +1265,27 @@ html.mat-lock { overflow: hidden; }
 .mat-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-3); }
 
 /* ---- Cards ---------------------------------------------------------------------------------------------------- */
+/* @prop card | --mat-card-radius | length | var(--mat-radius-lg) | Corner radius of a card and of the picture at its top. */
+/* @prop card | --mat-card-border-width | length | 1px | Width of the line around a card. */
+/* @prop card | --mat-card-pad | length | var(--mat-space-6) | Space between the edge of a card and its body, and at the sides of its head and foot (also on a phone). */
+/* @prop card | --mat-card-head-pad-y | length | var(--mat-space-4) | Space above and below the title row and the foot of a card. */
 .mat-card {
   background: var(--mat-surface);
-  border: 1px solid var(--mat-border);
-  border-radius: var(--mat-radius-lg);
+  border: var(--mat-card-border-width, 1px) solid var(--mat-border);
+  border-radius: var(--mat-card-radius, var(--mat-radius-lg));
   box-shadow: var(--mat-shadow-1);
   min-width: 0;
 }
-.mat-card__head { display: flex; align-items: center; gap: var(--mat-space-3); padding: var(--mat-space-4) var(--mat-space-6); border-bottom: 1px solid var(--mat-border); }
+.mat-card__head { display: flex; align-items: center; gap: var(--mat-space-3); padding: var(--mat-card-head-pad-y, var(--mat-space-4)) var(--mat-card-pad, var(--mat-space-6)); border-bottom: 1px solid var(--mat-border); }
 .mat-card__head .mat-icon { font-size: 1.2rem; color: var(--mat-accent-text); }
+.mat-card__head .mat-check { align-items: center; min-height: 0; } /* the check of a selectable card sits on the line of the title */
+.mat-card__head .mat-check input { margin: 0; }
 .mat-card__title { font-size: var(--mat-fs-lg); font-weight: 650; }
 .mat-card__sub { color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
-.mat-card__body { padding: var(--mat-space-6); }
-.mat-card__foot { padding: var(--mat-space-4) var(--mat-space-6); border-top: 1px solid var(--mat-border); }
+.mat-card__body { padding: var(--mat-card-pad, var(--mat-space-6)); }
+.mat-card__foot { padding: var(--mat-card-head-pad-y, var(--mat-space-4)) var(--mat-card-pad, var(--mat-space-6)); border-top: 1px solid var(--mat-border); }
 .mat-card--flush > .mat-card__body { padding: 0; }
-@media (max-width: 600px) { .mat-card__head, .mat-card__body, .mat-card__foot { padding-inline: var(--mat-space-5); } }
+@media (max-width: 600px) { .mat-card__head, .mat-card__body, .mat-card__foot { padding-inline: var(--mat-card-pad, var(--mat-space-5)); } }
 
 a.mat-card, .mat-card--link { display: block; color: inherit; text-decoration: none; transition: border-color var(--mat-dur) var(--mat-ease), background var(--mat-dur) var(--mat-ease); }
 a.mat-card:hover, .mat-card--link:hover { border-color: var(--mat-text-faint); background: var(--mat-surface-2); text-decoration: none; }
@@ -943,21 +1293,29 @@ a.mat-card:hover, .mat-card--link:hover { border-color: var(--mat-text-faint); b
 
 /* ---- Badges, pills, chips, tags ---------------------------------------------------------------------------------
    Colour is never the only information: a pill always carries text. */
+/* @prop badge | --mat-badge-size | length | 20px | Height and least width of a count badge (a dot badge keeps its own size). */
+/* @prop badge | --mat-badge-pad-x | length | 6px | Space between the edge of a count badge and its number. */
+/* @prop badge | --mat-badge-radius | length | var(--mat-radius-pill) | Corner radius of a count badge. */
+/* @prop badge | --mat-badge-font-size | length | var(--mat-fs-xs) | Size of the number in a badge. */
 .mat-badge {
   display: inline-flex; align-items: center; justify-content: center;
-  min-width: 20px; height: 20px; padding: 0 6px;
-  border-radius: var(--mat-radius-pill);
+  min-width: var(--mat-badge-size, 20px); height: var(--mat-badge-size, 20px); padding: 0 var(--mat-badge-pad-x, 6px);
+  border-radius: var(--mat-badge-radius, var(--mat-radius-pill));
   background: var(--mat-accent); color: var(--mat-on-accent);
-  font-size: var(--mat-fs-xs); font-weight: 650; line-height: 1;
+  font-size: var(--mat-badge-font-size, var(--mat-fs-xs)); font-weight: 650; line-height: 1;
 }
 .mat-badge--soft { background: var(--mat-accent-soft-strong); color: var(--mat-accent-text); }
 
+/* @prop pill | --mat-pill-height | length | 24px | Height of a status pill (a pill is a label, not a target). */
+/* @prop pill | --mat-pill-pad-x | length | 10px | Space between the edge of a status pill and its content. */
+/* @prop pill | --mat-pill-radius | length | var(--mat-radius-pill) | Corner radius of a status pill. */
+/* @prop pill | --mat-pill-font-size | length | var(--mat-fs-xs) | Size of the text in a status pill. */
 .mat-pill {
   display: inline-flex; align-items: center; gap: 6px;
-  height: 24px; padding: 0 10px;
-  border-radius: var(--mat-radius-pill);
+  height: var(--mat-pill-height, 24px); padding: 0 var(--mat-pill-pad-x, 10px);
+  border-radius: var(--mat-pill-radius, var(--mat-radius-pill));
   background: var(--mat-surface-3); color: var(--mat-text-muted);
-  font-size: var(--mat-fs-xs); font-weight: 650; white-space: nowrap;
+  font-size: var(--mat-pill-font-size, var(--mat-fs-xs)); font-weight: 650; white-space: nowrap;
 }
 .mat-pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
 .mat-pill--ok { background: var(--mat-success-bg); color: var(--mat-success-text); }
@@ -969,7 +1327,17 @@ a.mat-card:hover, .mat-card--link:hover { border-color: var(--mat-text-faint); b
 .mat-pill--plain::before { content: none; }
 @keyframes mat-pulse { 50% { opacity: .25; } }
 
-.mat-tag { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: var(--mat-radius-xs); background: var(--mat-surface-3); color: var(--mat-text-muted); font-size: var(--mat-fs-xs); font-weight: 600; }
+/* @prop tag | --mat-tag-radius | length | var(--mat-radius-xs) | Corner radius of a tag. */
+/* @prop tag | --mat-tag-pad-x | length | 8px | Space between the edge of a tag and its text. */
+/* @prop tag | --mat-tag-font-size | length | var(--mat-fs-xs) | Size of the text in a tag. */
+/* @prop tag | --mat-tag-font-weight | number | 600 | Weight of the text in a tag. */
+.mat-tag { display: inline-flex; align-items: center; gap: 6px; padding: 2px var(--mat-tag-pad-x, 8px); border-radius: var(--mat-tag-radius, var(--mat-radius-xs)); background: var(--mat-surface-3); color: var(--mat-text-muted); font-size: var(--mat-tag-font-size, var(--mat-fs-xs)); font-weight: var(--mat-tag-font-weight, 600); }
+
+/* A colour a user chose is a mark next to the name (COLOR-10): data-colour="#rrggbb" on a tag, a dot or an icon, which matui.js writes into --mat-swatch (and marks is-coloured). The text of a tag
+   stays muted and readable whatever the colour; a thin ring in the colour of the text keeps a white dot visible in light mode and a black one in dark mode. Without a valid colour: the neutral look. */
+.mat-dot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--mat-swatch, var(--mat-text-faint)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mat-text) 35%, transparent); }
+.mat-tag[data-colour].is-coloured::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--mat-swatch); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mat-text) 35%, transparent); }
+.mat-icon[data-colour] { color: var(--mat-swatch); }
 
 .mat-chips { display: flex; flex-wrap: wrap; gap: var(--mat-space-2); }
 .mat-chip {
@@ -983,10 +1351,15 @@ a.mat-card:hover, .mat-card--link:hover { border-color: var(--mat-text-faint); b
 .mat-chip__x:hover { background: var(--mat-accent-soft-strong); }
 
 /* ---- Alerts and toasts ------------------------------------------------------------------------------------------ */
+/* @prop alert | --mat-alert-radius | length | var(--mat-radius) | Corner radius of an alert. */
+/* @prop alert | --mat-alert-pad-x | length | var(--mat-space-4) | Space at the sides between the edge of an alert and its content. */
+/* @prop alert | --mat-alert-pad-y | length | var(--mat-space-3) | Space above and below the content of an alert. */
+/* @prop alert | --mat-alert-gap | length | var(--mat-space-3) | Space between the icon of an alert, its text and its close button. */
+/* @prop alert | --mat-alert-border-width | length | 1px | Width of the (transparent) border of an alert. */
 .mat-alert {
-  display: flex; align-items: flex-start; gap: var(--mat-space-3);
-  padding: var(--mat-space-3) var(--mat-space-4);
-  border: 1px solid transparent; border-radius: var(--mat-radius);
+  display: flex; align-items: flex-start; gap: var(--mat-alert-gap, var(--mat-space-3));
+  padding: var(--mat-alert-pad-y, var(--mat-space-3)) var(--mat-alert-pad-x, var(--mat-space-4));
+  border: var(--mat-alert-border-width, 1px) solid transparent; border-radius: var(--mat-alert-radius, var(--mat-radius));
   background: var(--mat-info-bg); color: var(--mat-info-text);
 }
 .mat-alert > .mat-icon { margin-top: 2px; font-size: 1.15rem; }
@@ -999,20 +1372,26 @@ a.mat-card:hover, .mat-card--link:hover { border-color: var(--mat-text-faint); b
 .mat-alert__close { flex: none; border: 0; background: transparent; color: inherit; cursor: pointer; border-radius: 50%; width: 28px; height: 28px; display: grid; place-items: center; }
 .mat-alert__close:hover { background: var(--mat-surface-3); }
 
+/* @prop toast | --mat-toast-radius | length | var(--mat-radius) | Corner radius of a toast. */
+/* @prop toast | --mat-toast-width | length | 380px | Width of the column of toasts (never wider than the screen less its margins). */
+/* @prop toast | --mat-toast-pad-x | length | var(--mat-space-4) | Space at the sides between the edge of a toast and its content. */
+/* @prop toast | --mat-toast-pad-y | length | var(--mat-space-3) | Space above and below the content of a toast. */
+/* @prop toast | --mat-toast-gap | length | var(--mat-space-3) | Space between the icon of a toast and its text. */
 .mat-toasts {
   position: fixed; z-index: var(--mat-z-toast);
   right: calc(var(--mat-space-4) + var(--mat-safe-right)); bottom: calc(var(--mat-space-4) + var(--mat-safe-bottom));
   display: flex; flex-direction: column; gap: var(--mat-space-2);
-  width: min(380px, calc(100vw - 2 * var(--mat-space-4)));
+  width: min(var(--mat-toast-width, 380px), calc(100vw - 2 * var(--mat-space-4)));
   pointer-events: none;
 }
+/* A toast only tells: a tap on it goes to what lies under it (the next Delete of a list is never blocked); only its X takes the tap. */
 .mat-toast {
-  pointer-events: auto;
-  display: flex; align-items: flex-start; gap: var(--mat-space-3);
-  padding: var(--mat-space-3) var(--mat-space-4);
+  pointer-events: none;
+  display: flex; align-items: flex-start; gap: var(--mat-toast-gap, var(--mat-space-3));
+  padding: var(--mat-toast-pad-y, var(--mat-space-3)) var(--mat-toast-pad-x, var(--mat-space-4));
   background: var(--mat-surface); color: var(--mat-text);
   border: 1px solid var(--mat-border-strong);
-  border-radius: var(--mat-radius); box-shadow: var(--mat-shadow-2);
+  border-radius: var(--mat-toast-radius, var(--mat-radius)); box-shadow: var(--mat-shadow-2);
   animation: mat-toast-in var(--mat-dur-slow) var(--mat-ease);
 }
 /* The tone is in the icon (and the words), not in a coloured edge. */
@@ -1020,16 +1399,26 @@ a.mat-card:hover, .mat-card--link:hover { border-color: var(--mat-text-faint); b
 .mat-toast--success > .mat-icon { color: var(--mat-success-text); }
 .mat-toast--warning > .mat-icon { color: var(--mat-warning-text); }
 .mat-toast--danger > .mat-icon { color: var(--mat-danger-text); }
+.mat-toast .mat-alert__close { pointer-events: auto; }
 @keyframes mat-toast-in { from { opacity: 0; transform: translateY(10px); } }
-@media (max-width: 600px) { .mat-toasts { left: var(--mat-space-4); right: var(--mat-space-4); width: auto; } }
+@keyframes mat-toast-in-top { from { opacity: 0; transform: translateY(-10px); } }
+/* On a phone the bottom is where the thumb works (the actions of a list, the sheets, the main button): the toasts stand at the top, under the header bar. */
+@media (max-width: 600px) {
+  .mat-toasts { left: calc(var(--mat-space-4) + var(--mat-safe-left)); right: calc(var(--mat-space-4) + var(--mat-safe-right)); width: auto; top: calc(var(--mat-topbar-h) + var(--mat-space-2) + var(--mat-safe-top)); bottom: auto; }
+  .mat-toast { animation-name: mat-toast-in-top; }
+  /* one at a time, like a snackbar: the newest takes the place of the one before */
+  .mat-toasts > .mat-toast:not(:last-child) { display: none; }
+}
 
 /* ---- Small blocks -------------------------------------------------------------------------------------------------- */
 .mat-empty { display: flex; flex-direction: column; align-items: center; gap: var(--mat-space-3); padding: var(--mat-space-12) var(--mat-space-6); text-align: center; color: var(--mat-text-muted); }
 .mat-empty__icon { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--mat-accent-soft); color: var(--mat-accent-text); font-size: 1.8rem; }
 .mat-empty__title { font-size: var(--mat-fs-lg); font-weight: 650; color: var(--mat-text); }
 
-.mat-kv { display: grid; grid-template-columns: minmax(110px, 200px) minmax(0, 1fr); gap: var(--mat-space-3) var(--mat-space-5); margin: 0; }
-.mat-kv dt { color: var(--mat-text-muted); }
+/* The label column is 200 px (or 40 % of a narrow list) and grows with the longest label; the value keeps at least 40 %, so a long label wraps
+   instead of pushing the value out, and a list in a narrow card (a side panel, a two-column grid on a tablet) still has room for its values. */
+.mat-kv { display: grid; grid-template-columns: minmax(min(200px, 40%), max-content) minmax(40%, 1fr); gap: var(--mat-space-3) var(--mat-space-5); margin: 0; }
+.mat-kv dt { color: var(--mat-text-muted); min-width: 0; overflow-wrap: anywhere; }
 .mat-kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 600px) { .mat-kv { grid-template-columns: minmax(0, 1fr); gap: 2px; } .mat-kv dd { margin-bottom: var(--mat-space-3); } }
 
@@ -1043,6 +1432,8 @@ a.mat-card:hover, .mat-card--link:hover { border-color: var(--mat-text-faint); b
   white-space: pre; overflow-x: auto; tab-size: 2;
 }
 .mat-code[data-copy] { padding-right: 52px; cursor: pointer; }
+/* the code inside a block is not an inline code: its padding would only push the first line to the right */
+.mat-code code { padding: 0; background: none; border-radius: 0; }
 /* The parts of highlighted code. They use the colours of the status texts, which are readable on the grey of the block in both modes. */
 .mat-code__tag, .mat-code__kw { color: var(--mat-info-text); }
 .mat-code__attr, .mat-code__num { color: var(--mat-warning-text); }
@@ -1067,20 +1458,51 @@ a.mat-card:hover, .mat-card--link:hover { border-color: var(--mat-text-faint); b
 .mat-steps li.is-done { background: color-mix(in srgb, var(--mat-accent) 55%, transparent); }
 .mat-steps li.is-active { background: var(--mat-accent); }
 
-/* Tooltip for icon buttons: [data-tip="Edit"]. Real information never lives only in a tooltip. */
+/* ---- Wizard (FORM-26): an assistant that leads through steps. The card is .mat-auth__card.mat-auth__card--wide (a page without the menu) or any card. In order: the head (logo, title, "Step 3 of 5: label"),
+   the bar above (.mat-steps), the step shown (title with an accent icon, text, fields) and the row of buttons: Continue, Skip, Back, a spacer, and at the end the way out. All of it flat, the space is generous. ---- */
+.mat-wizard { display: flex; flex-direction: column; gap: var(--mat-space-6); min-width: 0; }
+.mat-auth__card.mat-wizard { gap: var(--mat-space-6); }
+.mat-wizard__head { display: flex; flex-direction: column; align-items: center; gap: var(--mat-space-3); text-align: center; }
+.mat-wizard__head > h1, .mat-wizard__head > p { margin: 0; }
+/* One step: its title, its text and its fields one below another. A step that is not shown is hidden (the script) and takes no room. */
+.mat-wizard__step { display: flex; flex-direction: column; gap: var(--mat-space-4); min-width: 0; }
+.mat-wizard__step[hidden] { display: none; }
+.mat-wizard__title { display: flex; align-items: center; gap: var(--mat-space-2); margin: 0; font-size: var(--mat-fs-lg); }
+.mat-wizard__title > .mat-icon { flex: none; color: var(--mat-accent-text); }
+.mat-wizard__text { margin: 0; }
+/* The buttons (.mat-btn-row puts Continue first, the way out last): more air above them, and the ones the script hides (Back on the first step) take no room. */
+.mat-wizard__actions { margin-top: 0; padding-top: var(--mat-space-6); }
+.mat-wizard__actions > [hidden] { display: none; }
+/* Phones: Continue (and the final submit) on a line of its own, Skip and Back share the next one, the way out is the last line. */
+@media (max-width: 600px) {
+  .mat-wizard__actions > .mat-btn { flex: 1 1 auto; }
+  .mat-wizard__actions > .mat-btn--primary, .mat-wizard__actions > .mat-btn--end { flex-basis: 100%; }
+  .mat-wizard__actions > .mat-btn-row__spacer { display: none; }
+}
+
+/* Tooltip for icon buttons: [data-tip="Edit"]. Real information never lives only in a tooltip.
+   A tip that is not shown takes no room (display: none, not only transparent): a button at the end of a table row or of the header bar would otherwise let
+   its scrolling box scroll sideways by the width of a tip nobody sees. It fades in from @starting-style.
+   Where it opens: centred above the element; at the end of a row of a table (mat-table__actions) and in the actions of the header bar it opens towards the
+   start, in the header bar below (above it there is no room). data-tip-align="start|end" and data-tip-place="below" do the same anywhere else. */
 [data-tip] { position: relative; }
 [data-tip]::after {
   content: attr(data-tip);
-  position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%) translateY(2px);
+  display: none;
+  position: absolute; left: 50%; bottom: calc(100% + 6px); translate: -50% 0;
   padding: 4px 8px; border-radius: var(--mat-radius-xs);
   background: var(--mat-text); color: var(--mat-bg);
   font-size: var(--mat-fs-xs); font-weight: 600; white-space: nowrap;
-  opacity: 0; pointer-events: none;
-  transition: opacity var(--mat-dur-fast) var(--mat-ease), transform var(--mat-dur-fast) var(--mat-ease);
+  opacity: 1; pointer-events: none;
+  transition: opacity var(--mat-dur-fast) var(--mat-ease);
   z-index: var(--mat-z-menu);
 }
-[data-tip]:hover::after, [data-tip]:focus-visible::after { opacity: 1; transform: translateX(-50%); }
-@media (hover: none) { [data-tip]::after { display: none; } }
+[data-tip]:hover::after, [data-tip]:focus-visible::after { display: block; }
+@starting-style { [data-tip]:hover::after, [data-tip]:focus-visible::after { opacity: 0; } }
+.mat-table__actions [data-tip]::after, .mat-topbar__actions [data-tip]::after, [data-tip-align="end"]::after { left: auto; right: 0; translate: none; }
+[data-tip-align="start"]::after { left: 0; translate: none; }
+.mat-topbar [data-tip]::after, [data-tip-place="below"]::after { bottom: auto; top: calc(100% + 6px); }
+@media (hover: none) { [data-tip]::after { display: none; } [data-tip]:hover::after, [data-tip]:focus-visible::after { display: none; } }
 
 /* ==========================================================================
    More building blocks: button groups, spinners, progress, accordions, list groups, avatars, indicators, stats, timelines, text, pictures.
@@ -1090,14 +1512,14 @@ a.mat-card:hover, .mat-card--link:hover { border-color: var(--mat-text-faint); b
 .mat-btn-group { display: inline-flex; vertical-align: middle; }
 .mat-btn-group > .mat-btn { border-radius: 0; }
 .mat-btn-group > .mat-btn + .mat-btn, .mat-btn-group > .mat-btn-check + .mat-btn { margin-left: -1px; }
-.mat-btn-group > .mat-btn:first-child, .mat-btn-group > .mat-btn-check:first-child + .mat-btn { border-top-left-radius: var(--mat-radius); border-bottom-left-radius: var(--mat-radius); }
-.mat-btn-group > .mat-btn:last-child { border-top-right-radius: var(--mat-radius); border-bottom-right-radius: var(--mat-radius); }
+.mat-btn-group > .mat-btn:first-child, .mat-btn-group > .mat-btn-check:first-child + .mat-btn { border-top-left-radius: var(--mat-btn-radius, var(--mat-radius)); border-bottom-left-radius: var(--mat-btn-radius, var(--mat-radius)); }
+.mat-btn-group > .mat-btn:last-child { border-top-right-radius: var(--mat-btn-radius, var(--mat-radius)); border-bottom-right-radius: var(--mat-btn-radius, var(--mat-radius)); }
 .mat-btn-group > .mat-btn:hover, .mat-btn-group > .mat-btn:focus-visible, .mat-btn-group > .mat-btn.is-active, .mat-btn-group > .mat-btn-check:checked + .mat-btn { position: relative; z-index: 1; }
 .mat-btn-group > .mat-btn.is-active { background: var(--mat-accent-soft-strong); border-color: var(--mat-accent); color: var(--mat-accent-text); }
 .mat-btn-group--vertical { flex-direction: column; }
 .mat-btn-group--vertical > .mat-btn + .mat-btn { margin-left: 0; margin-top: -1px; }
-.mat-btn-group--vertical > .mat-btn:first-child { border-radius: var(--mat-radius) var(--mat-radius) 0 0; }
-.mat-btn-group--vertical > .mat-btn:last-child { border-radius: 0 0 var(--mat-radius) var(--mat-radius); }
+.mat-btn-group--vertical > .mat-btn:first-child { border-radius: var(--mat-btn-radius, var(--mat-radius)) var(--mat-btn-radius, var(--mat-radius)) 0 0; }
+.mat-btn-group--vertical > .mat-btn:last-child { border-radius: 0 0 var(--mat-btn-radius, var(--mat-radius)) var(--mat-btn-radius, var(--mat-radius)); }
 .mat-btn-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-3); }
 .mat-btn__caret { margin-left: var(--mat-space-1); font-size: 1em; opacity: .75; }
 
@@ -1182,6 +1604,52 @@ a.mat-listgroup__item:hover, button.mat-listgroup__item:hover { background: var(
 .mat-stat__delta--down { color: var(--mat-danger-text); }
 .mat-stat__delta .mat-icon { font-size: 1em; }
 
+/* A strip of key figures (mat-stats): each child .mat-stat is a compact tile of its own, no card around it. The tiles share one row while
+   they fit (at least 8.5rem each, so five or six sit side by side on a desktop), two per row on a phone (MOBILE-02; an odd last tile takes
+   the whole row), one only below 340 px. A tone tints the tile and draws a bar at its start; the label and the delta still say what the
+   colour means (COLOR-04). An <a class="mat-stat"> is a linked tile. A .mat-stat inside a card is as before. */
+.mat-stats { display: grid; gap: var(--mat-space-3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); }
+.mat-stats > .mat-stat {
+  position: relative;
+  min-width: 0;
+  gap: 1px;
+  padding: var(--mat-space-3) var(--mat-space-4);
+  overflow: hidden;
+  background: var(--mat-surface);
+  border: 1px solid var(--mat-border);
+  border-radius: var(--mat-radius);
+  box-shadow: var(--mat-shadow-1);
+  color: var(--mat-text);
+}
+.mat-stats > .mat-stat > .mat-stat__label { overflow: hidden; font-size: var(--mat-fs-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; text-overflow: ellipsis; white-space: nowrap; }
+.mat-stats > .mat-stat > .mat-stat__value { font-size: var(--mat-fs-xl); line-height: var(--mat-lh-tight); overflow-wrap: anywhere; }
+.mat-stats > .mat-stat > .mat-stat__delta { font-weight: 500; }
+.mat-stats > .mat-stat > .mat-stat__icon { position: absolute; top: var(--mat-space-3); right: var(--mat-space-3); font-size: 1.05rem; color: var(--mat-text-faint); }
+.mat-stats > .mat-stat:has(> .mat-stat__icon) > .mat-stat__label { padding-right: var(--mat-space-6); }
+.mat-stat--danger { --mat-stat-tone: var(--mat-danger); --mat-stat-tint: var(--mat-danger-bg); --mat-stat-text: var(--mat-danger-text); }
+.mat-stat--warning { --mat-stat-tone: var(--mat-warning); --mat-stat-tint: var(--mat-warning-bg); --mat-stat-text: var(--mat-warning-text); }
+.mat-stat--success { --mat-stat-tone: var(--mat-success); --mat-stat-tint: var(--mat-success-bg); --mat-stat-text: var(--mat-success-text); }
+.mat-stat--info { --mat-stat-tone: var(--mat-info); --mat-stat-tint: var(--mat-info-bg); --mat-stat-text: var(--mat-info-text); }
+.mat-stat--accent { --mat-stat-tone: var(--mat-accent); --mat-stat-tint: var(--mat-accent-soft); --mat-stat-text: var(--mat-accent-text); }
+.mat-stats > .mat-stat:is(.mat-stat--danger, .mat-stat--warning, .mat-stat--success, .mat-stat--info, .mat-stat--accent) {
+  border-color: color-mix(in srgb, var(--mat-stat-tone) 32%, var(--mat-border));
+  background: linear-gradient(color-mix(in srgb, var(--mat-stat-tint) 70%, transparent), color-mix(in srgb, var(--mat-stat-tint) 70%, transparent)), var(--mat-surface);
+}
+.mat-stats > .mat-stat:is(.mat-stat--danger, .mat-stat--warning, .mat-stat--success, .mat-stat--info, .mat-stat--accent)::before { content: ""; position: absolute; inset-block: 0; left: 0; width: 3px; background: var(--mat-stat-tone); }
+.mat-stats > .mat-stat:is(.mat-stat--danger, .mat-stat--warning, .mat-stat--success, .mat-stat--info, .mat-stat--accent) > :is(.mat-stat__value, .mat-stat__icon) { color: var(--mat-stat-text); }
+.mat-stats > a.mat-stat { text-decoration: none; transition: border-color var(--mat-dur) var(--mat-ease), background-color var(--mat-dur) var(--mat-ease); }
+.mat-stats > a.mat-stat:hover { border-color: var(--mat-border-strong); background-color: var(--mat-surface-2); text-decoration: none; }
+.mat-stats > a.mat-stat:is(.mat-stat--danger, .mat-stat--warning, .mat-stat--success, .mat-stat--info, .mat-stat--accent):hover { border-color: color-mix(in srgb, var(--mat-stat-tone) 60%, var(--mat-border)); }
+.mat-stats > a.mat-stat:focus-visible { border-radius: var(--mat-radius); box-shadow: var(--mat-focus-ring); }
+@media (max-width: 600px) {
+  .mat-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mat-stats > .mat-stat:last-child:nth-child(odd) { grid-column-end: span 2; }
+}
+@media (max-width: 340px) {
+  .mat-stats { grid-template-columns: minmax(0, 1fr); }
+  .mat-stats > .mat-stat:last-child:nth-child(odd) { grid-column-end: auto; }
+}
+
 /* ---- Timeline: what happened, newest first ---- */
 .mat-timeline { list-style: none; display: flex; flex-direction: column; }
 .mat-timeline > li { position: relative; padding: 0 0 var(--mat-space-5) var(--mat-space-6); }
@@ -1216,7 +1684,7 @@ a.mat-listgroup__item:hover, button.mat-listgroup__item:hover { background: var(
 .mat-ratio > img, .mat-ratio > svg, .mat-ratio > video { display: block; width: 100%; height: 100%; object-fit: cover; }
 
 /* ---- Cards with a picture, or a picture beside the text ---- */
-.mat-card__media { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--mat-accent-soft); border-radius: var(--mat-radius-lg) var(--mat-radius-lg) 0 0; }
+.mat-card__media { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--mat-accent-soft); border-radius: var(--mat-card-radius, var(--mat-radius-lg)) var(--mat-card-radius, var(--mat-radius-lg)) 0 0; }
 .mat-card--horizontal { display: grid; grid-template-columns: minmax(0, 12rem) minmax(0, 1fr); overflow: hidden; }
 .mat-card--horizontal > .mat-card__media { height: 100%; aspect-ratio: auto; border-radius: 0; }
 @media (max-width: 600px) { .mat-card--horizontal { grid-template-columns: minmax(0, 1fr); } .mat-card--horizontal > .mat-card__media { aspect-ratio: 16 / 9; } }
@@ -1231,6 +1699,16 @@ a.mat-listgroup__item:hover, button.mat-listgroup__item:hover { background: var(
 .mat-skeleton--w-25 { width: 25%; }
 .mat-skeleton--w-50 { width: 50%; }
 .mat-skeleton--w-75 { width: 75%; }
+
+/* ---- Touch targets (MOBILE-04): a small button that sits inside something larger (the X of a chip or an alert) keeps its look and is a target of 44 px on a touch screen.
+   The target is a centred ::before (no layout moves; the ::after of an element with data-tip is its tooltip); the rows of chips are 44 px apart, so the targets of two rows do not overlap. ---- */
+@media (pointer: coarse) {
+  /* a link in a list of keys and values: the row is 44 px (half of what the line lacks above and below it), the link has the padding of that room */
+  .mat-kv > dd:has(a:not(.mat-btn)), .mat-kv > dt:has(+ dd a:not(.mat-btn)) { padding-block: max(0px, calc((44px - 1lh) / 2)); }
+  .mat-kv dd a:not(.mat-btn) { padding: 12px 4px; margin: -12px -4px; }
+  .mat-chip__x, .mat-alert__close { position: relative; }
+  .mat-chip__x::before, .mat-alert__close::before { content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); }
+}
 
 /* ==========================================================================
    MatUi · forms
@@ -1254,17 +1732,21 @@ a.mat-listgroup__item:hover, button.mat-listgroup__item:hover { background: var(
 .mat-error { font-size: var(--mat-fs-xs); color: var(--mat-danger-text); min-height: 1.2em; }
 .mat-field.is-invalid .mat-input, .mat-field.is-invalid .mat-select, .mat-field.is-invalid .mat-textarea { border-color: var(--mat-danger); }
 
+/* @prop input | --mat-input-radius | length | var(--mat-radius) | Corner radius of a text field, a select and a text area, and of the ends of an input group, a button in it included. */
+/* @prop input | --mat-input-height | length | var(--mat-control-h) | Least height of a field of the default size. A floor: on a touch screen keep it at 44 px or more (MOBILE-04). */
+/* @prop input | --mat-input-pad-x | length | var(--mat-space-3) | Space between the edge of a field and its text. */
+/* @prop input | --mat-input-border-width | length | 1px | Width of the border of a field. */
 .mat-input, .mat-select, .mat-textarea {
   width: 100%;
-  min-height: var(--mat-control-h);
-  padding: 0 var(--mat-space-3);
+  min-height: var(--mat-input-height, var(--mat-control-h));
+  padding: 0 var(--mat-input-pad-x, var(--mat-space-3));
   background: var(--mat-surface);
   color: var(--mat-text);
-  border: 1px solid var(--mat-border-strong);
-  border-radius: var(--mat-radius);
+  border: var(--mat-input-border-width, 1px) solid var(--mat-border-strong);
+  border-radius: var(--mat-input-radius, var(--mat-radius));
   transition: border-color var(--mat-dur-fast) var(--mat-ease), box-shadow var(--mat-dur-fast) var(--mat-ease);
 }
-.mat-textarea { padding: var(--mat-space-3); min-height: 96px; resize: vertical; line-height: var(--mat-lh); }
+.mat-textarea { padding: var(--mat-space-3) var(--mat-input-pad-x, var(--mat-space-3)); min-height: 96px; resize: vertical; line-height: var(--mat-lh); }
 .mat-input::placeholder, .mat-textarea::placeholder { color: var(--mat-text-faint); }
 .mat-input:hover, .mat-select:hover, .mat-textarea:hover { border-color: color-mix(in srgb, var(--mat-accent) 40%, var(--mat-border-strong)); }
 .mat-input:focus, .mat-select:focus, .mat-textarea:focus { border-color: var(--mat-accent); box-shadow: var(--mat-focus-ring); outline: none; }
@@ -1277,12 +1759,12 @@ input[type="file"].mat-input { padding: 6px; }
 /* Prefix / suffix text or icon inside the field edge. */
 .mat-input-group { display: flex; align-items: stretch; }
 .mat-input-group > .mat-input { border-radius: 0; flex: 1 1 auto; min-width: 0; }
-.mat-input-group > :first-child { border-top-left-radius: var(--mat-radius); border-bottom-left-radius: var(--mat-radius); }
-.mat-input-group > :last-child { border-top-right-radius: var(--mat-radius); border-bottom-right-radius: var(--mat-radius); }
+.mat-input-group > :first-child { border-top-left-radius: var(--mat-input-radius, var(--mat-radius)); border-bottom-left-radius: var(--mat-input-radius, var(--mat-radius)); }
+.mat-input-group > :last-child { border-top-right-radius: var(--mat-input-radius, var(--mat-radius)); border-bottom-right-radius: var(--mat-input-radius, var(--mat-radius)); }
 .mat-input-group > * + * { margin-left: -1px; }
 .mat-input-addon { display: inline-flex; align-items: center; padding: 0 var(--mat-space-3); background: var(--mat-surface-3); border: 1px solid var(--mat-border-strong); color: var(--mat-text-muted); font-size: var(--mat-fs-sm); white-space: nowrap; }
 
-/* ---- Number stepper (FORM-16): a number field with a button for less and one for more ----
+/* ---- Number stepper (FORM-20): a number field with a button for less and one for more ----
    Without the script it is the native number field. The script adds the buttons and marks the wrapper .is-ready, which is what hides the spinners of the browser and
    squares the corners of the field. The size is the one of the input inside it (mat-input--sm, mat-input--lg). mat-stepper--stacked: two small arrows at the right
    of the field (a mouse); on a touch screen they would be too small to hit (MOBILE-04), so it is drawn like the default there. */
@@ -1333,27 +1815,42 @@ input[type="file"].mat-input { padding: 6px; }
 }
 
 /* Checkbox and radio use the browser control in the accent colour; the switch is its own. */
-.mat-check { display: flex; align-items: flex-start; gap: var(--mat-space-3); min-height: var(--mat-control-h-sm); cursor: pointer; }
-.mat-check input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--mat-accent); flex: none; cursor: pointer; }
+/* @prop check | --mat-check-size | length | 18px | Width and height of a checkbox and of a radio button (also in a choice, in a sort option and in a table row). */
+/* @prop check | --mat-check-gap | length | var(--mat-space-3) | Space between a checkbox or a radio button and its label. */
+.mat-check { display: flex; align-items: flex-start; gap: var(--mat-check-gap, var(--mat-space-3)); min-height: var(--mat-control-h-sm); cursor: pointer; }
+.mat-check input { width: var(--mat-check-size, 18px); height: var(--mat-check-size, 18px); margin: 2px 0 0; accent-color: var(--mat-accent); flex: none; cursor: pointer; }
 .mat-check__text { display: flex; flex-direction: column; gap: 2px; }
+/* On a touch screen the label is the target and it is 44 px high (MOBILE-04), whatever --mat-check-size draws: the mark stays on the first line of the text, the label gets the
+   space above and below it (half of what the line lacks of 44 px). A check without text (in a card head) takes the space with a negative margin, so nothing around it moves. */
+@media (pointer: coarse) {
+  .mat-check { min-height: 44px; padding-block: max(0px, calc((44px - 1lh) / 2)); }
+  .mat-card__head .mat-check { min-height: 0; padding: 13px; margin: -13px; }
+}
 
 .mat-switch { display: flex; align-items: center; gap: var(--mat-space-3); min-height: var(--mat-control-h-sm); cursor: pointer; }
 .mat-switch input { position: absolute; opacity: 0; pointer-events: none; }
+/* On a touch screen the label is the target: 44 px high, and 44 px wide where it is only the track (a switch without text). The track stays centred and keeps its size. */
+@media (pointer: coarse) { .mat-switch { min-height: 44px; } .mat-switch--bare { min-width: 44px; justify-content: center; } }
+/* The knob sits centred in the track: its distance from the edge is half of what the track has more than the knob, so the way it travels is the width less the height. */
+/* @prop switch | --mat-switch-width | length | 42px | Length of the track of a switch. */
+/* @prop switch | --mat-switch-height | length | 24px | Height of the track of a switch. */
+/* @prop switch | --mat-switch-thumb | length | 18px | Diameter of the knob of a switch (smaller than the height of the track). */
 .mat-switch__track {
   flex: none; position: relative;
-  width: 42px; height: 24px;
+  width: var(--mat-switch-width, 42px); height: var(--mat-switch-height, 24px);
   border-radius: var(--mat-radius-pill);
   background: var(--mat-border-strong);
   transition: background var(--mat-dur) var(--mat-ease);
 }
 .mat-switch__track::after {
-  content: ""; position: absolute; top: 3px; left: 3px;
-  width: 18px; height: 18px; border-radius: 50%;
+  content: ""; position: absolute;
+  top: calc((var(--mat-switch-height, 24px) - var(--mat-switch-thumb, 18px)) / 2); left: calc((var(--mat-switch-height, 24px) - var(--mat-switch-thumb, 18px)) / 2);
+  width: var(--mat-switch-thumb, 18px); height: var(--mat-switch-thumb, 18px); border-radius: 50%;
   background: var(--mat-thumb); box-shadow: var(--mat-shadow-1);
   transition: transform var(--mat-dur) var(--mat-ease);
 }
 .mat-switch input:checked + .mat-switch__track { background: var(--mat-accent); }
-.mat-switch input:checked + .mat-switch__track::after { transform: translateX(18px); }
+.mat-switch input:checked + .mat-switch__track::after { transform: translateX(calc(var(--mat-switch-width, 42px) - var(--mat-switch-height, 24px))); }
 .mat-switch input:focus-visible + .mat-switch__track { box-shadow: var(--mat-focus-ring); }
 .mat-switch input:disabled + .mat-switch__track { opacity: .5; }
 
@@ -1370,6 +1867,11 @@ input[type="file"].mat-input { padding: 6px; }
   font-weight: 600; cursor: pointer; text-decoration: none;
 }
 .mat-seg__btn:hover { color: var(--mat-text); text-decoration: none; }
+/* On a touch screen a button is 44 px wide at least, and 44 px high: the ::before reaches over the padding of the track (MOBILE-04); the track keeps its size. */
+@media (pointer: coarse) {
+  .mat-seg__btn { position: relative; min-width: 44px; justify-content: center; }
+  .mat-seg__btn::before { content: ""; position: absolute; inset: min(0px, calc((var(--mat-control-h) - 8px - 44px) / 2)) 0; }
+}
 .mat-seg__btn[aria-pressed="true"], .mat-seg__btn.is-active { background: var(--mat-surface); color: var(--mat-accent-text); box-shadow: var(--mat-shadow-1); }
 
 /* ---- Sizes (a small field for dense places such as a toolbar or a table row, a large one for the main field of a page) ---- */
@@ -1403,7 +1905,7 @@ input[type="file"].mat-input { padding: 6px; }
 .mat-otp__input {
   display: block; width: 100%; max-width: 16rem; min-height: var(--mat-otp-h); padding: 0 var(--mat-space-3);
   background: var(--mat-surface); color: var(--mat-text);
-  border: 1px solid var(--mat-border-strong); border-radius: var(--mat-radius);
+  border: 1px solid var(--mat-border-strong); border-radius: var(--mat-input-radius, var(--mat-radius));
   font-family: var(--mat-mono); font-size: var(--mat-otp-fs); font-weight: 600; letter-spacing: .3em; text-align: center;
   transition: border-color var(--mat-dur-fast) var(--mat-ease), box-shadow var(--mat-dur-fast) var(--mat-ease);
 }
@@ -1420,7 +1922,7 @@ input[type="file"].mat-input { padding: 6px; }
 .mat-otp__box {
   flex: 0 1 var(--mat-otp-w); width: var(--mat-otp-w); min-width: 0; height: var(--mat-otp-h); margin: 0; padding: 0;
   background: var(--mat-surface); color: var(--mat-text);
-  border: 1px solid var(--mat-border-strong); border-radius: var(--mat-radius);
+  border: 1px solid var(--mat-border-strong); border-radius: var(--mat-input-radius, var(--mat-radius));
   font-family: var(--mat-mono); font-size: var(--mat-otp-fs); font-weight: 600; line-height: 1; text-align: center;
   caret-color: var(--mat-accent);
   transition: border-color var(--mat-dur-fast) var(--mat-ease), box-shadow var(--mat-dur-fast) var(--mat-ease);
@@ -1496,7 +1998,7 @@ input[type="file"].mat-input { padding: 6px; }
   cursor: pointer;
   transition: border-color var(--mat-dur-fast) var(--mat-ease), background var(--mat-dur-fast) var(--mat-ease);
 }
-.mat-choice input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--mat-accent); cursor: pointer; }
+.mat-choice input { flex: none; width: var(--mat-check-size, 18px); height: var(--mat-check-size, 18px); margin: 2px 0 0; accent-color: var(--mat-accent); cursor: pointer; }
 .mat-choice:hover { border-color: color-mix(in srgb, var(--mat-accent) 40%, var(--mat-border-strong)); }
 .mat-choice:has(input:checked) { border-color: var(--mat-accent); background: var(--mat-accent-soft); }
 .mat-choice:has(input:focus-visible) { box-shadow: var(--mat-focus-ring); }
@@ -1526,10 +2028,25 @@ input[type="file"].mat-input { padding: 6px; }
 .mat-input-group--sm .mat-input, .mat-input-group--sm .mat-select, .mat-input-group--sm .mat-btn, .mat-input-group--sm .mat-input-addon { min-height: var(--mat-control-h-sm); font-size: var(--mat-fs-sm); }
 .mat-input-group--lg .mat-input, .mat-input-group--lg .mat-select, .mat-input-group--lg .mat-btn, .mat-input-group--lg .mat-input-addon { min-height: var(--mat-control-h-lg); font-size: var(--mat-fs-lg); }
 
+/* ---- The type of a field on a touch screen (MOBILE-06) ----
+   iOS Safari zooms into a field whose type is under 16 px when it takes the focus, and the page stays zoomed. So on a touch screen every field has 16 px type or more; with a mouse nothing changes.
+   A field takes the size of what it stands in (15 px in the body), so max(1rem, 1em) never makes one smaller than its context gave it. The small size is raised to 16 px as well (its 36 px height
+   stays), the large one keeps 17 px. This block stands after the sizes of the field, of the input group and of the stepper, whose rules have the same weight. The fields that the script draws have
+   their rules next to them: the search field and the tags in matui.pickers.css, the field of a row in matui.lists.css. */
+@media (pointer: coarse) {
+  .mat-input, .mat-select, .mat-textarea { font-size: max(1rem, 1em); }
+  .mat-input--sm, .mat-select--sm, .mat-input-group--sm .mat-input, .mat-input-group--sm .mat-select { font-size: 1rem; }
+  .mat-input--lg, .mat-select--lg, .mat-input-group--lg .mat-input, .mat-input-group--lg .mat-select { font-size: max(1rem, var(--mat-fs-lg)); }
+  /* the buttons and the unit of a number stepper are in the size of its field */
+  .mat-stepper:has(> .mat-input--sm) { font-size: 1rem; }
+  .mat-stepper:has(> .mat-input--lg) { font-size: max(1rem, var(--mat-fs-lg)); }
+}
+
 /* ---- An icon in the field (search), a button in the field (show the password), a counter ---- */
 .mat-input-icon { position: relative; display: flex; align-items: center; }
 .mat-input-icon > .mat-icon { position: absolute; left: var(--mat-space-3); font-size: 1.1rem; color: var(--mat-text-muted); pointer-events: none; }
-.mat-input-icon > .mat-input { padding-left: calc(var(--mat-space-3) + 1.6rem); }
+/* room at the start only for an icon that stands there: the eye of a password field is at the end and the field starts like every field */
+.mat-input-icon > .mat-input:where(.mat-icon ~ .mat-input) { padding-left: calc(var(--mat-space-3) + 1.6rem); }
 .mat-input-icon--end > .mat-input { padding-right: 48px; }
 .mat-input-icon__btn { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
 .mat-toggle-off { display: none; }
@@ -1556,6 +2073,98 @@ input[type="file"].mat-input { padding: 6px; }
 .mat-dropzone > .mat-icon { font-size: 1.8rem; color: var(--mat-accent-text); }
 .mat-dropzone input[type="file"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .mat-dropzone__files { font-size: var(--mat-fs-sm); color: var(--mat-text); overflow-wrap: anywhere; }
+
+/* ---- File upload (FORM-21): a drop zone and the list of the files that were chosen ----
+   .mat-upload[data-upload] wraps the real file input (.mat-upload__input), which is what is validated and posted. Without the script it is the file field of the browser;
+   matui.js hides it (.is-ready) and draws the zone (.mat-upload__zone: the icon, the button .mat-upload__browse and the limits), the list (.mat-upload__list of
+   .mat-upload__item with a thumbnail, the name, the size or the progress, and a remove button) and the line of refused files (.mat-upload__status).
+   The button is the one Tab stop of the zone; its ::after covers the whole zone, so a click anywhere in the zone is a click on the button. A file that is dragged over the
+   control gives the whole zone a tint and a line all around it (COLOR-08). Nothing is wider than the control, and the targets are as large as any control on a touch screen. */
+.mat-upload { position: relative; display: block; min-width: 0; max-width: 100%; }
+.mat-upload__input {
+  display: block; width: 100%; min-height: var(--mat-control-h); padding: var(--mat-space-2) var(--mat-space-3);
+  background: var(--mat-surface); color: var(--mat-text);
+  border: 1px solid var(--mat-border-strong); border-radius: var(--mat-radius);
+  font: inherit; font-size: var(--mat-fs-sm);
+}
+.mat-upload__input::file-selector-button { margin-right: var(--mat-space-3); padding: 4px var(--mat-space-3); border: 1px solid var(--mat-border-strong); border-radius: var(--mat-radius-xs); background: var(--mat-surface-2); color: var(--mat-text); font: inherit; cursor: pointer; }
+.mat-upload__input:focus { border-color: var(--mat-accent); box-shadow: var(--mat-focus-ring); outline: none; }
+.mat-upload__input:disabled { background: var(--mat-surface-3); color: var(--mat-text-muted); cursor: not-allowed; }
+/* with the script the real input lies over the control, invisible, so that a message of the browser points at the right place; whoever focuses it lands on the button */
+.mat-upload.is-ready > .mat-upload__input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+
+.mat-upload__zone {
+  position: relative;
+  display: flex; flex-direction: column; align-items: center; gap: var(--mat-space-1);
+  padding: var(--mat-space-6) var(--mat-space-4);
+  background: var(--mat-surface-2); color: var(--mat-text-muted);
+  border: 2px dashed var(--mat-border-strong); border-radius: var(--mat-radius-lg);
+  text-align: center;
+  transition: border-color var(--mat-dur-fast) var(--mat-ease), background var(--mat-dur-fast) var(--mat-ease);
+}
+.mat-upload__zone > .mat-icon { font-size: 1.75rem; color: var(--mat-accent-text); }
+.mat-upload__browse { position: static; min-height: var(--mat-control-h); margin: 0; padding: 0 var(--mat-space-2); background: transparent; border: 0; color: var(--mat-text); font-size: var(--mat-fs-md); font-weight: 600; cursor: pointer; }
+.mat-upload__browse::after { content: ""; position: absolute; inset: 0; border-radius: var(--mat-radius-lg); }
+.mat-upload__browse:focus-visible { outline: none; }
+.mat-upload__title { overflow-wrap: anywhere; }
+.mat-upload__limits { max-width: 100%; font-size: var(--mat-fs-xs); color: var(--mat-text-muted); overflow-wrap: anywhere; }
+.mat-upload__limits[hidden] { display: none; }
+.mat-upload__zone:hover { border-color: var(--mat-accent); background: var(--mat-surface-3); }
+.mat-upload__zone:has(.mat-upload__browse:focus-visible) { border-color: var(--mat-accent); box-shadow: var(--mat-focus-ring); }
+/* a file over the control: a tint behind the zone and the line all around it, now a solid one */
+.mat-upload.is-drag .mat-upload__zone { border-style: solid; border-color: var(--mat-accent); background: var(--mat-accent-soft); color: var(--mat-text); }
+.mat-upload.is-disabled .mat-upload__zone { background: var(--mat-surface-3); border-color: var(--mat-border); }
+.mat-upload.is-disabled .mat-upload__zone > .mat-icon { color: var(--mat-text-faint); }
+.mat-upload__browse:disabled { color: var(--mat-text-muted); cursor: not-allowed; }
+/* the message and the border in the colour of the meaning (FORM-03) */
+.mat-field.is-invalid .mat-upload__input, .mat-field.is-invalid .mat-upload__zone, .mat-upload.is-invalid .mat-upload__zone { border-color: var(--mat-danger); }
+.mat-field.is-invalid .mat-upload__zone:has(.mat-upload__browse:focus-visible), .mat-upload.is-invalid .mat-upload__zone:has(.mat-upload__browse:focus-visible) { box-shadow: 0 0 0 3px color-mix(in srgb, var(--mat-danger) 35%, transparent); }
+
+/* compact: one row, for a form with little room */
+.mat-upload--compact .mat-upload__zone { flex-direction: row; flex-wrap: wrap; justify-content: flex-start; gap: var(--mat-space-1) var(--mat-space-3); padding: var(--mat-space-2) var(--mat-space-4); text-align: left; }
+.mat-upload--compact .mat-upload__zone > .mat-icon { font-size: 1.25rem; }
+.mat-upload--compact .mat-upload__browse { padding-inline: 0; font-size: var(--mat-fs-sm); text-align: left; }
+.mat-upload--compact .mat-upload__limits { margin-left: auto; }
+
+/* the chosen files */
+.mat-upload__list { display: flex; flex-direction: column; gap: var(--mat-space-2); margin: var(--mat-space-3) 0 0; padding: 0; list-style: none; }
+.mat-upload__list[hidden] { display: none; }
+.mat-upload__item {
+  display: flex; align-items: center; gap: var(--mat-space-3); min-width: 0; min-height: 3.5rem;
+  padding: var(--mat-space-2) var(--mat-space-2) var(--mat-space-2) var(--mat-space-3);
+  background: var(--mat-surface); border: 1px solid var(--mat-border); border-radius: var(--mat-radius);
+}
+.mat-upload__item.is-error { background: var(--mat-danger-bg); border-color: var(--mat-danger); }
+.mat-upload__thumb { flex: none; display: grid; place-items: center; width: 40px; height: 40px; overflow: hidden; background: var(--mat-surface-3); color: var(--mat-text-muted); border-radius: var(--mat-radius-sm); font-size: 1.25rem; }
+.mat-upload__thumb > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.mat-upload__body { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mat-upload__name { font-size: var(--mat-fs-sm); font-weight: 600; color: var(--mat-text); overflow-wrap: anywhere; }
+.mat-upload__meta { font-size: var(--mat-fs-xs); color: var(--mat-text-muted); font-variant-numeric: tabular-nums; }
+.mat-upload__state { display: inline-flex; align-items: center; gap: var(--mat-space-1); color: var(--mat-success-text); font-weight: 600; }
+.mat-upload__bar { display: block; height: 4px; margin-top: var(--mat-space-1); overflow: hidden; background: var(--mat-surface-3); border-radius: var(--mat-radius-pill); }
+.mat-upload__bar[hidden] { display: none; }
+.mat-upload__fill { display: block; width: var(--mat-up-progress, 0%); height: 100%; background: var(--mat-accent); border-radius: inherit; transition: width var(--mat-dur-fast) var(--mat-ease); }
+.mat-upload__problem { display: flex; align-items: flex-start; gap: var(--mat-space-1); font-size: var(--mat-fs-xs); color: var(--mat-danger-text); }
+.mat-upload__problem[hidden] { display: none; }
+.mat-upload__problem > .mat-icon, .mat-upload__issues .mat-icon { flex: none; margin-top: .15em; }
+.mat-upload__remove { flex: none; }
+
+/* what was refused, in words: the live region is always there and takes no room while it is empty */
+.mat-upload__status:not(:empty) { margin-top: var(--mat-space-2); }
+.mat-upload__issues { display: flex; flex-direction: column; gap: var(--mat-space-1); margin: 0; padding: 0; list-style: none; }
+.mat-upload__issues li { display: flex; align-items: flex-start; gap: var(--mat-space-1); font-size: var(--mat-fs-sm); color: var(--mat-danger-text); overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .mat-upload__zone { padding: var(--mat-space-5) var(--mat-space-3); }
+  .mat-upload--compact .mat-upload__limits { flex-basis: 100%; margin-left: 0; }
+}
+/* a touch screen: the one button of the zone is as large as a prominent control (the buttons of the list are 44 px from the tokens) */
+@media (pointer: coarse) { .mat-upload__browse { min-height: var(--mat-control-h-lg); } }
+/* forced colours (a high-contrast mode) drop backgrounds: the list keeps its lines, the drag and the progress use the system colours */
+@media (forced-colors: active) {
+  .mat-upload__fill { background: Highlight; }
+  .mat-upload__bar, .mat-upload__item { border: 1px solid CanvasText; }
+  .mat-upload.is-drag .mat-upload__zone { border-color: Highlight; }
+}
 
 /* ---- Layouts: columns (the grid above), a label beside the field, one line, sections with their heading on the left ---- */
 .mat-form__grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -1664,6 +2273,74 @@ input[type="file"].mat-input { padding: 6px; }
 @media (forced-colors: active) {
   .mat-slider__fill { background: Highlight; }
   .mat-slider__track, .mat-slider__bubble { border: 1px solid CanvasText; }
+}
+
+/* ---- Rating (FORM-22): stars, hearts or dots to choose a value, or to show an average ----
+   Interactive: <fieldset class="mat-field mat-fieldset mat-rating" data-rating> with a native radio and its label per value, so a form posts it and, without the
+   script, it is a row of radio buttons with their labels. The script marks it is-ready, which makes the radios and labels invisible (not hidden: they keep the focus,
+   the keyboard and the screen reader) and draws the shapes over them. Read-only: .mat-rating--readonly with data-value, which the script draws.
+   The shapes are two layers of the same row: the outline of every shape, and over it the filled shapes, clipped to --mat-rating-fill (a share of the whole row, which
+   the script writes: 70% is three and a half of five). Every cell has the same width, so the share is exact; half of a cell is the middle of its shape.
+   --mat-rating-max is the number of shapes. Sizes mat-rating--sm and --lg; the shape is mat-rating--heart or --dot (the star is the default). */
+.mat-rating { --mat-rating-icon: 22px; --mat-rating-h: var(--mat-control-h); --mat-rating-w: var(--mat-rating-h); --mat-rating-fill: 0%; --mat-rating-max: 5; position: relative; min-width: 0; }
+.mat-rating--sm { --mat-rating-icon: 16px; --mat-rating-h: var(--mat-control-h-sm); }
+.mat-rating--lg { --mat-rating-icon: 30px; --mat-rating-h: var(--mat-control-h-lg); }
+/* what is only shown is as high as its shape (a small gap around it), not as high as a control */
+.mat-rating--readonly { --mat-rating-h: calc(var(--mat-rating-icon) + 4px); --mat-rating-w: var(--mat-rating-h); }
+.mat-rating--readonly.mat-rating--sm { --mat-rating-icon: 14px; }
+
+/* Without the script: the radio buttons of the browser in a row, each with its label */
+fieldset.mat-rating:not(.is-ready) { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--mat-space-1) var(--mat-space-4); }
+fieldset.mat-rating:not(.is-ready) > .mat-hint, fieldset.mat-rating:not(.is-ready) > .mat-error { flex: 0 0 100%; }
+.mat-rating__input { margin: 0 var(--mat-space-1) 0 0; accent-color: var(--mat-accent); }
+.mat-rating__label { font-size: var(--mat-fs-sm); color: var(--mat-text); }
+
+/* With the script: the radios and their labels are invisible and stay where they are */
+.mat-rating.is-ready > .mat-rating__input, .mat-rating.is-ready > .mat-rating__label {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; opacity: 0;
+}
+
+.mat-rating__body, .mat-rating--readonly { display: inline-flex; align-items: center; gap: var(--mat-space-2); max-width: 100%; vertical-align: middle; }
+.mat-rating__stars { position: relative; display: inline-block; max-width: 100%; line-height: 0; touch-action: manipulation; border-radius: var(--mat-radius); }
+.mat-rating.is-ready:not(.mat-rating--readonly) .mat-rating__stars { cursor: pointer; }
+/* the first shape lines up with the label above it, not with the edge of its target */
+.mat-rating__stars { margin-inline-start: calc((var(--mat-rating-w) - var(--mat-rating-icon)) / -2); }
+.mat-rating__layer { display: grid; grid-template-columns: repeat(var(--mat-rating-max), minmax(0, var(--mat-rating-w))); }
+.mat-rating__layer--empty { color: var(--mat-text-muted); }
+.mat-rating__layer--fill { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--mat-rating-fill)) 0 0); pointer-events: none; color: var(--mat-accent); }
+.mat-rating__cell { display: flex; align-items: center; justify-content: center; height: var(--mat-rating-h); min-width: 0; }
+.mat-rating__icon { width: var(--mat-rating-icon); height: var(--mat-rating-icon); stroke-width: 1.75; vertical-align: top; }
+.mat-rating__layer--fill .mat-rating__icon { fill: currentColor; }
+/* On a touch screen a shape is a target as wide as it is high (MOBILE-04). A row that has no room for that many (ten dots on a phone) is set in two rows: the script
+   sets is-wrapped and --mat-rating-cols (half of the shapes, rounded up), and the filled part is the first row up to its share and the second row up to its share. */
+@media (pointer: coarse) {
+  .mat-rating.is-wrapped {
+    --mat-rating-top: min(100%, calc(var(--mat-rating-fill) * var(--mat-rating-max) / var(--mat-rating-cols)));
+    --mat-rating-bottom: max(0%, calc(var(--mat-rating-fill) * var(--mat-rating-max) / var(--mat-rating-cols) - 100%));
+  }
+  .mat-rating.is-wrapped .mat-rating__layer { grid-template-columns: repeat(var(--mat-rating-cols), minmax(0, var(--mat-rating-w))); }
+  .mat-rating.is-wrapped .mat-rating__layer--fill { clip-path: polygon(0 0, var(--mat-rating-top) 0, var(--mat-rating-top) 50%, var(--mat-rating-bottom) 50%, var(--mat-rating-bottom) 100%, 0 100%); }
+}
+/* a heart and a dot fill their square more than a star does: drawn a little smaller they look as large */
+.mat-rating--heart .mat-rating__icon { width: calc(var(--mat-rating-icon) * .9); height: calc(var(--mat-rating-icon) * .9); }
+.mat-rating--dot .mat-rating__icon { width: calc(var(--mat-rating-icon) * .8); height: calc(var(--mat-rating-icon) * .8); }
+
+.mat-rating__value { min-width: 3ch; white-space: nowrap; font-size: var(--mat-fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--mat-text); }
+.mat-rating__count { font-size: var(--mat-fs-sm); color: var(--mat-text-muted); font-variant-numeric: tabular-nums; }
+.mat-rating--lg .mat-rating__value, .mat-rating--lg .mat-rating__count { font-size: var(--mat-fs-md); }
+.mat-rating--readonly .mat-rating__value { min-width: 0; }
+
+/* The keyboard focus is on a radio, which is invisible: the ring is drawn around the shapes */
+.mat-rating:has(.mat-rating__input:focus-visible) .mat-rating__stars { box-shadow: var(--mat-focus-ring); }
+/* An error at the field: the empty shapes take the colour of the error (the message says what is wrong) */
+.mat-field.is-invalid .mat-rating__layer--empty { color: var(--mat-danger); }
+/* Disabled (a fieldset can disable the radios): dimmed, and the pointer does nothing */
+.mat-rating:disabled .mat-rating__stars { opacity: .5; cursor: not-allowed; }
+.mat-rating:disabled .mat-rating__value, .mat-rating:disabled .mat-rating__count { color: var(--mat-text-muted); }
+
+@media (forced-colors: active) {
+  .mat-rating__layer--fill { color: Highlight; }
+  .mat-rating__layer--empty { color: CanvasText; }
 }
 
 /* ==========================================================================
@@ -1782,6 +2459,10 @@ input[type="file"].mat-input { padding: 6px; }
 .mat-picker__all[aria-checked="mixed"] .mat-picker__check::after { content: ""; width: 10px; height: 2px; border-radius: 1px; background: currentColor; }
 .mat-picker__empty { padding: var(--mat-space-5) var(--mat-space-4); text-align: center; color: var(--mat-text-muted); }
 .mat-picker__empty[hidden] { display: none; }
+/* a list from the server (data-source-url): how much is shown, Show more, Try again */
+.mat-picker__source { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--mat-space-2); padding: var(--mat-space-2) var(--mat-space-3); }
+.mat-picker__source:not(:has(> :not([hidden]))) { display: none; }
+.mat-picker__source .mat-picker__status { min-height: 0; text-align: center; }
 @media (max-width: 640px) {
   .mat-picker__panel--list { width: 100%; }
   .mat-picker__panel--list .mat-picker__body { padding: 0; }
@@ -1792,6 +2473,28 @@ input[type="file"].mat-input { padding: 6px; }
   .mat-picker__search { padding: var(--mat-space-3) var(--mat-space-3) 0; }
   .mat-picker__search > .mat-icon { left: calc(var(--mat-space-3) + var(--mat-space-3)); top: calc(var(--mat-space-3) + (var(--mat-control-h) - 1.25em) / 2); }
 }
+
+/* ---- Select: create what is missing, and suggestions (FORM-16) ---- */
+/* "Create <text>" is the first row of the list, a suggested name another: the plus where a picture would be, the words in the colour of a link. While the request runs the row is busy
+   (aria-busy) and a ring turns where the plus was. A message under the search field says why it did not work. */
+.mat-picker__create, .mat-picker__option--new { color: var(--mat-accent-text); }
+.mat-picker__create .mat-picker__name, .mat-picker__option--new .mat-picker__name { font-weight: 650; }
+.mat-picker__create[hidden] { display: none; }
+.mat-picker__plus { flex: none; display: grid; place-items: center; width: 22px; height: 22px; }
+.mat-picker__option.is-busy { cursor: progress; opacity: .75; }
+.mat-picker__option.is-busy .mat-picker__plus > .mat-icon { display: none; }
+.mat-picker__option.is-busy .mat-picker__plus::after { content: ""; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: mat-spin .7s linear infinite; }
+.mat-picker__create-msg { margin: 0; padding: var(--mat-space-1) var(--mat-space-4) var(--mat-space-2); color: var(--mat-danger-text); }
+.mat-picker__create-msg[hidden] { display: none; }
+/* Suggestions: a group with its heading above the whole list, which has the heading "All". The closed button counts them in the colour of a link. */
+.mat-picker__group { display: flex; flex-direction: column; gap: 2px; }
+.mat-picker__group[hidden] { display: none; }
+.mat-picker__group-head { padding: var(--mat-space-2) var(--mat-space-3) var(--mat-space-1); font-size: var(--mat-fs-sm); font-weight: 650; color: var(--mat-text-muted); }
+.mat-picker__group-head--all { margin-top: var(--mat-space-2); }
+.mat-picker__group-head[hidden] { display: none; }
+.mat-picker__value.is-suggest { color: var(--mat-accent-text); }
+/* An option with a colour (data-colour, COLOR-10) has the dot before its name; the closed field shows it too. */
+.mat-picker__option[data-colour].is-coloured::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--mat-swatch); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mat-text) 35%, transparent); }
 
 /* ---- Calendar: a date, a period ---- */
 .mat-cal { display: flex; flex-direction: column; gap: var(--mat-space-3); min-width: 0; }
@@ -1883,6 +2586,122 @@ input[type="file"].mat-input { padding: 6px; }
 /* The chosen chip (flexible dates): the same tint as a chosen button of a group. */
 .mat-picker__chips .mat-btn.is-active { background: var(--mat-accent-soft-strong); border-color: var(--mat-accent); color: var(--mat-accent-text); }
 .mat-time__entry[aria-invalid="true"], .mat-colour__hex[aria-invalid="true"] { border-color: var(--mat-danger); }
+
+/* ---- Search with suggestions (FORM-23, SHELL-20) ----
+   A search field with a magnifier at its left and a clear button at its right, and a popup under it: the list of a combobox, drawn like the panels of the pickers (fixed, a line, a shadow).
+   The input is a real one: without the script it is a plain search field in a form. The active option is a tint behind the whole row (COLOR-08), the part of a title that matches is
+   bold and in the colour of a link, never a colour alone (COLOR-04). On a phone the focused field is a full-screen panel: the field and the X on top, the suggestions below. */
+/* @prop search | --mat-search-radius | length | var(--mat-radius) | Corner radius of a search field. */
+/* @prop search | --mat-search-height | length | var(--mat-control-h) | Least height of a search field. A floor: on a touch screen keep it at 44 px or more (MOBILE-04). */
+.mat-search { position: relative; display: block; min-width: 0; width: 100%; }
+.mat-search__bar { display: flex; align-items: center; gap: var(--mat-space-2); min-width: 0; }
+.mat-search__field { position: relative; flex: 1 1 auto; display: flex; align-items: center; min-width: 0; }
+.mat-search__input {
+  width: 100%; min-width: 0;
+  min-height: var(--mat-search-height, var(--mat-control-h));
+  padding: 0 var(--mat-input-pad-x, var(--mat-space-3));
+  background: var(--mat-surface); color: var(--mat-text);
+  border: var(--mat-input-border-width, 1px) solid var(--mat-border-strong);
+  border-radius: var(--mat-search-radius, var(--mat-radius));
+  font: inherit;
+  appearance: none; -webkit-appearance: none;
+  transition: border-color var(--mat-dur-fast) var(--mat-ease), box-shadow var(--mat-dur-fast) var(--mat-ease);
+}
+.mat-search__input::placeholder { color: var(--mat-text-faint); }
+.mat-search__input:hover { border-color: color-mix(in srgb, var(--mat-accent) 40%, var(--mat-border-strong)); }
+.mat-search__input:focus { border-color: var(--mat-accent); box-shadow: var(--mat-focus-ring); outline: none; }
+.mat-search__input:disabled { background: var(--mat-surface-3); color: var(--mat-text-muted); cursor: not-allowed; }
+.mat-search__input::-webkit-search-decoration, .mat-search__input::-webkit-search-cancel-button { appearance: none; -webkit-appearance: none; display: none; }
+.mat-field.is-invalid .mat-search__input { border-color: var(--mat-danger); }
+/* with the script the field has room for the magnifier at its left and the clear button and the hint of the key at its right */
+.mat-search.is-ready .mat-search__input { padding-left: calc(var(--mat-space-3) + 1.6rem); padding-right: 2.5rem; }
+.mat-search.is-ready:has(.mat-search__key:not([hidden])) .mat-search__input { padding-right: 5rem; }
+.mat-search__lens { position: absolute; left: var(--mat-space-3); top: 50%; transform: translateY(-50%); display: grid; color: var(--mat-text-muted); pointer-events: none; }
+.mat-search__lens > .mat-icon { font-size: 1.1rem; }
+.mat-search__clear {
+  position: absolute; top: 50%; right: 6px; transform: translateY(-50%);
+  display: grid; place-items: center; width: 28px; height: 28px;
+  border: 0; border-radius: 50%; background: transparent; color: var(--mat-text-muted); cursor: pointer;
+}
+.mat-search__clear:hover { background: var(--mat-surface-3); color: var(--mat-text); }
+.mat-search__clear:focus-visible { outline: none; box-shadow: var(--mat-focus-ring); }
+.mat-search__clear[hidden] { display: none; }
+.mat-search__key { position: absolute; top: 50%; right: var(--mat-space-3); transform: translateY(-50%); pointer-events: none; white-space: nowrap; }
+.mat-search__key[hidden] { display: none; }
+.mat-search.is-filled .mat-search__key, .mat-search:focus-within .mat-search__key { display: none; }
+@media (max-width: 900px) { .mat-search__key { display: none; } }
+/* the X of the full-screen panel and the button that opens it in the header bar exist on a phone only */
+.mat-search__close, .mat-search__open { display: none; }
+
+/* ---- The popup ---- */
+.mat-search__panel {
+  position: fixed; z-index: var(--mat-z-menu);
+  display: flex; flex-direction: column;
+  max-width: calc(100vw - 16px); max-height: min(28rem, calc(100dvh - 16px));
+  overflow: auto; overscroll-behavior: contain;
+  background: var(--mat-surface); color: var(--mat-text);
+  border: 1px solid var(--mat-border-strong); border-radius: var(--mat-radius-lg); box-shadow: var(--mat-shadow-3);
+  animation: mat-picker-in var(--mat-dur-fast) var(--mat-ease);
+}
+.mat-search__panel[hidden] { display: none; }
+.mat-search__list { display: flex; flex-direction: column; gap: 2px; padding: var(--mat-space-2); }
+.mat-search__list:empty { display: none; }
+.mat-search__group { display: flex; flex-direction: column; gap: 2px; }
+.mat-search__group + .mat-search__group { margin-top: var(--mat-space-1); }
+.mat-search__heading { padding: var(--mat-space-2) var(--mat-space-3) var(--mat-space-1); font-size: var(--mat-fs-sm); font-weight: 650; color: var(--mat-text-muted); }
+.mat-search__option {
+  position: relative; display: flex; align-items: center; gap: var(--mat-space-3);
+  width: 100%; padding: var(--mat-space-2) var(--mat-space-3);
+  border: 0; border-radius: var(--mat-radius-sm); background: transparent; color: var(--mat-text);
+  font: inherit; text-align: left; text-decoration: none; cursor: pointer;
+}
+.mat-search__option:hover { background: var(--mat-surface-3); text-decoration: none; }
+.mat-search__option.is-active, .mat-search__option.is-active:hover { background: var(--mat-accent-soft-strong); text-decoration: none; }
+.mat-search__icon { flex: none; display: grid; place-items: center; width: 1.5rem; color: var(--mat-text-muted); }
+.mat-search__icon > .mat-icon { font-size: 1.15rem; }
+.mat-search__text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mat-search__title { font-weight: 600; overflow-wrap: anywhere; }
+.mat-search__desc { font-size: var(--mat-fs-sm); line-height: 1.4; color: var(--mat-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mat-search__kind { flex: none; padding: 0 var(--mat-space-2); border: 1px solid var(--mat-border); border-radius: var(--mat-radius-xs); font-size: var(--mat-fs-xs); line-height: 1.6; color: var(--mat-text-muted); }
+.mat-search__hit { background: transparent; color: var(--mat-accent-text); font-weight: 750; }
+.mat-search__option--all { margin-top: var(--mat-space-1); border-top: 1px solid var(--mat-border); border-radius: 0 0 var(--mat-radius-sm) var(--mat-radius-sm); color: var(--mat-accent-text); font-weight: 650; }
+.mat-search__option--clear { color: var(--mat-text-muted); }
+.mat-search__note { display: flex; align-items: center; gap: var(--mat-space-3); padding: var(--mat-space-3) var(--mat-space-4); color: var(--mat-text-muted); }
+.mat-search__note[hidden] { display: none; }
+.mat-search__note-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mat-search__note.is-error { color: var(--mat-danger-text); }
+.mat-search__note.is-error .mat-search__icon { color: inherit; }
+.mat-search.is-disabled .mat-search__key { opacity: .5; }
+
+/* ---- A phone: the focused field is the whole screen, the field and the X on top ---- */
+@media (max-width: 640px) {
+  .mat-search__input { font-size: 1rem; }
+  .mat-search.is-full {
+    position: fixed; inset: 0; z-index: var(--mat-z-menu);
+    display: flex; flex-direction: column; width: auto;
+    background: var(--mat-surface);
+    padding-top: var(--mat-safe-top); padding-bottom: var(--mat-safe-bottom);
+  }
+  .mat-search.is-full .mat-search__bar { flex: none; padding: var(--mat-space-2) var(--mat-space-2) var(--mat-space-2) var(--mat-space-3); border-bottom: 1px solid var(--mat-border); }
+  .mat-search.is-full .mat-search__close { display: inline-flex; flex: none; }
+  .mat-search.is-full .mat-search__panel {
+    position: static; flex: 1 1 auto; min-height: 0; width: auto; max-width: none; max-height: none;
+    border: 0; border-radius: 0; box-shadow: none; animation: none;
+  }
+  .mat-search.is-full .mat-search__list { padding: var(--mat-space-3); }
+  .mat-search.is-full .mat-search__option { padding: var(--mat-space-3); }
+}
+
+/* ---- Touch targets (MOBILE-04): a row is 44 px high, and the small clear button keeps its look and has a centred target of 44 px ---- */
+@media (pointer: coarse) {
+  .mat-search__option { min-height: 44px; }
+  .mat-search__clear::before { content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); }
+}
+
+@media (forced-colors: active) {
+  .mat-search__option.is-active { outline: 2px solid Highlight; outline-offset: -2px; }
+  .mat-search__hit { text-decoration: underline; }
+}
 
 /* ---- Tags: a field of chips that the user types into (data-picker="tags") ----
    The field is drawn like every field (mat-input) but grows with its chips; the text field inside has no border of its own. The suggestions are the list of a
@@ -1995,6 +2814,30 @@ input[type="file"].mat-input { padding: 6px; }
 .mat-slots__summary { flex: 1 1 100%; margin: 0; font-weight: 650; }
 .mat-slots__summary.is-empty { font-weight: 400; color: var(--mat-text-muted); }
 
+/* ---- Touch targets (MOBILE-04): in the panels of the pickers everything that is pressed is 44 px on a touch screen. The rows and cells grow; a small button inside a field keeps
+   its look and gets a centred ::before as its target; a swatch is drawn in the middle of its 44 px cell; the hue slider is 44 px high and draws its 14 px track in the middle. ---- */
+@media (pointer: coarse) {
+  .mat-picker__option, .mat-picker__all { min-height: 44px; }
+  .mat-picker__clear::before { content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); }
+  .mat-cal__day { height: 44px; }
+  .mat-cal__title--button { min-height: 44px; }
+  .mat-timecol__item { height: 44px; }
+  .mat-colour__swatches { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 0; }
+  .mat-colour__swatch { aspect-ratio: auto; height: 44px; background: transparent; box-shadow: none; }
+  .mat-colour__swatch::before { content: ""; position: absolute; inset: 7px; border-radius: var(--mat-radius-sm); background: var(--mat-swatch); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mat-text) 20%, transparent); }
+  .mat-colour__swatch > .mat-icon { position: relative; }
+  .mat-colour__swatch:focus-visible { box-shadow: none; }
+  .mat-colour__swatch:focus-visible::before { box-shadow: 0 0 0 2px var(--mat-surface), 0 0 0 4px var(--mat-text); }
+  .mat-colour__hue { box-sizing: border-box; height: 44px; padding-block: 15px; background-clip: content-box; }
+}
+@media (pointer: coarse) and (min-width: 641px) { .mat-cal__month { min-width: 308px; } }
+
+/* ---- The type of a field on a touch screen (MOBILE-06): the search field and the text field of the tags have `font: inherit`, so they are raised to 16 px here, after their own rules
+   (the rest is in matui.forms.css). max(1rem, 1em) never makes one smaller than the size of what it stands in. ---- */
+@media (pointer: coarse) {
+  .mat-search__input, .mat-tagfield__input { font-size: max(1rem, 1em); }
+}
+
 /* ==========================================================================
    MatUi · lists
    The list block (toolbar -> applied filters -> table or gallery -> empty state -> pagination -> actions), tabs and the
@@ -2006,7 +2849,7 @@ input[type="file"].mat-input { padding: 6px; }
 .mat-list { display: flex; flex-direction: column; gap: var(--mat-space-4); min-width: 0; }
 .mat-list > .mat-toolbar { order: 0; }
 .mat-list > .mat-chips { order: 1; }
-.mat-list > .mat-table-wrap, .mat-list > .mat-gallery { order: 2; }
+.mat-list > .mat-table-wrap, .mat-list > .mat-gallery, .mat-list > .mat-itemlist { order: 2; }
 .mat-list > .mat-empty { order: 3; }
 .mat-list > .mat-pager { order: 4; }
 .mat-list > .mat-actions { order: 5; }
@@ -2038,30 +2881,70 @@ input[type="file"].mat-input { padding: 6px; }
 @media (max-width: 480px) {
   .mat-toolbar__btn small { display: none; }
   .mat-toolbar__info { width: 100%; padding: 0 var(--mat-space-2); order: 9; }
-  .mat-toolbar__search { flex-basis: 100%; max-width: none; }
+  /* On a phone a toolbar with a search field is one row, like the search bar of a phone app: the field takes the room and the buttons at its right end
+     are icons only (their name stays for screen readers, the number of filters is a badge on the icon); the count goes under the row. */
+  .mat-toolbar__search { flex: 1 1 0; max-width: none; }
+  .mat-toolbar__search ~ .mat-toolbar__spacer { display: none; }
+  .mat-toolbar:has(> .mat-toolbar__search) .mat-toolbar__btn:has(> .mat-icon) { position: relative; padding: 0; width: var(--mat-btn-height, var(--mat-control-h)); }
+  .mat-toolbar:has(> .mat-toolbar__search) .mat-toolbar__btn:has(> .mat-icon) > span:not(.mat-badge) {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  .mat-toolbar:has(> .mat-toolbar__search) .mat-toolbar__btn > .mat-badge { position: absolute; top: -4px; right: -4px; box-shadow: 0 0 0 2px var(--mat-surface); }
 }
 
 /* ---- Table ---- */
+/* @prop table | --mat-table-radius | length | var(--mat-radius-lg) | Corner radius of the frame around a table. */
+/* @prop table | --mat-table-pad-x | length | var(--mat-space-4) | Space at the sides between the edge of a cell and its content (also in the card a row becomes on a phone). */
+/* @prop table | --mat-table-pad-y | length | var(--mat-space-3) | Space above and below the content of a cell (a compact table keeps its own). */
+/* @prop table | --mat-table-font-size | length | var(--mat-fs-sm) | Size of the text in a table, the headings included. */
+/* @prop table | --mat-table-head-font-weight | number | 600 | Weight of the letters of the column headings. */
 .mat-table-wrap {
   overflow-x: auto;
   background: var(--mat-surface);
   border: 1px solid var(--mat-border);
-  border-radius: var(--mat-radius-lg);
+  border-radius: var(--mat-table-radius, var(--mat-radius-lg));
   box-shadow: var(--mat-shadow-1);
 }
-.mat-table { width: 100%; border-collapse: collapse; font-size: var(--mat-fs-sm); }
-.mat-table caption { text-align: left; padding: var(--mat-space-3) var(--mat-space-4); color: var(--mat-text-muted); }
+/* A table that fills a card (straight under the card, or alone in the body of a flush card): the card is its frame, so the table drops its own -
+   two 1 px edges side by side read as a thick, doubled line. Its last row keeps inside the card's round corners. */
+.mat-card > .mat-table-wrap,
+.mat-card--flush > .mat-card__body > .mat-table-wrap:only-child { border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+.mat-card > .mat-table-wrap:last-child,
+.mat-card--flush > .mat-card__body:last-child > .mat-table-wrap:only-child {
+  border-bottom-left-radius: calc(var(--mat-card-radius, var(--mat-radius-lg)) - 1px);
+  border-bottom-right-radius: calc(var(--mat-card-radius, var(--mat-radius-lg)) - 1px);
+}
+/* The empty state takes the place of the table or the gallery in a list: the same frame, so a list without rows keeps its shape and the way to fill it
+   stands where the rows will be (LIST-11). Outside a list mat-empty--framed gives it the frame; in a card it needs none (the card is the frame). */
+.mat-list > .mat-empty,
+.mat-empty--framed {
+  background: var(--mat-surface);
+  border: 1px solid var(--mat-border);
+  border-radius: var(--mat-table-radius, var(--mat-radius-lg));
+  box-shadow: var(--mat-shadow-1);
+}
+/* An empty list that offers its first item in the empty state (mat-empty--first) does not show the same primary action again below it (LIST-11):
+   the primary button of the actions row goes, the other actions stay, and a row with nothing else goes with it. An empty search (no modifier) keeps its actions. */
+.mat-list:has(> .mat-empty--first) > .mat-actions > .mat-btn--primary { display: none; }
+.mat-list:has(> .mat-empty--first) > .mat-actions:not(:has(> :not(.mat-btn--primary))) { display: none; }
+.mat-table { width: 100%; border-collapse: collapse; font-size: var(--mat-table-font-size, var(--mat-fs-sm)); }
+.mat-table caption { text-align: left; padding: var(--mat-table-pad-y, var(--mat-space-3)) var(--mat-table-pad-x, var(--mat-space-4)); color: var(--mat-text-muted); }
 .mat-table th {
-  padding: var(--mat-space-3) var(--mat-space-4);
+  padding: var(--mat-table-pad-y, var(--mat-space-3)) var(--mat-table-pad-x, var(--mat-space-4));
   text-align: left;
-  font-size: var(--mat-fs-sm);
-  font-weight: 600;
+  font-size: var(--mat-table-font-size, var(--mat-fs-sm));
+  font-weight: var(--mat-table-head-font-weight, 600);
   color: var(--mat-text-muted);
   background: var(--mat-surface-2);
   border-bottom: 1px solid var(--mat-border);
   white-space: nowrap;
 }
-.mat-table td { padding: var(--mat-space-3) var(--mat-space-4); border-top: 1px solid var(--mat-border); vertical-align: middle; }
+.mat-table td { padding: var(--mat-table-pad-y, var(--mat-space-3)) var(--mat-table-pad-x, var(--mat-space-4)); border-top: 1px solid var(--mat-border); vertical-align: middle; }
+/* Density compact with a mouse (data-density="compact", the tokens are in matui.tokens.css): tighter cells. :where() keeps the weight of the rule
+   above, so a table variant (mat-table--compact) still wins and an app's --mat-table-pad-* still applies. */
+@media (pointer: fine) {
+  :where(:root[data-density="compact"]) .mat-table :is(caption, th, td) { padding: var(--mat-table-pad-y, 9px) var(--mat-table-pad-x, 14px); }
+}
 .mat-table tbody tr:hover { background: var(--mat-surface-2); }
 .mat-table tbody tr.is-selected { background: var(--mat-accent-soft-strong); }
 .mat-table th.mat-num { text-align: right; }
@@ -2072,21 +2955,77 @@ input[type="file"].mat-input { padding: 6px; }
 .mat-table__name .mat-muted { font-weight: 400; } /* a part of the name that the group already says: .example.org after app */
 .mat-table__actions { display: flex; justify-content: flex-end; gap: var(--mat-space-1); }
 .mat-table td.mat-table__cell-actions { width: 1%; white-space: nowrap; }
+/* A table that is wider than its frame above 720 px leaves out the columns the phone leaves out (mat-hide-sm), the last one first, until it fits (TABLE-02,
+   the script marks their cells is-col-hidden); it scrolls sideways only with data-table-scroll on the frame (TABLE-04: a table that cannot become cards). */
+.mat-table .is-col-hidden { display: none; }
 
 /* Under 720 px a row becomes a card; every <td> needs data-label for that (RULE TABLE-02). */
 @media (max-width: 720px) {
   .mat-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .mat-table, .mat-table tbody, .mat-table tr, .mat-table td { display: block; width: 100%; }
-  .mat-table tr { padding: var(--mat-space-3) var(--mat-space-4); border-top: 1px solid var(--mat-border); }
+  .mat-table tr { padding: var(--mat-table-pad-y, var(--mat-space-3)) var(--mat-table-pad-x, var(--mat-space-4)); border-top: 1px solid var(--mat-border); }
   .mat-table tbody tr:first-child { border-top: 0; }
   .mat-table td { display: flex; align-items: baseline; justify-content: space-between; gap: var(--mat-space-4); padding: var(--mat-space-1) 0; border: 0; text-align: right; }
-  .mat-table td::before { content: attr(data-label); flex: none; color: var(--mat-text-muted); font-size: var(--mat-fs-sm); font-weight: 500; text-align: left; }
+  .mat-table td::before { content: attr(data-label); flex: none; color: var(--mat-text-muted); font-family: var(--mat-font); font-size: var(--mat-fs-sm); font-weight: 500; text-align: left; }
   .mat-table td:not([data-label])::before, .mat-table td[data-label=""]::before { content: none; }
   .mat-table td.mat-table__cell-actions { width: 100%; }
   .mat-table td .mat-table__name { text-align: left; }
   /* The check of a selectable row is the first thing of its card, without a label (it has an accessible name of its own). */
   .mat-table td.mat-table__select { width: 100%; justify-content: flex-start; }
   .mat-table td.mat-table__select::before { content: none; }
+  /* The card of a row with actions reads like a phone list: its first cell (the name) is the title, without its label, and the actions stand at its right
+     end in the same line; the other cells follow under it with their labels. A grouped table and a selectable row keep the plain card. */
+  .mat-table > tbody:not(.mat-group) > tr:has(> td.mat-table__cell-actions):not(:has(> td.mat-table__select, > td.mat-table__primary)) {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--mat-space-3); align-items: center;
+  }
+  .mat-table > tbody:not(.mat-group) > tr:has(> td.mat-table__cell-actions):not(:has(> td.mat-table__select, > td.mat-table__primary)) > td { grid-column: 1 / -1; }
+  .mat-table > tbody:not(.mat-group) > tr:has(> td.mat-table__cell-actions):not(:has(> td.mat-table__select, > td.mat-table__primary)) > td:first-child {
+    grid-column: 1; grid-row: 1; justify-content: flex-start; font-weight: 600; text-align: left;
+  }
+  .mat-table > tbody:not(.mat-group) > tr:has(> td.mat-table__cell-actions):not(:has(> td.mat-table__select, > td.mat-table__primary)) > td:first-child::before { content: none; }
+  .mat-table > tbody:not(.mat-group) > tr:has(> td.mat-table__cell-actions):not(:has(> td.mat-table__select, > td.mat-table__primary)) > td.mat-table__cell-actions { grid-column: 2; grid-row: 1; width: auto; padding: 0; }
+  /* A record card (TABLE-02): a row whose primary cell (mat-table__primary, the name that opens the record) is marked. The primary cell is the title with a
+     chevron, and its link covers the whole card, so a tap anywhere opens the record. The other cells follow in one flowing line, without their labels on the
+     screen (a screen reader still reads them); the actions stand in a row of their own below, each with its text (the data-tip of an icon button).
+     Links and buttons in the other cells stay above the covering link. A grouped table and a selectable row keep the plain card. */
+  .mat-table > tbody:not(.mat-group) > tr:has(> td.mat-table__primary):not(:has(> td.mat-table__select)) {
+    position: relative; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--mat-space-3); row-gap: var(--mat-space-1);
+  }
+  .mat-table > tbody:not(.mat-group) > tr:has(> td.mat-table__primary):not(:has(> td.mat-table__select)) > td {
+    display: block; width: auto; min-width: 0; padding: 0; text-align: left; color: var(--mat-text-muted);
+  }
+  .mat-table > tbody:not(.mat-group) > tr:has(> td.mat-table__primary):not(:has(> td.mat-table__select)) > td:empty { display: none; }
+  .mat-table > tbody:not(.mat-group) > tr:has(> td.mat-table__primary):not(:has(> td.mat-table__select)) > td::before {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  /* a value that says nothing without its column (an open sum, the next date) keeps its label in front of it: mat-table__keep-label */
+  .mat-table > tbody:not(.mat-group) > tr:has(> td.mat-table__primary):not(:has(> td.mat-table__select)) > td.mat-table__keep-label::before {
+    position: static; width: auto; height: auto; overflow: visible; clip-path: none; margin-right: var(--mat-space-1);
+  }
+  .mat-table > tbody:not(.mat-group) > tr:has(> td.mat-table__primary):not(:has(> td.mat-table__select)) > td.mat-table__primary {
+    order: -1; flex: 1 1 100%; color: var(--mat-text); font-size: var(--mat-fs-md); font-weight: 600;
+  }
+  /* the chevron has a column of its own on the right: no cell of the card runs into it */
+  .mat-table > tbody:not(.mat-group) > tr:has(> td.mat-table__primary a[href]):not(:has(> td.mat-table__select)) { padding-right: calc(var(--mat-table-pad-x, var(--mat-space-4)) + var(--mat-space-6)); }
+  .mat-table > tbody:not(.mat-group) > tr:has(> td.mat-table__primary):not(:has(> td.mat-table__select)) > td.mat-table__primary::before { content: none; }
+  .mat-table > tbody:not(.mat-group) > tr:has(> td.mat-table__primary a[href]):not(:has(> td.mat-table__select)) > td.mat-table__primary::after {
+    content: ""; position: absolute; top: 50%; right: var(--mat-table-pad-x, var(--mat-space-4)); width: .5rem; height: .5rem;
+    border-right: 2px solid var(--mat-text-faint); border-bottom: 2px solid var(--mat-text-faint); translate: 0 -50%; rotate: -45deg; pointer-events: none;
+  }
+  .mat-table > tbody:not(.mat-group) > tr:has(> td.mat-table__primary):not(:has(> td.mat-table__select)) > td.mat-table__primary a[href] { color: inherit; text-decoration: none; }
+  .mat-table > tbody:not(.mat-group) > tr:has(> td.mat-table__primary):not(:has(> td.mat-table__select)) > td.mat-table__primary a[href]::after { content: ""; position: absolute; inset: 0; }
+  .mat-table > tbody:not(.mat-group) > tr:has(> td.mat-table__primary):not(:has(> td.mat-table__select)) > td:not(.mat-table__primary) :is(a[href], button, input, select, textarea, label, summary) {
+    position: relative; z-index: 1;
+  }
+  .mat-table > tbody:not(.mat-group) > tr:has(> td.mat-table__primary):not(:has(> td.mat-table__select)) > td.mat-table__cell-actions { order: 1; flex: 1 1 100%; padding-top: var(--mat-space-1); }
+  .mat-table > tbody:not(.mat-group) > tr:has(> td.mat-table__primary):not(:has(> td.mat-table__select)) .mat-table__actions { justify-content: flex-start; flex-wrap: wrap; gap: var(--mat-space-2); margin-left: calc(var(--mat-space-3) * -1); }
+  .mat-table > tbody:not(.mat-group) > tr:has(> td.mat-table__primary):not(:has(> td.mat-table__select)) .mat-table__actions .mat-btn--icon[data-tip] {
+    width: auto; padding: 0 var(--mat-space-3); gap: var(--mat-space-2);
+  }
+  .mat-table > tbody:not(.mat-group) > tr:has(> td.mat-table__primary):not(:has(> td.mat-table__select)) .mat-table__actions .mat-btn--icon[data-tip]::after {
+    content: attr(data-tip); display: inline; position: static; translate: none; padding: 0; border-radius: 0;
+    background: none; color: inherit; font-size: var(--mat-fs-sm); font-weight: 600; opacity: 1; z-index: auto;
+  }
 }
 
 /* ---- Groups in a table (LIST-16): rows under a heading that opens and closes. The items hang on a line below the heading, and the action that adds one
@@ -2149,6 +3088,8 @@ a.mat-pager__btn:hover { background: var(--mat-surface-3); text-decoration: none
 .mat-pager__btn.is-current { background: var(--mat-accent); border-color: var(--mat-accent); color: var(--mat-on-accent); }
 .mat-pager__btn.is-disabled { opacity: .45; pointer-events: none; }
 .mat-pager__gap { display: inline-grid; place-items: center; min-width: 20px; color: var(--mat-text-muted); }
+/* A button of the pager is a control of its own on a touch screen (MOBILE-04): 44 px, and the rows of a pager that wraps are as far apart. */
+@media (pointer: coarse) { .mat-pager__btn { min-width: 44px; height: 44px; } }
 
 /* ---- Gallery ---- */
 .mat-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--mat-gap); }
@@ -2167,14 +3108,20 @@ a.mat-tile:hover { border-color: var(--mat-text-faint); background: var(--mat-su
 .mat-tile__meta { color: var(--mat-text-muted); font-size: var(--mat-fs-xs); }
 
 /* ---- Tabs (one style app-wide: underline) ---- */
-.mat-tabs { display: flex; gap: var(--mat-space-1); border-bottom: 1px solid var(--mat-border); overflow-x: auto; }
+/* @prop tabs | --mat-tabs-height | length | var(--mat-control-h) | Least height of a tab of the underline style. A floor: on a touch screen keep it at 44 px or more (MOBILE-04). */
+/* @prop tabs | --mat-tabs-pad-x | length | var(--mat-space-4) | Space between the edge of a tab and its label. */
+/* @prop tabs | --mat-tabs-gap | length | var(--mat-space-1) | Space between two tabs. */
+/* @prop tabs | --mat-tabs-indicator-width | length | 2px | Thickness of the line under the current tab. */
+/* @prop tabs | --mat-tabs-font-weight | number | 600 | Weight of the letters of a tab. */
+/* The line under the tabs is an inset shadow inside the bar, not a border below it: the line under the current tab lies on it without a negative margin, so the bar,
+   which scrolls sideways on a narrow screen (overflow-x), has nothing that stands out of it below and never scrolls up and down (overflow-y: hidden). */
+.mat-tabs { display: flex; gap: var(--mat-tabs-gap, var(--mat-space-1)); box-shadow: inset 0 -1px 0 var(--mat-border); overflow-x: auto; overflow-y: hidden; }
 .mat-tab {
   display: inline-flex; align-items: center; gap: var(--mat-space-2);
-  min-height: var(--mat-control-h); padding: 0 var(--mat-space-4);
-  margin-bottom: -1px;
-  border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+  min-height: var(--mat-tabs-height, var(--mat-control-h)); padding: 0 var(--mat-tabs-pad-x, var(--mat-space-4));
+  border: 0; border-bottom: var(--mat-tabs-indicator-width, 2px) solid transparent; border-radius: 0;
   background: transparent; color: var(--mat-text-muted);
-  font-weight: 600; white-space: nowrap; cursor: pointer; text-decoration: none;
+  font-weight: var(--mat-tabs-font-weight, 600); white-space: nowrap; cursor: pointer; text-decoration: none;
   transition: color var(--mat-dur-fast) var(--mat-ease), border-color var(--mat-dur-fast) var(--mat-ease);
 }
 .mat-tab:hover { color: var(--mat-text); text-decoration: none; }
@@ -2182,6 +3129,8 @@ a.mat-tile:hover { border-color: var(--mat-text-faint); background: var(--mat-su
 .mat-tabpanel { padding-top: var(--mat-space-5); }
 
 /* ---- Context menu (the user menu, row menus). Positioned by matui.js. ---- */
+/* @prop menu | --mat-menu-radius | length | var(--mat-radius-lg) | Corner radius of a context menu. */
+/* @prop menu | --mat-menu-pad | length | var(--mat-space-2) | Space between the edge of a context menu and its items. */
 .mat-menu {
   position: fixed;
   z-index: var(--mat-z-menu);
@@ -2189,10 +3138,10 @@ a.mat-tile:hover { border-color: var(--mat-text-faint); background: var(--mat-su
   max-width: min(92vw, 340px);
   max-height: 80dvh;
   overflow-y: auto;
-  padding: var(--mat-space-2);
+  padding: var(--mat-menu-pad, var(--mat-space-2));
   background: var(--mat-surface);
   border: 1px solid var(--mat-border-strong);
-  border-radius: var(--mat-radius-lg);
+  border-radius: var(--mat-menu-radius, var(--mat-radius-lg));
   box-shadow: var(--mat-shadow-2);
   animation: mat-menu-in var(--mat-dur) var(--mat-ease);
   transform-origin: bottom left;
@@ -2201,11 +3150,14 @@ a.mat-tile:hover { border-color: var(--mat-text-faint); background: var(--mat-su
 .mat-menu__head { display: flex; align-items: center; gap: var(--mat-space-3); padding: var(--mat-space-3); border-bottom: 1px solid var(--mat-border); margin-bottom: var(--mat-space-2); min-width: 0; }
 .mat-menu__head strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mat-menu__head small { display: block; color: var(--mat-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* @prop menu | --mat-menu-item-radius | length | var(--mat-radius-sm) | Corner radius of an item of a context menu. */
+/* @prop menu | --mat-menu-item-height | length | var(--mat-control-h) | Least height of an item of a context menu. A floor: on a touch screen keep it at 44 px or more (MOBILE-04). */
+/* @prop menu | --mat-menu-item-pad-x | length | var(--mat-space-3) | Space between the edge of an item of a context menu and its content. */
 .mat-menu__item {
   display: flex; align-items: center; gap: var(--mat-space-3);
-  width: 100%; min-height: var(--mat-control-h);
-  padding: 0 var(--mat-space-3);
-  border: 0; border-radius: var(--mat-radius-sm);
+  width: 100%; min-height: var(--mat-menu-item-height, var(--mat-control-h));
+  padding: 0 var(--mat-menu-item-pad-x, var(--mat-space-3));
+  border: 0; border-radius: var(--mat-menu-item-radius, var(--mat-radius-sm));
   background: transparent; color: var(--mat-text);
   font-weight: 560; text-align: left; text-decoration: none; cursor: pointer;
 }
@@ -2268,17 +3220,20 @@ th[aria-sort="ascending"] .mat-table__sort, th[aria-sort="descending"] .mat-tabl
 th[aria-sort="ascending"] .mat-icon, th[aria-sort="descending"] .mat-icon { opacity: 1; }
 th[aria-sort="descending"] .mat-icon { transform: rotate(180deg); }
 .mat-table th.mat-table__select, .mat-table td.mat-table__select { width: 1%; padding-right: 0; }
-.mat-table .mat-table__select input { width: 18px; height: 18px; accent-color: var(--mat-accent); cursor: pointer; vertical-align: middle; }
+.mat-table .mat-table__select input { width: var(--mat-check-size, 18px); height: var(--mat-check-size, 18px); accent-color: var(--mat-accent); cursor: pointer; vertical-align: middle; }
 .mat-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-3); padding: var(--mat-space-2) var(--mat-space-4); min-height: var(--mat-control-h-lg); background: var(--mat-accent-soft-strong); color: var(--mat-accent-text); border-radius: var(--mat-radius); }
 .mat-bulk[hidden] { display: none; }
 .mat-bulk__count { margin-right: auto; font-weight: 600; }
+/* An item that is not a table row (a card, the row of a list: data-select-item) is marked like a row when its check is ticked: a tint behind the whole item and the accent
+   colour for its line, like a ticked .mat-choice, never a bar at one side (COLOR-08). A .mat-tile has its own mark (above). */
+[data-select-item].is-selected { background: var(--mat-accent-soft); border-color: var(--mat-accent); }
 
 /* ---- Pills and vertical tabs; tabs that fill the width ---- */
-.mat-tabs--pills { gap: var(--mat-space-2); border-bottom: 0; }
+.mat-tabs--pills { gap: var(--mat-space-2); box-shadow: none; }
 .mat-tabs--pills .mat-tab { margin-bottom: 0; border-bottom: 0; border-radius: var(--mat-radius-pill); min-height: var(--mat-control-h-sm); padding-inline: var(--mat-space-4); }
 .mat-tabs--pills .mat-tab:hover { background: var(--mat-accent-soft); }
 .mat-tabs--pills .mat-tab[aria-selected="true"], .mat-tabs--pills .mat-tab.is-active { background: var(--mat-accent-soft-strong); }
-.mat-tabs--vertical { flex-direction: column; gap: 2px; border-bottom: 0; border-right: 1px solid var(--mat-border); padding-right: var(--mat-space-3); overflow: visible; }
+.mat-tabs--vertical { flex-direction: column; gap: 2px; box-shadow: none; border-right: 1px solid var(--mat-border); padding-right: var(--mat-space-3); overflow: visible; }
 .mat-tabs--vertical .mat-tab { margin-bottom: 0; justify-content: flex-start; border-bottom: 0; border-radius: var(--mat-radius-sm); }
 .mat-tabs--vertical .mat-tab:hover { background: var(--mat-surface-3); }
 .mat-tabs--vertical .mat-tab[aria-selected="true"], .mat-tabs--vertical .mat-tab.is-active { background: var(--mat-accent-soft-strong); }
@@ -2288,6 +3243,268 @@ th[aria-sort="descending"] .mat-icon { transform: rotate(180deg); }
 .mat-popover { max-width: min(92vw, 20rem); padding: var(--mat-space-4); }
 .mat-popover__title { font-weight: 650; margin-bottom: var(--mat-space-1); }
 .mat-popover p { color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
+
+/* ---- Lists of rows (LIST-15): the list, its rows and what goes into a row ----
+   <ul class="mat-itemlist"> of <li class="mat-item">. A row is .mat-item__main (a link, a button, a label or plain text) with a lead (an avatar, an icon tile, a thumbnail or a check), a body
+   (a title and the lines under it) and an end (a note, a count, a value and the arrow). What else has to be pressed (a switch, a button, the handle) is .mat-item__aside beside it, never inside
+   a link. Without the script it is a list: the lines, the states and the links work, and the actions of a row stand at its end as buttons. With data-itemlist the script adds sliding actions,
+   reordering, a filter and the selection of rows. --mat-item-lead is the width of the lead and --mat-item-inset where the lines between the rows begin. */
+.mat-itemlist {
+  --mat-item-pad: var(--mat-space-4);
+  --mat-item-gap: var(--mat-space-3);
+  --mat-item-lead: 40px;
+  --mat-item-h: max(44px, var(--mat-control-h-lg));
+  --mat-item-inset: 0px;
+  --mat-item-line: var(--mat-border);
+  list-style: none; min-width: 0; margin: 0; padding: 0;
+  background: var(--mat-surface);
+  border-block: 1px solid var(--mat-border);
+}
+/* the grouped card; clip (not hidden) keeps the sticky dividers working, because it makes no scroll container */
+.mat-itemlist--inset { border: 1px solid var(--mat-border); border-radius: var(--mat-radius-lg); overflow: hidden; overflow: clip; }
+.mat-itemlist--lines-inset { --mat-item-inset: calc(var(--mat-item-pad) + var(--mat-item-lead) + var(--mat-item-gap)); }
+.mat-itemlist--lines-none { --mat-item-line: transparent; }
+.mat-itemlist--lead-lg { --mat-item-lead: 56px; }
+.mat-itemlist--compact { --mat-item-h: 40px; }
+.mat-itemlist--compact .mat-item__main { padding-block: var(--mat-space-1); }
+.mat-itemlist--scroll { max-height: 22rem; overflow-y: auto; overscroll-behavior: contain; }
+.mat-itemlist__group { list-style: none; }
+.mat-itemlist__group[hidden] { display: none; }
+.mat-itemlist__items { list-style: none; margin: 0; padding: 0; }
+/* the header of a whole list (a heading above it) and the dividers inside it; a divider can stay at the top while its rows pass */
+.mat-itemlist__header { margin: 0; padding: 0 var(--mat-space-4) var(--mat-space-2); color: var(--mat-text-muted); font-size: var(--mat-fs-sm); font-weight: 600; line-height: var(--mat-lh-tight); }
+.mat-itemlist__divider {
+  display: flex; align-items: center; gap: var(--mat-space-2);
+  min-height: var(--mat-control-h-sm);
+  margin: 0; padding: var(--mat-space-1) var(--mat-item-pad);
+  list-style: none;
+  background: var(--mat-surface-2); color: var(--mat-text-muted);
+  border-bottom: 1px solid var(--mat-border);
+  font-size: var(--mat-fs-sm); font-weight: 600; line-height: var(--mat-lh-tight);
+}
+.mat-itemlist__group ~ .mat-itemlist__group > .mat-itemlist__divider, .mat-item ~ .mat-itemlist__divider { border-top: 1px solid var(--mat-border); }
+/* a divider that holds a row (the select-all check of a list) has the row of a row: the check is where the checks of the rows are */
+.mat-itemlist__divider:has(> .mat-item__main) { padding: 0; }
+.mat-itemlist__divider > .mat-item__main { min-height: var(--mat-control-h); padding-block: 0; }
+.mat-itemlist__divider .mat-item__title { color: inherit; font-weight: inherit; }
+.mat-itemlist--sticky .mat-itemlist__divider { position: sticky; top: var(--mat-itemlist-top, 0px); z-index: 1; }
+.mat-itemlist__empty { list-style: none; padding: var(--mat-space-6) var(--mat-item-pad); color: var(--mat-text-muted); text-align: center; }
+.mat-itemlist__empty[hidden] { display: none; }
+.mat-itemlist__empty:has(> .mat-empty) { padding: 0; }
+
+/* a row: the line under it is drawn by the row, from the begin of the text when the list says so */
+.mat-item { position: relative; display: flex; align-items: stretch; min-width: 0; list-style: none; }
+.mat-item[hidden] { display: none; }
+.mat-item::after { content: ""; position: absolute; left: var(--mat-item-inset); right: 0; bottom: 0; height: 1px; background: var(--mat-item-line); pointer-events: none; }
+.mat-item:last-child::after, .mat-item:has(+ .mat-itemlist__divider)::after, .mat-item.is-dragging::after, .mat-item.is-picked::after { content: none; }
+.mat-item__row { display: flex; flex: 1 1 auto; align-items: center; min-width: 0; }
+.mat-item__main {
+  position: relative;
+  display: flex; flex: 1 1 auto; align-items: center; gap: var(--mat-item-gap);
+  min-width: 0; min-height: var(--mat-item-h);
+  margin: 0; padding: var(--mat-space-2) var(--mat-item-pad);
+  border: 0; border-radius: 0; background: transparent;
+  color: inherit; font: inherit; text-align: left; text-decoration: none;
+}
+.mat-item--top .mat-item__main { align-items: flex-start; }
+/* pressed, hover and focus: a little of the text colour over whatever is behind (a selected row keeps its tint), and a ring inside the row, which nothing clips */
+a.mat-item__main, button.mat-item__main, label.mat-item__main { cursor: pointer; transition: background var(--mat-dur-fast) var(--mat-ease); }
+a.mat-item__main:hover, button.mat-item__main:hover, label.mat-item__main:hover { background: color-mix(in srgb, var(--mat-text) 5%, transparent); text-decoration: none; }
+a.mat-item__main:active, button.mat-item__main:active, label.mat-item__main:active { background: color-mix(in srgb, var(--mat-text) 9%, transparent); }
+.mat-item__main:focus-visible, .mat-item__main:has(:focus-visible), .mat-item--field:focus-within { border-radius: 0; box-shadow: inset 0 0 0 2px var(--mat-accent); }
+.mat-item.is-disabled .mat-item__main, .mat-item__main[aria-disabled="true"] { opacity: .55; pointer-events: none; cursor: not-allowed; }
+/* selected: a tint behind the whole row, a stronger title and the accent on the icon (COLOR-08); the tint is on the row, so a hover and a slide go over it */
+.mat-item.is-selected, .mat-item:has(.mat-item__main[aria-current="true"]), .mat-item:has(.mat-item__main[aria-current="page"]), .mat-itemlist--choices .mat-item:has(.mat-item__check:checked) { background: var(--mat-accent-soft-strong); }
+.mat-item.is-selected .mat-item__title, .mat-item__main[aria-current="true"] .mat-item__title, .mat-item__main[aria-current="page"] .mat-item__title, .mat-itemlist--choices .mat-item:has(.mat-item__check:checked) .mat-item__title { font-weight: 650; }
+.mat-item.is-selected .mat-item__lead > .mat-icon, .mat-item.is-selected .mat-item__end > .mat-icon, .mat-item__main[aria-current="true"] .mat-item__lead > .mat-icon, .mat-item__main[aria-current="page"] .mat-item__lead > .mat-icon { color: var(--mat-accent-text); }
+
+/* the lead: an avatar, an icon, a tile with an icon, a thumbnail or a check */
+.mat-item__lead { display: flex; flex: none; align-items: center; justify-content: center; min-width: var(--mat-item-lead); color: var(--mat-text-muted); }
+.mat-item__lead > .mat-icon { font-size: 1.35rem; }
+.mat-item__lead > .mat-avatar { width: var(--mat-item-lead); height: var(--mat-item-lead); font-size: var(--mat-fs-md); }
+.mat-item__thumb { display: grid; flex: none; place-items: center; width: var(--mat-item-lead); height: var(--mat-item-lead); overflow: hidden; border-radius: var(--mat-radius); background: var(--mat-surface-3); color: var(--mat-text-muted); font-size: 1.35rem; }
+.mat-item__thumb > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.mat-item__tile { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--mat-radius); background: var(--mat-surface-3); color: var(--mat-text-muted); font-size: 1.1rem; }
+.mat-item__tile--accent { background: var(--mat-accent-soft-strong); color: var(--mat-accent-text); }
+.mat-item__tile--ok { background: var(--mat-success-bg); color: var(--mat-success-text); }
+.mat-item__tile--warn { background: var(--mat-warning-bg); color: var(--mat-warning-text); }
+.mat-item__tile--error { background: var(--mat-danger-bg); color: var(--mat-danger-text); }
+.mat-item__tile--info { background: var(--mat-info-bg); color: var(--mat-info-text); }
+.mat-item__check { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--mat-accent); cursor: pointer; }
+.mat-item__check:focus-visible { box-shadow: none; }
+
+/* the body: a title and the lines under it, each on one line unless the row says wrap or the line is clamped */
+.mat-item__body { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
+.mat-item__title { overflow: hidden; color: var(--mat-text); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.mat-item__text { overflow: hidden; color: var(--mat-text-muted); font-size: var(--mat-fs-sm); line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.mat-item__text--clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; }
+.mat-item--wrap .mat-item__title, .mat-item--wrap .mat-item__text { overflow: visible; white-space: normal; }
+/* what a state shows besides its colour (COLOR-04): unread is bold with a dot, done is struck through */
+.mat-item.is-unread .mat-item__title { font-weight: 700; }
+.mat-item.is-unread .mat-item__title + .mat-item__text { color: var(--mat-text); }
+.mat-item__dot { position: absolute; left: 4px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: var(--mat-accent); }
+.mat-item--top .mat-item__dot { top: 19px; margin-top: 0; }
+.mat-item.is-done .mat-item__title, .mat-itemlist--tasks .mat-item__main:has(.mat-item__check:checked) .mat-item__title { color: var(--mat-text-muted); font-weight: 500; text-decoration: line-through; }
+
+/* the end: a note, a count, a pill, a value, and the arrow of a row that opens something */
+.mat-item__end { display: flex; flex: none; align-items: center; gap: var(--mat-space-2); margin-left: var(--mat-space-2); color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
+.mat-item__note { color: var(--mat-text-muted); font-size: var(--mat-fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mat-item__note--strong { color: var(--mat-text); font-weight: 600; }
+.mat-item__chevron { flex: none; color: var(--mat-text-muted); font-size: 1.1rem; }
+.mat-item__aside { display: flex; flex: none; align-items: center; gap: var(--mat-space-1); padding-right: var(--mat-item-pad); }
+.mat-item__aside:has(> .mat-btn--icon, > .mat-item__handle) { padding-right: var(--mat-space-2); }
+
+/* a row with a field in it: the label above the value, or beside it from 480 px */
+.mat-item__label { display: block; color: var(--mat-text-muted); font-size: var(--mat-fs-sm); font-weight: 600; }
+.mat-item__input { display: block; width: 100%; min-height: 1.6em; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--mat-text); font: inherit; outline: none; }
+.mat-item__input::placeholder { color: var(--mat-text-faint); }
+select.mat-item__input { width: calc(100% + 4px); margin-left: -4px; cursor: pointer; }
+.mat-item__input:focus-visible { box-shadow: none; }
+/* the type of a field on a touch screen is 16 px or more (MOBILE-06, matui.forms.css); this one has `font: inherit` and so its own rule */
+@media (pointer: coarse) { .mat-item__input { font-size: max(1rem, 1em); } }
+@media (min-width: 480px) {
+  .mat-item--inline .mat-item__body { flex-direction: row; align-items: center; gap: var(--mat-item-gap); }
+  .mat-item--inline .mat-item__label { flex: 0 0 7rem; color: var(--mat-text); font-size: var(--mat-fs-md); }
+}
+
+/* sliding actions: the options stand at the sides of the row and the row slides by --mat-item-x, which the script sets; the list clips what lies outside.
+   They are out of the tab order while hidden (the script also makes them inert). */
+.mat-item__options { display: flex; flex: none; align-items: stretch; }
+.mat-item__option {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-width: 76px; min-height: var(--mat-item-h); padding: 0 var(--mat-space-4);
+  border: 0; border-radius: 0; background: var(--mat-surface-3); color: var(--mat-text);
+  font: inherit; font-size: var(--mat-fs-xs); font-weight: 600; line-height: 1.2; text-decoration: none; white-space: nowrap; cursor: pointer;
+}
+.mat-item__option .mat-icon { font-size: 1.3rem; }
+.mat-item__option:hover { background: var(--mat-border-strong); text-decoration: none; }
+.mat-item__option:focus-visible { border-radius: 0; box-shadow: inset 0 0 0 2px var(--mat-text); }
+.mat-item__option--accent { background: var(--mat-accent); color: var(--mat-on-accent); }
+.mat-item__option--accent:hover { background: var(--mat-accent-hover); }
+.mat-item__option--accent:focus-visible { box-shadow: inset 0 0 0 2px var(--mat-on-accent); }
+.mat-item__option--danger { background: var(--mat-danger); color: var(--mat-on-danger); }
+.mat-item__option--danger:hover { background: color-mix(in oklab, var(--mat-danger) 86%, black); }
+.mat-item__option--danger:focus-visible { box-shadow: inset 0 0 0 2px var(--mat-on-danger); }
+.mat-item__more[aria-expanded="true"] { background: var(--mat-accent-soft-strong); color: var(--mat-accent-text); }
+.mat-itemlist.is-ready .mat-item--sliding { overflow: hidden; overflow: clip; }
+.mat-itemlist.is-ready .mat-item--sliding > .mat-item__row {
+  position: relative;
+  transform: translateX(var(--mat-item-x, 0px));
+  transition: transform var(--mat-dur) var(--mat-ease);
+  touch-action: pan-y; user-select: none;
+}
+.mat-itemlist.is-ready .mat-item--sliding.is-swiping > .mat-item__row { transition: none; }
+.mat-itemlist.is-ready .mat-item--sliding .mat-item__options { position: absolute; top: 0; bottom: 0; visibility: hidden; transition: visibility 0s linear var(--mat-dur); }
+.mat-itemlist.is-ready .mat-item--sliding .mat-item__options--start { right: 100%; }
+.mat-itemlist.is-ready .mat-item--sliding .mat-item__options--end { left: 100%; }
+.mat-itemlist.is-ready .mat-item--sliding.is-swiping .mat-item__options, .mat-itemlist.is-ready .mat-item--sliding.is-open .mat-item__options { visibility: visible; transition-delay: 0s; }
+
+/* reordering: the handle, the row that is held (it floats, so it has the shadow of what floats) and the rows that make room */
+.mat-item__handle { display: grid; flex: none; place-items: center; width: var(--mat-control-h); height: var(--mat-control-h); padding: 0; border: 0; border-radius: var(--mat-radius); background: transparent; color: var(--mat-text-muted); cursor: grab; touch-action: none; }
+.mat-item__handle:hover { background: var(--mat-surface-3); color: var(--mat-text); }
+.mat-item__handle[aria-pressed="true"] { background: var(--mat-accent-soft-strong); color: var(--mat-accent-text); }
+.mat-itemlist.is-reordering { user-select: none; }
+.mat-itemlist.is-reordering .mat-item { transform: translateY(var(--mat-item-dy, 0px)); transition: transform var(--mat-dur) var(--mat-ease); }
+.mat-itemlist.is-reordering .mat-item.is-dragging { transition: none; }
+.mat-item.is-dragging, .mat-item.is-picked { z-index: 2; border-radius: var(--mat-radius); background: var(--mat-surface); box-shadow: var(--mat-shadow-2); }
+.mat-item.is-dragging .mat-item__handle { cursor: grabbing; }
+.mat-itemlist.is-reordering .mat-item__handle::after, .mat-item.is-picked .mat-item__handle::after { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .mat-itemlist.is-ready .mat-item--sliding > .mat-item__row, .mat-itemlist.is-reordering .mat-item, .mat-itemlist.is-ready .mat-item--sliding .mat-item__options { transition: none; }
+}
+
+/* ---- Tree view (LIST-17): folders, categories, a hierarchy of any depth ----
+   <ul class="mat-tree" data-tree aria-label="..."> of <li class="mat-tree__item">; a parent holds a <ul class="mat-tree__group"> of more items. An item is its row (.mat-tree__row: an icon, the
+   label, maybe a count and actions) and, in a parent, its group. Without the script it is a nested list that is all open. The script (data-tree) gives it the roles of the tree pattern, draws the
+   chevron (and, with data-multiple, the box) and writes the level of each item into --mat-tree-level, which this part turns into the indentation and the guide lines. What is open is
+   aria-expanded, what is chosen is aria-selected (one) or aria-checked (several): the CSS reads those, so the markup and the state cannot disagree. ---- */
+.mat-tree, .mat-tree__group { list-style: none; margin: 0; padding: 0; }
+.mat-tree {
+  --mat-tree-indent: 24px;
+  --mat-tree-pad: var(--mat-space-2);
+  --mat-tree-row-h: 36px;
+  --mat-tree-line: var(--mat-border);
+  min-width: 0; font-size: var(--mat-fs-md);
+}
+.mat-tree--compact { --mat-tree-row-h: 30px; font-size: var(--mat-fs-sm); }
+.mat-tree--no-lines { --mat-tree-line: transparent; }
+/* without the script the groups are nested lists; with it the level of the item is the indentation of its row, so that the tint of a selected row reaches both edges */
+.mat-tree:not(.is-ready) .mat-tree__group { padding-left: var(--mat-tree-indent); }
+.mat-tree__item { outline: none; }
+.mat-tree__item[hidden] { display: none; }
+.mat-tree__item[aria-expanded="false"] > .mat-tree__group { display: none; }
+.mat-tree__row {
+  position: relative; display: flex; align-items: center; gap: var(--mat-space-2);
+  min-width: 0; min-height: var(--mat-tree-row-h);
+  padding: var(--mat-space-1) var(--mat-space-2) var(--mat-space-1) calc(var(--mat-tree-pad) + var(--mat-tree-level, 0) * var(--mat-tree-indent));
+  border-radius: var(--mat-radius); color: var(--mat-text); cursor: pointer;
+  transition: background var(--mat-dur-fast) var(--mat-ease);
+}
+.mat-tree:not(.is-ready) .mat-tree__row { padding-left: var(--mat-tree-pad); }
+.mat-tree__row:hover { background: color-mix(in srgb, var(--mat-text) 5%, transparent); }
+/* the guides: one line under the chevron of each ancestor, drawn the whole height of the row, so the rows of a level make one line */
+.mat-tree__row::before {
+  content: ""; position: absolute; top: 0; bottom: 0;
+  left: calc(var(--mat-tree-pad) + var(--mat-tree-indent) / 2);
+  width: calc(var(--mat-tree-level, 0) * var(--mat-tree-indent));
+  background: repeating-linear-gradient(to right, var(--mat-tree-line) 0 1px, transparent 1px var(--mat-tree-indent));
+  pointer-events: none;
+}
+/* the chevron: the whole height of the row, as wide as one level; a leaf has the space but no chevron, so the labels of one level line up */
+.mat-tree__toggle {
+  position: relative; flex: none; align-self: stretch; display: flex; align-items: center; justify-content: center;
+  width: var(--mat-tree-indent); margin: calc(var(--mat-space-1) * -1) calc(var(--mat-space-1) * -1) calc(var(--mat-space-1) * -1) 0; color: var(--mat-text-muted);
+}
+.mat-tree__toggle > .mat-icon { transition: transform var(--mat-dur) var(--mat-ease); }
+.mat-tree__item:not([aria-expanded]) > .mat-tree__row > .mat-tree__toggle > .mat-icon { visibility: hidden; }
+.mat-tree__item[aria-expanded="true"] > .mat-tree__row > .mat-tree__toggle > .mat-icon { transform: rotate(90deg); }
+/* the state of a lazy parent that is being filled: the chevron makes room for a small spinner */
+.mat-tree__item.is-loading > .mat-tree__row > .mat-tree__toggle > .mat-icon { display: none; }
+.mat-tree__item.is-loading > .mat-tree__row > .mat-tree__toggle::after {
+  content: ""; width: 14px; height: 14px; border: 2px solid var(--mat-surface-3); border-top-color: var(--mat-accent); border-radius: 50%; animation: mat-spin .75s linear infinite;
+}
+/* the box of several (a tree with data-multiple): checked, or in between when some of what is below it is checked; the check and the minus are icons, so the state is a shape too (COLOR-04) */
+.mat-tree__check {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px;
+  border: 2px solid var(--mat-text-muted); border-radius: var(--mat-radius-xs); background: var(--mat-surface); color: var(--mat-on-accent);
+  transition: background var(--mat-dur-fast) var(--mat-ease), border-color var(--mat-dur-fast) var(--mat-ease);
+}
+.mat-tree__check > .mat-icon { display: none; width: 14px; height: 14px; stroke-width: 3; vertical-align: 0; }
+.mat-tree__item[aria-checked="true"] > .mat-tree__row > .mat-tree__check, .mat-tree__item[aria-checked="mixed"] > .mat-tree__row > .mat-tree__check { border-color: var(--mat-accent); background: var(--mat-accent); }
+.mat-tree__item[aria-checked="true"] > .mat-tree__row > .mat-tree__check > .mat-tree__check-on, .mat-tree__item[aria-checked="mixed"] > .mat-tree__row > .mat-tree__check > .mat-tree__check-mixed { display: inline-block; }
+/* the icon of a row; a folder has two (closed and open) of which the state shows one */
+.mat-tree__icon { flex: none; display: inline-flex; color: var(--mat-text-muted); font-size: 1.15rem; }
+.mat-tree__icon--folder > .mat-icon:last-child { display: none; }
+.mat-tree__item[aria-expanded="true"] > .mat-tree__row .mat-tree__icon--folder > .mat-icon:first-child { display: none; }
+.mat-tree__item[aria-expanded="true"] > .mat-tree__row .mat-tree__icon--folder > .mat-icon:last-child { display: inline-block; }
+.mat-tree__label { flex: 1 1 auto; min-width: 0; color: inherit; font: inherit; line-height: var(--mat-lh-tight); text-decoration: none; overflow-wrap: anywhere; }
+a.mat-tree__label:hover { text-decoration: none; }
+.mat-tree__count { flex: none; }
+.mat-tree__actions { flex: none; display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.mat-tree__empty { margin: 0; padding: var(--mat-space-3) var(--mat-space-4); color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
+.mat-tree__empty[hidden] { display: none; }
+/* chosen: a tint behind the whole row, a stronger label and the accent on the icon (COLOR-08); in a tree of several the checked rows are tinted, a row in between is not */
+.mat-tree__item[aria-selected="true"] > .mat-tree__row, .mat-tree__item[aria-checked="true"] > .mat-tree__row { background: var(--mat-accent-soft-strong); }
+.mat-tree__item[aria-selected="true"] > .mat-tree__row .mat-tree__label { font-weight: 650; }
+.mat-tree__item[aria-selected="true"] > .mat-tree__row .mat-tree__icon { color: var(--mat-accent-text); }
+.mat-tree__item[aria-disabled="true"] > .mat-tree__row { opacity: .55; cursor: not-allowed; }
+.mat-tree__item:focus-visible > .mat-tree__row { box-shadow: inset 0 0 0 2px var(--mat-accent); }
+/* actions that only a pointer shows on hover are also there for the focus, for the chosen row and on every touch screen (MOBILE-04) */
+@media (hover: hover) {
+  .mat-tree.is-ready .mat-tree__actions { opacity: 0; }
+  .mat-tree.is-ready .mat-tree__row:hover > .mat-tree__actions, .mat-tree.is-ready .mat-tree__row:focus-within > .mat-tree__actions,
+  .mat-tree.is-ready .mat-tree__item:focus > .mat-tree__row > .mat-tree__actions, .mat-tree.is-ready .mat-tree__item[aria-selected="true"] > .mat-tree__row > .mat-tree__actions { opacity: 1; }
+}
+/* a phone or a touch screen: rows of 44 px (MOBILE-04), a wider level so that the chevron can be hit, and the chevron's own target reaches over the gap */
+@media (max-width: 720px), (pointer: coarse) {
+  .mat-tree { --mat-tree-indent: 28px; --mat-tree-row-h: 44px; }
+  .mat-tree--compact { --mat-tree-row-h: 36px; }
+  .mat-tree__toggle::before { content: ""; position: absolute; inset: 0 -8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mat-tree__row, .mat-tree__toggle > .mat-icon, .mat-tree__check { transition: none; }
+  .mat-tree__item.is-loading > .mat-tree__row > .mat-tree__toggle::after { animation-duration: 3s; }
+}
 
 /* ---- Carousel (LIST-13): a strip of slides that scrolls and snaps; the script adds the bar below it ----
    Without the script it is a strip you scroll. --mat-carousel-per-view is how many slides fit (--2 and --3 from 600 and 900 px); the gap is part of the width of a slide. */
@@ -2534,6 +3751,23 @@ th[aria-sort="descending"] .mat-icon { transform: rotate(180deg); }
 .mat-schedule__hint { margin: 0; padding: var(--mat-space-2) var(--mat-space-4) var(--mat-space-3); color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
 @media (prefers-reduced-motion: reduce) { .mat-schedule__body.is-from-next > *, .mat-schedule__body.is-from-prev > * { animation: none; } .mat-schedule__event { transition: none; } }
 
+/* ---- Touch targets (MOBILE-04): on a touch screen what is pressed in a list is 44 px. The rows and the buttons of a pager grow; a sort link and the cell around the check of a row
+   (a tap on the cell is a tap on the check, matui.js) take the room that the cell has; a small link in a field keeps its look and gets a centred ::after. ---- */
+@media (pointer: coarse) {
+  .mat-toc__link { min-height: 44px; }
+  .mat-tabs--pills .mat-tab { min-height: 44px; }
+  .mat-carousel__dot { width: 44px; height: 44px; }
+  .mat-table__sort { min-width: 44px; padding-block: 12px; margin-block: -12px; }
+  .mat-table th.mat-table__select, .mat-table td.mat-table__select { min-width: 44px; }
+  /* a link in a cell is as high as its row: the line of the link has its padding in the row (the cell has room for a line of 44 px), so the layout does not move; a link that is alone
+     in its cell is 44 px wide at least */
+  .mat-table :is(td, th) a:not(.mat-btn):not(.mat-table__sort) { padding-block: 13px; margin-block: -13px; }
+  .mat-table :is(td, th) a:not(.mat-btn):not(.mat-table__sort):only-child { display: inline-block; min-width: 44px; }
+  a.mat-pill, button.mat-pill { position: relative; }
+  a.mat-pill::after, button.mat-pill::after { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: 44px; transform: translate(-50%, -50%); }
+}
+@media (pointer: coarse) and (max-width: 720px) { .mat-table td.mat-table__select { min-height: 44px; align-items: center; } }
+
 /* ==========================================================================
    MatUi · dialogs
    Every question, message and input is a dialog (never window.confirm / alert / prompt), and the search, filter and
@@ -2542,15 +3776,19 @@ th[aria-sort="descending"] .mat-icon { transform: rotate(180deg); }
    Built on the native <dialog>, opened with showModal() by matui.js.
    ========================================================================== */
 
+/* @prop dialog | --mat-dialog-radius | length | var(--mat-radius-lg) | Corner radius of a dialog and of a panel from the side (on a phone every dialog fills the screen and has none). */
+/* @prop dialog | --mat-dialog-width | length | 560px | Width of a dialog of the default size (the small, large and extra large sizes keep their own; never wider than the screen). */
+/* @prop dialog | --mat-dialog-border-width | length | 1px | Width of the line around a dialog. */
+/* @prop dialog | --mat-dialog-pad | length | var(--mat-space-6) | Space between the edge of a dialog and its body, at the sides of its foot and at the left of its head. */
 dialog.mat-dialog {
   padding: 0;
-  width: min(560px, calc(100vw - 2 * var(--mat-space-4)));
+  width: min(var(--mat-dialog-width, 560px), calc(100vw - 2 * var(--mat-space-4)));
   max-width: 100vw;
   max-height: min(88dvh, 780px);
   color: var(--mat-text);
   background: var(--mat-surface);
-  border: 1px solid var(--mat-border-strong);
-  border-radius: var(--mat-radius-lg);
+  border: var(--mat-dialog-border-width, 1px) solid var(--mat-border-strong);
+  border-radius: var(--mat-dialog-radius, var(--mat-radius-lg));
   box-shadow: var(--mat-shadow-3);
   overflow: hidden;
 }
@@ -2570,7 +3808,7 @@ dialog.mat-dialog--xl { width: min(980px, calc(100vw - 2 * var(--mat-space-4)));
   display: flex;
   align-items: center;
   gap: var(--mat-space-3);
-  padding: var(--mat-space-4) var(--mat-space-4) var(--mat-space-4) var(--mat-space-6);
+  padding: var(--mat-space-4) var(--mat-space-4) var(--mat-space-4) var(--mat-dialog-pad, var(--mat-space-6));
   border-bottom: 1px solid var(--mat-border);
 }
 .mat-dialog__head > .mat-icon { font-size: 1.25rem; color: var(--mat-accent-text); }
@@ -2578,17 +3816,17 @@ dialog.mat-dialog--xl { width: min(980px, calc(100vw - 2 * var(--mat-space-4)));
 /* The X: always the last item of the head, so it sits at the top right. */
 .mat-dialog__close { flex: none; margin-left: auto; }
 
-.mat-dialog__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--mat-space-6); overscroll-behavior: contain; }
+.mat-dialog__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--mat-dialog-pad, var(--mat-space-6)); overscroll-behavior: contain; }
 .mat-dialog__body > p { color: var(--mat-text); }
 
-.mat-dialog__foot { flex: none; padding: var(--mat-space-4) var(--mat-space-6); border-top: 1px solid var(--mat-border); background: var(--mat-surface-2); }
+.mat-dialog__foot { flex: none; padding: var(--mat-space-4) var(--mat-dialog-pad, var(--mat-space-6)); border-top: 1px solid var(--mat-border); background: var(--mat-surface-2); }
 .mat-dialog__foot .mat-btn-row { border-top: 0; padding-top: 0; margin-top: 0; }
 
 /* A radio list for the sort dialog: one row per field, direction next to it. */
 .mat-options { display: flex; flex-direction: column; gap: var(--mat-space-1); }
 .mat-option { display: flex; align-items: center; gap: var(--mat-space-3); min-height: var(--mat-control-h); padding: 0 var(--mat-space-3); border-radius: var(--mat-radius-sm); cursor: pointer; }
 .mat-option:hover { background: var(--mat-surface-3); }
-.mat-option input { accent-color: var(--mat-accent); width: 18px; height: 18px; }
+.mat-option input { accent-color: var(--mat-accent); width: var(--mat-check-size, 18px); height: var(--mat-check-size, 18px); }
 .mat-option:has(input:checked) { background: var(--mat-accent-soft-strong); color: var(--mat-accent-text); font-weight: 600; }
 
 /* A panel from the side (the off-canvas of other kits): the same dialog, fixed to the right or the left edge. On a phone it is full screen like every dialog. */
@@ -2599,8 +3837,8 @@ dialog.mat-dialog--end, dialog.mat-dialog--start {
   border-radius: 0;
   border-width: 0 0 0 1px;
 }
-dialog.mat-dialog--end { margin-left: auto; border-radius: var(--mat-radius-lg) 0 0 var(--mat-radius-lg); }
-dialog.mat-dialog--start { margin-right: auto; border-width: 0 1px 0 0; border-radius: 0 var(--mat-radius-lg) var(--mat-radius-lg) 0; }
+dialog.mat-dialog--end { margin-left: auto; border-radius: var(--mat-dialog-radius, var(--mat-radius-lg)) 0 0 var(--mat-dialog-radius, var(--mat-radius-lg)); }
+dialog.mat-dialog--start { margin-right: auto; border-width: 0 1px 0 0; border-radius: 0 var(--mat-dialog-radius, var(--mat-radius-lg)) var(--mat-dialog-radius, var(--mat-radius-lg)) 0; }
 /* The [open] rule of the centred dialog sets the animation, so the panel's own animation is set on [open] as well (later, same specificity). */
 dialog.mat-dialog--end[open] { animation-name: mat-panel-in-end; }
 dialog.mat-dialog--start[open] { animation-name: mat-panel-in-start; }
@@ -3111,15 +4349,18 @@ dialog.mat-dialog--start[open] { animation-name: mat-panel-in-start; }
 [data-app="matdock"]     { --mat-app-accent: #1d78be; }
 [data-app="matos"]       { --mat-app-accent: #8558ec; }
 [data-app="matcad"]      { --mat-app-accent: #2f6feb; }
-[data-app="matddns"]     { --mat-app-accent: #4173d1; }
+[data-app="matddns"]     { --mat-app-accent: #204db6; }
 [data-app="matfile"]     { --mat-app-accent: #3472d8; }
-[data-app="matmail"]     { --mat-app-accent: #1a56db; }
+[data-app="matdrive"]    { --mat-app-accent: #8e24aa; }
+[data-app="matoffice"]   { --mat-app-accent: #205a8e; }
+[data-app="matmail"]     { --mat-app-accent: #475569; }
 [data-app="matpaper"]    { --mat-app-accent: #268538; }
 [data-app="matplay"]     { --mat-app-accent: #00819b; }
 [data-app="matsplit"]    { --mat-app-accent: #bf5610; }
 [data-app="matmon"]      { --mat-app-accent: #295cff; }
+[data-app="schulio"]     { --mat-app-accent: #2d5fb8; }
 [data-app="matcms"]      { --mat-app-accent: #2563eb; }
-[data-app="matdo"]       { --mat-app-accent: #8300bc; }
+[data-app="matdo"]       { --mat-app-accent: #d03d33; }
 [data-app="matstat"]     { --mat-app-accent: #2563eb; }
 [data-app="matbu"]       { --mat-app-accent: #0b7f8a; }
 [data-app="mattrakr"]    { --mat-app-accent: #6c5ce7; }
@@ -3129,6 +4370,8 @@ dialog.mat-dialog--start[open] { animation-name: mat-panel-in-start; }
 [data-app="matbiz"]      { --mat-app-accent: #1b6ec2; }
 [data-app="matgate"]     { --mat-app-accent: #0a7d57; }
 [data-app="matdesign"]   { --mat-app-accent: #d6336c; }
+[data-app="matidentity"] { --mat-app-accent: #a21a50; }
+[data-app="matsmtp"]     { --mat-app-accent: #f5b800; --mat-app-on-accent: #0b1020; --mat-app-accent-text: #8a6100; }
 
 /* ---- A free choice of colour: matui.js (MatUi.accent.custom) writes --mat-custom-accent and --mat-custom-on-accent ---- */
 [data-accent="custom"] { --mat-app-accent: var(--mat-custom-accent, #5b5fe6); --mat-app-on-accent: var(--mat-custom-on-accent, #ffffff); --mat-app-accent-text: initial; }
