@@ -13,7 +13,10 @@
     var noun = Model.Total != 1 ? Model.Noun
         : Model.Noun.EndsWith("ies", StringComparison.Ordinal) ? Model.Noun[..^3] + "y"
         : Model.Noun.EndsWith('s') ? Model.Noun[..^1] : Model.Noun;
-    var count = Model.Matching == Model.Total ? $"{Model.Total} {noun}" : $"{Model.Matching} of {Model.Total} {noun}";
+    // With the separator the other figures of the pages have (the pager, the statistics): 1,357, whatever the culture of the server.
+    var total = Model.Total.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+    var matching = Model.Matching.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+    var count = Model.Matching == Model.Total ? $"{total} {noun}" : $"{matching} of {total} {noun}";
 
     void FilterAndSort()
     {

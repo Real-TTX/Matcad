@@ -89,6 +89,21 @@
     });
   }
 
+  // The login-page section shows only for a Matcad login (data-show-if="#Type"). The toolkit walks its [data-show-if] blocks in document order and
+  // never looks at their ancestors, so the logo blocks inside the section (data-show-if="LogoSource") turn their inputs on again after the section
+  // turned them off: a required, empty logo address would then block the save of a Basic Auth with an error at a field nobody can see. After
+  // every pass of the toolkit (its change listener is on the document and was added first; it runs once more when the page is ready), everything
+  // in the section stays hidden and off while the type is not Matcad. (The fix belongs in MatUi's refreshDependents; until a copy has it.)
+  var type = $('Type');
+  var loginPage = document.querySelector('[data-show-if="#Type"]');
+  function keepLoginPageOff() {
+    if (!type || !loginPage || type.value === 'Matcad') { return; }
+    Array.prototype.forEach.call(loginPage.querySelectorAll('[data-show-if]'), function (el) { el.hidden = true; });
+    Array.prototype.forEach.call(loginPage.querySelectorAll('input, select, textarea'), function (i) { i.disabled = true; });
+  }
+  document.addEventListener('change', keepLoginPageOff);
+  if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', keepLoginPageOff); } else { setTimeout(keepLoginPageOff, 0); }
+
   applyColor();
   applyLogo();
 })();

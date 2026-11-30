@@ -127,7 +127,7 @@ public sealed class RoutePagesTests(RegionFactory factory) : IClassFixture<Regio
         // the countries are a picker with the English names, the code of each one is found by the search
         Assert.Contains("data-picker=\"select\" data-multiple data-search data-clearable", html);
         Assert.Contains("data-value=\"DE\" data-keywords=\"DE\">Germany</button>", html);
-        Assert.Contains("href=\"/Settings?tab=region\"", html); // the database is missing in the tests
+        Assert.Contains("An administrator loads it under Settings, Region.", html); // the database is missing in the tests; a user gets no link to the settings
         Assert.Contains("data-validation-summary hidden=\"hidden\"", html); // no error yet
     }
 

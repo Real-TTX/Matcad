@@ -70,7 +70,9 @@ public static partial class Ui
     {
         public const string Id = "matcad";
         public const string Name = "Matcad";
-        public const string Tagline = "Reverse proxy with automatic HTTPS";
+        /// <summary>Under the name in the menu, which shows it on one line: it has to fit the compact menu (157 px at 12 px; measured in Edge:
+        /// 156 px, where "Reverse proxy with automatic HTTPS" needed 196 and was cut off).</summary>
+        public const string Tagline = "Caddy with automatic HTTPS";
 
         /// <summary>The accent as the toolkit registry has it; it colours the bar of the browser. A unit test compares it with <c>matui.css</c>.</summary>
         public const string Accent = "#2f6feb";

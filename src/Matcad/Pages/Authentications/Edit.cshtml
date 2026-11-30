@@ -46,8 +46,10 @@
                 </mat-field>
                 <mat-field label="Type" asp-for="Type">
                     <select asp-for="Type" class="mat-select">
-                        <option value="BasicAuth">Basic Auth (the browser's own dialog)</option>
-                        <option value="Matcad">Matcad login (a login page, then back)</option>
+                        @foreach (var type in AuthTypes.All)
+                        {
+                            <option value="@type">@AuthTypes.DisplayName(type) (@AuthTypes.Hint(type))</option>
+                        }
                     </select>
                 </mat-field>
             </div>
@@ -97,7 +99,10 @@
         <div class="mat-card__head">@Ui.Icon("login")<h2 class="mat-card__title" id="auth-login-title">Login page</h2></div>
         <div class="mat-card__body mat-stack">
             <p class="mat-muted">
-                Visitors without a login see this page and then return to where they were. Where it is shown is set under <a asp-page="/Settings/Index">Settings</a>.
+                Visitors without a login see this page and then return to where they were.
+                @* The settings are an administrator's: a user gets the words, not a link that is refused. *@
+                @if (User.IsInRole("Admin")) {<text>Where it is shown is set under <a asp-page="/Settings/Index">Settings</a>.</text>}
+                else {<text>Where it is shown is set by an administrator under Settings.</text>}
             </p>
             <div class="mat-cols">
                 <div class="mat-col-12 mat-col-lg-7">

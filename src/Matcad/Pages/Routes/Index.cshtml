@@ -8,10 +8,14 @@
     var tools = Model.Toolbar.SearchActive || Model.Toolbar.ActiveFilters > 0;
     const int columns = 6;
 
+    // An active route that Matcad closes (fail closed: Caddy answers 503) is not "Active": the pill says what Caddy answers, and why stands
+    // beside it in words (not only in a tooltip, MOBILE-04).
     void Status(RouteConfig r)
     {
-        if (r.Enabled) { <span class="mat-pill mat-pill--ok">Active</span> }
-        else { <span class="mat-pill">Inactive</span> }
+        var closed = Model.Closed(r);
+        if (!r.Enabled) { <span class="mat-pill">Inactive</span> }
+        else if (closed != null) { <span class="mc-route__closed"><span class="mat-pill mat-pill--error">Answers 503</span><span class="mc-route__why">@closed.Text</span></span> }
+        else { <span class="mat-pill mat-pill--ok">Active</span> }
     }
 
     void Auth(RouteConfig r)

@@ -1,5 +1,6 @@
 using Matcad.Auth;
 using Matcad.Config;
+using Matcad.Controls;
 using Matcad.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -305,6 +306,9 @@ public class EditModel : PageModel
         LocationRows = PostedLocationRows();
         BuildOptions();
         var field = portBinding is null ? RouteFormErrors.FieldOf(message) : "";
+        // Only the error of this page: the binder's own notes (the implicit "field is required" of an empty optional text such as Name) are no
+        // error here - every real check comes back as a message of RouteEditor or RouteGuards.
+        ModelState.Clear();
         ModelState.AddModelError(field, message);
         Problems.Add(new Problem(field, AnchorOf(field, message), message));
         return Page();
@@ -452,7 +456,7 @@ public class EditModel : PageModel
     {
         AuthOptions.Add(("", "- none -"));
         foreach (var a in _store.Authentications.OrderBy(a => a.Name))
-            AuthOptions.Add((a.Id.ToString(), $"{a.Name} ({a.Type})"));
+            AuthOptions.Add((a.Id.ToString(), $"{a.Name} ({AuthTypes.DisplayName(a.Type)})"));
 
         DefaultRegionText = Countries.Describe(_store.Settings.DefaultRegion);
         DefaultHasRegion = RouteGuards.EffectiveRegion(new RouteConfig(), _store.Settings) != null;

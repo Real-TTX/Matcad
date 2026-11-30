@@ -1,6 +1,7 @@
 /* The live request log (the dashboard and /Logs, markup in Pages/Shared/_LiveLog.cshtml): one EventSource on /logs/stream, the newest line on top.
    Pause keeps what is shown and collects what arrives (the newest 500 lines); Resume puts them on top. The filters only hide lines.
-   Only a page with #log-stream opens the stream: while the live log is switched off the page renders none. */
+   Only a page with #log-stream opens the stream: while the live log is switched off the page renders none. A hidden tab closes its stream after
+   a few seconds and opens it again when it shows; a session that ends reloads the page (to the sign-in). */
 (function () {
   'use strict';
 
@@ -21,7 +22,7 @@
   // matcad.js watches the connection to the server; without it the log still works, it just cannot tell the server is gone.
   var conn = window.matcadConnection || { probe: function () { }, isOffline: function () { return false; } };
 
-  var state = 'connecting'; // connecting, live, reconnecting, off
+  var state = 'connecting'; // connecting, live, reconnecting, disconnected (tried again once the server answers), off (switched off)
   var paused = false;
   var buffer = [];          // entries that arrived while paused, oldest first
   var dropped = false;      // more than BUFFER arrived while paused
@@ -43,6 +44,7 @@
       }
       else if (state === 'live') { tone = ' mat-pill--ok'; label = 'Live'; }
       else if (state === 'reconnecting') { tone = ' mat-pill--warn'; label = 'Reconnecting'; }
+      else if (state === 'disconnected') { tone = ' mat-pill--error'; label = 'Disconnected'; }
       else { tone = ' mat-pill--busy'; label = 'Connecting'; }
       statusEl.className = 'mat-pill' + tone;
       statusEl.textContent = label;
@@ -200,43 +202,149 @@
 
   // ---------------------------------------------------------------- the stream
 
-  var es = new EventSource('/logs/stream');
-  // What was collected while paused is shown: nothing more will come.
-  var stop = function () { closed = true; es.close(); if (paused) { resume(); } setState('off'); };
-  document.addEventListener('matcad:offline', function () { if (!closed) { setState('reconnecting'); } });
+  var es = null;            // the open EventSource, null while there is none (hidden tab, waiting to reconnect)
+  var asleep = false;       // the tab is hidden: the stream is closed until it shows again
+  var retryTimer = null;
+  var retryDelay = 2000;    // the wait before the next try after a refused stream, doubled up to 30 s; back to 2 s once a stream opens
+  var hideTimer = null;
+  var HIDE_AFTER = 5000;    // a quick look at another tab keeps the stream
+  var RELOADED = 'mc-livelog-reloaded';
 
-  // Every (re)connection starts with the server's latest entries again: begin from an empty list, so nothing shows twice.
-  // While paused the shown lines stay; what comes now is collected and replaces them on Resume.
-  es.onopen = function () {
-    if (paused) {
-      buffer = [];
-      dropped = false;
-      replace = true;
-    } else {
-      startOver();
-    }
-    setState('live');
-    if (conn.isOffline()) { conn.probe(); }
-  };
+  // "Off" is said only when the live log was switched off (the server's 'off' event or its 204). What was collected while paused is shown:
+  // nothing more will come.
+  function stop() {
+    closed = true;
+    clearTimeout(retryTimer);
+    disconnect();
+    if (paused) { resume(); }
+    setState('off');
+  }
 
-  es.onmessage = function (ev) {
-    var entry;
-    try { entry = JSON.parse(ev.data); } catch (err) { return; /* skip a damaged line */ }
-    receive(entry);
-  };
+  function disconnect() {
+    if (es) { es.close(); es = null; }
+  }
 
-  // The live log was switched off while the page was open.
-  es.addEventListener('off', stop);
+  // The session ended (signed out in another tab, password changed, user deleted): the page loads again and lands on the sign-in, which
+  // brings the user back here.
+  function signedOut() {
+    clearTimeout(retryTimer);
+    disconnect();
+    // Never a loop of reloads: a stream refused again right after one (a page that loads while its stream does not) waits like a lost connection.
+    var last = 0;
+    try {
+      last = Number(sessionStorage.getItem(RELOADED)) || 0;
+      sessionStorage.setItem(RELOADED, String(Date.now()));
+    } catch (err) { /* no storage: reload anyway */ }
+    if (Date.now() - last < 30000) { disconnected(); return; }
+    closed = true;
+    location.reload();
+  }
 
-  es.onerror = function () {
-    // A stream the server refused (204 when the live log is off, the sign-in page after a sign-out) is not tried again: no probing loop,
-    // one look at the server only (a proxy's 502 while Matcad restarts also ends the stream; then the connection banner takes over).
-    if (closed) { return; }
-    if (es.readyState === EventSource.CLOSED) { stop(); conn.probe(); return; }
+  function connect() {
+    if (closed || asleep || es) { return; }
+    var source = new EventSource('/logs/stream');
+    es = source;
+
+    // Every (re)connection starts with the server's latest entries again: begin from an empty list, so nothing shows twice.
+    // While paused the shown lines stay; what comes now is collected and replaces them on Resume.
+    source.onopen = function () {
+      if (es !== source) { return; }
+      retryDelay = 2000;
+      if (paused) {
+        buffer = [];
+        dropped = false;
+        replace = true;
+      } else {
+        startOver();
+      }
+      setState('live');
+      if (conn.isOffline()) { conn.probe(); }
+    };
+
+    source.onmessage = function (ev) {
+      var entry;
+      try { entry = JSON.parse(ev.data); } catch (err) { return; /* skip a damaged line */ }
+      receive(entry);
+    };
+
+    // The live log was switched off while the page was open; the session ended while the stream ran.
+    source.addEventListener('off', stop);
+    source.addEventListener('signedout', signedOut);
+
+    source.onerror = function () {
+      if (closed || es !== source) { return; }
+      if (source.readyState === EventSource.CLOSED) {
+        // The browser gave up: the answer was no stream (204, a redirect to the sign-in, a proxy's 502). Which one decides what follows.
+        disconnect();
+        refused();
+        return;
+      }
+      setState('reconnecting');
+      // EventSource retries by itself; the probe tells whether the whole server is gone or just this stream.
+      conn.probe();
+    };
+  }
+
+  // Asks once more without following a redirect and looks only at the answer's head: 204 = the live log is off; a redirect = the session is
+  // gone (or the account has to do something first) and the page follows it; anything else (a 502, no answer) = disconnected, tried again
+  // once /healthz answers.
+  function refused() {
     setState('reconnecting');
-    // EventSource retries by itself; the probe tells whether the whole server is gone or just this stream.
-    conn.probe();
-  };
+    var ctl = window.AbortController ? new AbortController() : null;
+    var timeout = setTimeout(function () { if (ctl) { ctl.abort(); } }, 6000);
+    fetch('/logs/stream', { redirect: 'manual', cache: 'no-store', credentials: 'same-origin', signal: ctl ? ctl.signal : undefined })
+      .then(function (r) {
+        clearTimeout(timeout);
+        if (ctl) { ctl.abort(); } // a 200 is a stream that would never end: only its head was wanted
+        if (closed || es) { return; } // a stream opened meanwhile (the tab was shown again) says for itself how it goes
+        if (r.status === 204) { stop(); return; }
+        if (r.type === 'opaqueredirect' || r.status === 401 || r.status === 403) { signedOut(); return; }
+        if (r.ok) { connect(); return; } // the stream works again
+        disconnected();
+      })
+      .catch(function () { clearTimeout(timeout); if (!closed && !es) { disconnected(); conn.probe(); } });
+  }
+
+  function disconnected() {
+    setState('disconnected');
+    scheduleReconnect();
+  }
+
+  function scheduleReconnect() {
+    clearTimeout(retryTimer);
+    if (closed || asleep) { return; }
+    retryTimer = setTimeout(function () {
+      fetch('/healthz', { cache: 'no-store', credentials: 'omit' })
+        .then(function (r) { if (!r.ok) { throw new Error('HTTP ' + r.status); } if (!closed && !asleep && !es) { setState('connecting'); connect(); } })
+        .catch(function () { if (!es) { scheduleReconnect(); } });
+    }, retryDelay);
+    retryDelay = Math.min(retryDelay * 2, 30000);
+  }
+
+  // A hidden tab gives its connection back after a few seconds: the browser has six per server over HTTP/1.1 (Matcad's own port), and a stream
+  // in every background tab would leave none for the pages. Shown again, the stream opens again and the server sends its latest entries.
+  function onVisibility() {
+    if (closed) { return; }
+    clearTimeout(hideTimer);
+    if (document.hidden) {
+      hideTimer = setTimeout(function () {
+        if (!document.hidden || closed) { return; }
+        asleep = true;
+        clearTimeout(retryTimer);
+        disconnect();
+      }, HIDE_AFTER);
+    } else if (asleep) {
+      asleep = false;
+      retryDelay = 2000;
+      setState('connecting');
+      connect();
+    }
+  }
+
+  document.addEventListener('visibilitychange', onVisibility);
+  document.addEventListener('matcad:offline', function () { if (!closed && !asleep) { setState('reconnecting'); } });
 
   render();
+  connect();
+  if (document.hidden) { onVisibility(); }
 })();

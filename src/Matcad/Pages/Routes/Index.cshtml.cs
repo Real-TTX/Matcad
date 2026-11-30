@@ -10,13 +10,18 @@ public class IndexModel : PageModel
     private readonly ConfigStore _store;
     private readonly Matcad.Services.RouteProvider _routes;
     private readonly Matcad.Services.UpstreamHealthService _health;
-    public IndexModel(ConfigStore store, Matcad.Services.RouteProvider routes, Matcad.Services.UpstreamHealthService health)
-    { _store = store; _routes = routes; _health = health; }
+    private readonly FailClosed _closed;
+    public IndexModel(ConfigStore store, Matcad.Services.RouteProvider routes, Matcad.Services.UpstreamHealthService health, Matcad.Services.GeoIpDatabase geo)
+    { _store = store; _routes = routes; _health = health; _closed = FailClosed.For(store, geo); }
 
     /// <summary>The last health check of a route with an active check (null: none, or not checked yet).</summary>
     public Matcad.Services.RouteHealth? Health(RouteConfig r) => r.IsDerived ? null : _health.For(r);
 
+    /// <summary>Why an active route answers 503 instead of serving (fail closed), or null: the status says so in words, not "Active".</summary>
+    public ClosedReason? Closed(RouteConfig r) => _closed.Of(r);
+
     [BindProperty(SupportsGet = true)] public string? Q { get; set; }
+    /// <summary>"enabled", "disabled" or "closed" (active, but answers 503).</summary>
     [BindProperty(SupportsGet = true)] public string? Status { get; set; }
     /// <summary>The protection filter: "auth" (a login), "guard" (a header or IP guard), "geo" (a country rule, its own or the default).</summary>
     [BindProperty(SupportsGet = true)] public string? Guard { get; set; }
@@ -70,6 +75,7 @@ public class IndexModel : PageModel
 
         if (Status == "enabled") { items = items.Where(r => r.Enabled); ports = ports.Where(r => r.Enabled); }
         else if (Status == "disabled") { items = items.Where(r => !r.Enabled); ports = ports.Where(r => !r.Enabled); }
+        else if (Status == "closed") { items = items.Where(r => Closed(r) != null); ports = ports.Where(r => Closed(r) != null); }
 
         if (Guard is "auth" or "guard" or "geo") { items = items.Where(Protected); ports = ports.Where(Protected); }
 
@@ -89,7 +95,7 @@ public class IndexModel : PageModel
             Matching = shown.Count + PortRoutes.Count,
             Filters =
             [
-                new FilterField("status", "Status", [new("enabled", "Active"), new("disabled", "Inactive")], Status),
+                new FilterField("status", "Status", [new("enabled", "Active"), new("disabled", "Inactive"), new("closed", "Answers 503")], Status),
                 new FilterField("guard", "Protection", [new("auth", "Login"), new("guard", "Guarded"), new("geo", "Country rule")], Guard) { AllLabel = "Any" },
             ],
         };

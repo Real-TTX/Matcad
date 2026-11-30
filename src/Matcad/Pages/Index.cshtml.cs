@@ -1,3 +1,4 @@
+using System.Globalization;
 using Matcad.Config;
 using Matcad.Controls;
 using Matcad.Services;
@@ -60,6 +61,20 @@ public class IndexModel : PageModel
     /// <summary>Whole days until the certificate that expires first; null before the first check.</summary>
     public int? CertificateDaysLeft => Status.SoonestExpiry is { } end ? (int)Math.Floor((end - DateTimeOffset.Now).TotalDays) : null;
 
+    /// <summary>The planned certificates the last check did not include (planned after it ran): they have no result yet.</summary>
+    public int UncheckedCertificates { get; private set; }
+
+    /// <summary>The line under the certificate figure: a problem first, then one that expires soon, then what is not checked yet, then the next end.
+    /// "Checked" alone is never said: every certificate a check includes has an end or an error, so a check without either did not include it.</summary>
+    public static string CertificateDelta(ProxyStatus s, int? daysLeft, int uncheckedCount) =>
+        s.Certificates == 0 ? "no HTTPS route yet"
+        : !s.CertificatesChecked ? "not checked yet"
+        : s.CertificateErrors > 0 ? $"{s.CertificateErrors.ToString("N0", CultureInfo.InvariantCulture)} with a problem"
+        : daysLeft is { } soon && soon < ShellStatus.CertificateWarnDays ? $"the next expires {Days(soon)}"
+        : uncheckedCount > 0 ? $"{uncheckedCount.ToString("N0", CultureInfo.InvariantCulture)} not checked yet"
+        : daysLeft is { } d ? $"the next expires {Days(d)}"
+        : "not checked yet";
+
     /// <summary>No route of the user's own and none from Docker (the route of Matcad itself does not count): the first steps are shown.</summary>
     public bool FirstRun { get; private set; }
 
@@ -73,6 +88,9 @@ public class IndexModel : PageModel
         if (RequestLogOn) Hours = await _log.Last24HoursAsync(ct);
 
         var routes = _routes.All();
+        // The same rows the certificates page shows (its plan matched with the monitor's results), so the two never disagree.
+        UncheckedCertificates = Certificates.IndexModel.RowsOf(CertificatePlanner.Plan(routes, _store.Providers), _monitor.Certificates)
+            .Count(r => r.Check == null);
         FirstRun = !routes.Any(r => r.Source != "system");
         if (FirstRun) FillGetStarted(routes);
         FillNeedsAttention(routes);
@@ -123,6 +141,20 @@ public class IndexModel : PageModel
                 IsAdmin ? "/Settings?tab=region" : null));
         }
 
+        // Active routes Matcad closes (fail closed: Caddy answers 503) for anything but the GeoIP database, which has its entry above: an
+        // authentication without users or gone, a stored setting the editor would refuse, an upstream on the admin port. The routes list says why.
+        var closedCheck = FailClosed.For(_store, _geo);
+        var closed = routes.Select(r => (Route: r, Why: closedCheck.Of(r))).Where(c => c.Why is { NeedsGeoIp: false }).ToList();
+        if (closed.Count > 0)
+        {
+            var (first, why) = closed[0];
+            var name = string.IsNullOrWhiteSpace(first.Host) ? $"Port {first.ListenPort}" : first.Host;
+            errors.Add(new Attention("error", "x-circle",
+                closed.Count == 1 ? $"{name} answers 503" : $"{closed.Count} routes answer 503",
+                closed.Count == 1 ? why!.Text : $"{name}: {why!.Text} And {Plural(closed.Count - 1, "more route", "more routes")}.",
+                "/Routes?status=closed"));
+        }
+
         // The certificates as the monitor saw them (a TLS handshake with Caddy for each).
         var now = DateTimeOffset.Now;
         var failed = _monitor.Certificates.Where(c => c.Error != null).ToList();
@@ -157,6 +189,8 @@ public class IndexModel : PageModel
         NeedsAttention.AddRange(errors);
         NeedsAttention.AddRange(warnings);
     }
+
+    private static string Plural(int n, string one, string many) => n == 1 ? $"1 {one}" : $"{n.ToString("N0", CultureInfo.InvariantCulture)} {many}";
 
     /// <summary>The monitor asks a wildcard certificate for a made-up name below it: shown as the wildcard.</summary>
     private static string CertificateName(string host) =>

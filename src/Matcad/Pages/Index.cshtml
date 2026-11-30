@@ -38,11 +38,7 @@
     // Certificates: a problem first, then the next end.
     var days = Model.CertificateDaysLeft;
     var certTone = s.CertificateErrors > 0 ? "danger" : days < ShellStatus.CertificateWarnDays ? "warning" : "";
-    var certDelta = s.Certificates == 0 ? "no HTTPS route yet"
-        : !s.CertificatesChecked ? "not checked yet"
-        : s.CertificateErrors > 0 ? $"{s.CertificateErrors:N0} with a problem"
-        : days is { } d ? $"the next expires {IndexModel.Days(d)}"
-        : "checked";
+    var certDelta = IndexModel.CertificateDelta(s, days, Model.UncheckedCertificates);
 
     // The bars of the last day: the height is the share of the busiest hour (a request is never invisible), the red part the share of server errors.
     var peak = Math.Max(1, Model.PeakHour);
