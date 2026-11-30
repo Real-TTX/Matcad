@@ -4,28 +4,50 @@
     ViewData["Title"] = Model.IsNew ? "New authentication" : "Edit authentication";
     ViewData["PageSub"] = "Who may open the routes that use it, and how the login page looks.";
     ViewData["Crumbs"] = Crumbs.Of(("Authentications", "/Authentications"), (Model.IsNew ? "New authentication" : "Edit authentication", null));
-    var logoMissing = string.IsNullOrWhiteSpace(Model.BrandLogo);
+
+    // The logo: none (the Matcad logo), an address, or an image that was uploaded (kept as a data address in a hidden field).
+    var logo = Model.BrandLogo?.Trim() ?? "";
+    var uploaded = logo.StartsWith("data:", StringComparison.OrdinalIgnoreCase);
+    var logoSource = Model.LogoSource is "none" or "url" or "upload" ? Model.LogoSource : logo.Length == 0 ? "none" : uploaded ? "upload" : "url";
+    var previewLogo = logoSource == "none" ? "" : logo;
+    var logoMissing = previewLogo.Length == 0;
+    var state = ViewData.ModelState;
+    string? ErrorOf(string key) => state.TryGetValue(key, out var e) && e.Errors.Count > 0 ? e.Errors[0].ErrorMessage : null;
+    var addressError = ErrorOf(nameof(Model.BrandLogo));
+    var usersError = ErrorOf(Matcad.Pages.Authentications.EditModel.UsersField);
+    // The names that are listed more than once: their fields are marked for a screen reader.
+    var duplicates = Model.ExistingUsers.GroupBy(u => u.Username, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1)
+        .Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    var errors = ErrorSummaryItem.From(state,
+        (nameof(Model.Name), "Name", "Name"), (nameof(Model.Type), "Type", "Type"), (Matcad.Pages.Authentications.EditModel.UsersField, "basic-users", "Users"),
+        (nameof(Model.BrandColor), "BrandColor", "Accent colour"), (nameof(Model.BrandLogo), "BrandLogo", "Logo address"), (nameof(Model.LogoFile), "LogoFile", "Logo image"));
 }
 
 <form method="post" enctype="multipart/form-data" class="mat-form" novalidate>
     <input type="hidden" asp-for="Id" />
 
-    @if (Model.Error != null)
+    <partial name="_ErrorSummary" model="errors" />
+
+    @if (!string.IsNullOrWhiteSpace(Model.ManagedBy))
     {
-        <div class="mat-alert mat-alert--danger" role="alert">@Ui.Icon("x-circle")<div class="mat-alert__body">@Model.Error</div></div>
+        <div class="mat-alert mat-alert--info" role="note">
+            @Ui.Icon("info")
+            <div class="mat-alert__body">@Ui.ManagedBy(Model.ManagedBy) <span>Another tool keeps this authentication: what you change here may be overwritten.</span></div>
+        </div>
     }
 
     <section class="mat-card" aria-labelledby="auth-title">
         <div class="mat-card__head">@Ui.Icon("lock")<h2 class="mat-card__title" id="auth-title">Authentication</h2></div>
         <div class="mat-card__body mat-stack">
             <div class="mat-form__grid">
-                <mat-field label="Name" asp-for="Name" required>
-                    <input asp-for="Name" class="mat-input" autofocus required data-msg-required="Please give the authentication a name." />
+                <mat-field label="Name" asp-for="Name" hint="Shown where a route chooses its authentication." required>
+                    <input asp-for="Name" class="mat-input" autofocus="@(errors.Count == 0)" required data-msg-required="Please give the authentication a name." />
                 </mat-field>
                 <mat-field label="Type" asp-for="Type">
-                    <select asp-for="Type" class="mat-select" id="auth-type">
+                    <select asp-for="Type" class="mat-select">
                         <option value="BasicAuth">Basic Auth (the browser's own dialog)</option>
-                        <option value="Matcad">Matcad (login page with a redirect back)</option>
+                        <option value="Matcad">Matcad login (a login page, then back)</option>
                     </select>
                 </mat-field>
             </div>
@@ -35,22 +57,28 @@
     <section class="mat-card" aria-labelledby="auth-users-title">
         <div class="mat-card__head">@Ui.Icon("users")<h2 class="mat-card__title" id="auth-users-title">Users</h2></div>
         <div class="mat-card__body mat-stack">
-            <p class="mat-muted">Leave a password empty to keep it.</p>
-            <div class="mat-table-wrap">
-                <table class="mat-table" id="basic-users">
-                    <caption class="mat-sr-only">Users of this authentication</caption>
-                    <thead><tr><th scope="col">Username</th><th scope="col">Password</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
-                    <tbody>
-                        @foreach (var u in Model.ExistingUsers)
-                        {
-                            <tr>
-                                <td data-label="Username"><input name="Usernames" value="@u.Username" class="mat-input" aria-label="Username" autocapitalize="none" autocomplete="off" spellcheck="false" /></td>
-                                <td data-label="Password"><input name="Passwords" type="password" class="mat-input" placeholder="Unchanged" aria-label="Password" autocomplete="new-password" /></td>
-                                <td class="mat-table__cell-actions"><div class="mat-table__actions"><button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-remove-row aria-label="Remove the user @u.Username" data-tip="Remove">@Ui.Icon("trash")</button></div></td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
+            <p class="mat-muted">The accounts that may sign in. Leave a password empty to keep it. Without a user nobody gets in.</p>
+            @* Not is-invalid: that would mark every field of the table; the line under it and the summary name the user. *@
+            <div class="mat-field">
+                <div class="mat-table-wrap">
+                    <table class="mat-table" id="basic-users" aria-describedby="basic-users-err">
+                        <caption class="mat-sr-only">Users of this authentication</caption>
+                        <thead><tr><th scope="col">Username</th><th scope="col">Password</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
+                        <tbody>
+                            @for (var i = 0; i < Model.ExistingUsers.Count; i++)
+                            {
+                                var u = Model.ExistingUsers[i];
+                                var saved = !string.IsNullOrEmpty(u.PasswordHash);
+                                <tr>
+                                    <td data-label="Username"><input name="Usernames" id="user-name-@i" value="@u.Username" class="mat-input" aria-label="Username" autocapitalize="none" autocomplete="off" spellcheck="false" aria-invalid="@(usersError != null && duplicates.Contains(u.Username) ? "true" : null)" aria-describedby="@(usersError != null ? "basic-users-err" : null)" /></td>
+                                    <td data-label="Password"><input name="Passwords" id="user-password-@i" type="password" class="mat-input" placeholder="@(saved ? "Unchanged" : "Type the password")" aria-label="Password of @u.Username" autocomplete="new-password" /></td>
+                                    <td class="mat-table__cell-actions"><div class="mat-table__actions"><button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-remove-row aria-label="Remove the user @u.Username" data-tip="Remove">@Ui.Icon("trash")</button></div></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <span class="mat-error" id="basic-users-err" aria-live="polite">@usersError</span>
             </div>
             <div class="mat-actions">
                 <button type="button" class="mat-btn mat-btn--secondary mat-btn--sm" data-add-row="#basic-users tbody" data-template="user-row-template">@Ui.Icon("plus")<span>Add a user</span></button>
@@ -65,7 +93,7 @@
         </div>
     </section>
 
-    <section class="mat-card" aria-labelledby="auth-login-title" data-show-if="#auth-type" data-show-value="Matcad">
+    <section class="mat-card" aria-labelledby="auth-login-title" data-show-if="#Type" data-show-value="Matcad">
         <div class="mat-card__head">@Ui.Icon("login")<h2 class="mat-card__title" id="auth-login-title">Login page</h2></div>
         <div class="mat-card__body mat-stack">
             <p class="mat-muted">
@@ -85,12 +113,39 @@
                                 <input class="mat-picker__input" asp-for="BrandColor" data-preview="color" />
                             </div>
                         </mat-field>
-                        <mat-field label="Logo address" asp-for="BrandLogo" hint="An https address, or upload an image below (up to 256 KB).">
-                            <input asp-for="BrandLogo" class="mat-input" data-preview="logo" autocapitalize="none" spellcheck="false" />
-                        </mat-field>
-                        <mat-field label="Logo upload" asp-for="LogoFile">
-                            <input asp-for="LogoFile" type="file" accept="image/*" class="mat-input" />
-                        </mat-field>
+
+                        <fieldset class="mat-field mat-fieldset">
+                            <legend class="mat-legend">Logo</legend>
+                            <div class="mat-checks mat-checks--inline">
+                                <label class="mat-check"><input type="radio" name="LogoSource" value="none" id="logo-source-none" checked="@(logoSource == "none")" /><span class="mat-check__text">The Matcad logo</span></label>
+                                <label class="mat-check"><input type="radio" name="LogoSource" value="url" id="logo-source-url" checked="@(logoSource == "url")" /><span class="mat-check__text">From an address</span></label>
+                                <label class="mat-check"><input type="radio" name="LogoSource" value="upload" id="logo-source-upload" checked="@(logoSource == "upload")" /><span class="mat-check__text">An image of its own</span></label>
+                            </div>
+                        </fieldset>
+
+                        @* Without the script both are posted: the kept image comes first, so it is never lost by accident. *@
+                        <div class="mat-field @(ErrorOf(nameof(Model.LogoFile)) != null ? "is-invalid" : null)" data-show-if="LogoSource" data-show-value="upload">
+                            @if (uploaded)
+                            {
+                                <input type="hidden" name="BrandLogo" id="logo-kept" value="@logo" />
+                            }
+                            <label class="mat-label" for="LogoFile">Image</label>
+                            <div class="mat-upload mat-upload--compact" data-upload data-max-size="256KB">
+                                <input class="mat-upload__input" type="file" id="LogoFile" name="LogoFile" accept="image/*" required="@(!uploaded)"
+                                       data-msg-required="Choose an image, or another kind of logo." aria-describedby="LogoFile-hint LogoFile-err" />
+                            </div>
+                            <span class="mat-hint" id="LogoFile-hint">@(uploaded ? "An image is saved. Choose another one to replace it." : "PNG, JPEG, GIF, WebP, SVG or ICO.")</span>
+                            <span class="mat-error" id="LogoFile-err" aria-live="polite">@ErrorOf(nameof(Model.LogoFile))</span>
+                        </div>
+
+                        <div class="mat-field @(addressError != null ? "is-invalid" : null)" data-show-if="LogoSource" data-show-value="url">
+                            <label class="mat-label" for="BrandLogo">Logo address</label>
+                            <input class="mat-input" id="BrandLogo" name="BrandLogo" value="@(uploaded ? "" : logo)" data-preview="logo" inputmode="url" autocapitalize="none" spellcheck="false"
+                                   required data-msg-required="Enter the address of the logo, or choose another kind of logo." aria-describedby="BrandLogo-hint BrandLogo-err" aria-invalid="@(addressError != null ? "true" : null)" />
+                            <span class="mat-hint" id="BrandLogo-hint">An https address, or a path on this site.</span>
+                            <span class="mat-error" id="BrandLogo-err" aria-live="polite">@addressError</span>
+                        </div>
+
                         <fieldset class="mat-field mat-fieldset">
                             <legend class="mat-legend">Logo position</legend>
                             <div class="mat-checks mat-checks--inline">
@@ -108,7 +163,7 @@
                             <div class="mat-auth__card">
                                 <div class="mat-auth__brand">
                                     <div class="mc-brand @(Model.BrandLogoLayout == "top" ? "mc-brand--top" : "")" id="preview-brand">
-                                        <img class="mc-brand__img" id="preview-logo" alt="" src="@Model.BrandLogo" hidden="@logoMissing" />
+                                        <img class="mc-brand__img" id="preview-logo" alt="" src="@(logoMissing ? null : previewLogo)" hidden="@logoMissing" />
                                         <span id="preview-logo-fallback" hidden="@(!logoMissing)">@Ui.Logo("lg")</span>
                                         <h3 id="preview-title">@(string.IsNullOrWhiteSpace(Model.BrandTitle) ? "Matcad" : Model.BrandTitle)</h3>
                                     </div>
@@ -121,6 +176,7 @@
                                 </div>
                             </div>
                         </div>
+                        <span class="mat-hint">It follows the fields as you type.</span>
                     </div>
                 </div>
             </div>

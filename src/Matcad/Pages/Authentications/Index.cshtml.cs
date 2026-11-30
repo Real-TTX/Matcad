@@ -50,7 +50,7 @@ public class IndexModel : PageModel
             Noun = "authentications",
             Total = _store.Authentications.Count,
             Matching = Items.Count,
-            Filters = [new FilterField("type", "Type", [new("BasicAuth", "Basic Auth"), new("Matcad", "Matcad")], Type)],
+            Filters = [new FilterField("type", "Type", [new("BasicAuth", "Basic Auth"), new("Matcad", "Matcad login")], Type)],
             SortOptions = [new("name", "Name"), new("type", "Type")],
             DefaultSort = "name",
             Sort = sort,

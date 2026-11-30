@@ -14,7 +14,13 @@
     <div class="mat-stack">
         @if (Model.IdentityEnabled && Model.SsoError)
         {
-            <div class="mat-alert mat-alert--warning" role="alert" id="login-sso-error">@Ui.Icon("alert")<div class="mat-alert__body">The sign-in through MatIdentity did not work, or MatIdentity cannot be reached. Sign in with your Matcad account.</div></div>
+            <div class="mat-alert mat-alert--warning" role="alert" id="login-sso-error">
+                @Ui.Icon("alert")
+                <div class="mat-alert__body">
+                    <span class="mat-alert__title">MatIdentity did not sign you in</span>
+                    <span>It did not work, or MatIdentity cannot be reached. Sign in with your Matcad account instead.</span>
+                </div>
+            </div>
         }
         @if (Model.Denied)
         {
@@ -37,15 +43,29 @@
         {
             <form method="post" class="mat-form" id="login-form" asp-route-local="1" novalidate>
                 <input type="hidden" asp-for="ReturnUrl" />
-                @if (Model.Error != null)
+                @if (Model.Throttled)
                 {
-                    <div class="mat-alert mat-alert--danger" role="alert">@Ui.Icon("alert")<div class="mat-alert__body">@Model.Error</div></div>
+                    @* Held back by the throttle: not a wrong password, but a pause (429). *@
+                    <div class="mat-alert mat-alert--warning" role="alert" id="login-throttled">
+                        @Ui.Icon("clock")
+                        <div class="mat-alert__body">
+                            <span class="mat-alert__title">Sign-in paused</span>
+                            <span>@Model.Error</span>
+                        </div>
+                    </div>
+                }
+                else if (Model.Error != null)
+                {
+                    <div class="mat-alert mat-alert--danger" role="alert" id="login-error">@Ui.Icon("x-circle")<div class="mat-alert__body">@Model.Error</div></div>
                 }
                 <mat-field label="Username or e-mail address" asp-for="Username">
                     <input asp-for="Username" class="mat-input" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus required data-msg-required="Please enter your username or e-mail address." />
                 </mat-field>
                 <mat-field label="Password" asp-for="Password">
-                    <input asp-for="Password" type="password" class="mat-input" autocomplete="current-password" required data-msg-required="Please enter your password." />
+                    <div class="mat-input-icon mat-input-icon--end">
+                        <input asp-for="Password" type="password" class="mat-input" autocomplete="current-password" required data-msg-required="Please enter your password." />
+                        <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm mat-input-icon__btn" data-password-toggle="Password" aria-pressed="false" aria-label="Show the password" data-tip="Show or hide"><icon name="eye" class="mat-toggle-on" /><icon name="eye-off" class="mat-toggle-off" /></button>
+                    </div>
                 </mat-field>
                 <div class="mat-btn-row mat-btn-row--plain">
                     <button type="submit" class="mat-btn mat-btn--primary mat-btn--block">@Ui.Icon("login")<span>Sign in</span></button>
@@ -63,7 +83,12 @@
         {
             @if (Model.ShowLocalForm)
             {
+                <p class="mc-or" aria-hidden="true">or</p>
                 <a class="mat-btn mat-btn--secondary mat-btn--block" id="login-identity" href="@Model.IdentitySignInUrl">@Ui.Icon("user-circle")<span>Sign in with MatIdentity</span></a>
+                @if (!Model.SsoError)
+                {
+                    <p class="mat-hint mat-text-center" id="login-local-hint">The Matcad account is the way in while MatIdentity cannot be reached.</p>
+                }
             }
             else
             {

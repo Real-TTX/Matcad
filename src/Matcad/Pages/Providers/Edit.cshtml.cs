@@ -22,7 +22,8 @@ public class EditModel : PageModel
     [BindProperty] public string Type { get; set; } = "netcup";
 
     public bool IsNew => Id is null or 0;
-    public string? Error { get; private set; }
+    /// <summary>The tool that manages the provider (Mattiverse), shown on the page: a change by hand may be overwritten.</summary>
+    public string? ManagedBy { get; private set; }
     /// <summary>Result of a "Test credentials" run (Ok = true/false, or null = no test for this type).</summary>
     public (bool? Ok, string Message)? TestResult { get; private set; }
     /// <summary>The type picker and the credential fields (stored secrets are never put into the page).</summary>
@@ -37,27 +38,36 @@ public class EditModel : PageModel
             var p = Stored;
             if (p == null) return RedirectToPage("Index");
             Name = p.Name;
+            ManagedBy = p.ManagedBy;
             Fields = ProviderFieldsModel.ForStored(nameof(Type), p, Type);
             Type = Fields.Type;
         }
         return Page();
     }
 
-    /// <summary>The module and the credentials of the form; a blank secret keeps the stored value.</summary>
-    private (string Module, Dictionary<string, string> Credentials, string? Error) ReadForm(ProviderConfig? stored)
+    /// <summary>The module and the credentials of the form; a blank secret keeps the stored value. A refused form comes back with what was
+    /// typed and the error at its field (the errors are this page's own: the binder's "field is required" of an empty text is dropped).</summary>
+    private (string Module, Dictionary<string, string> Credentials, bool Ok) ReadForm(ProviderConfig? stored)
     {
+        ModelState.Clear();
+        ManagedBy = stored?.ManagedBy;
         var (module, posted, error) = ProviderFieldsModel.Read(Request.Form, Type);
         Fields = ProviderFieldsModel.ForPosted(nameof(Type), Type, module, posted, stored);
-        return (module, ProviderRules.KeepStored(module, posted, stored), error);
+        if (error != null) Fields.AddReadError(error, module);
+        return (module, ProviderRules.KeepStored(module, posted, stored), error == null);
     }
 
     public async Task<IActionResult> OnPostAsync()
     {
         var stored = Stored;
         if (!IsNew && stored == null) return RedirectToPage("Index");
-        var (module, credentials, error) = ReadForm(stored);
-        if (string.IsNullOrWhiteSpace(Name)) error ??= "Please give the provider a name.";
-        if (error != null) { Error = error; return Page(); }
+        var (module, credentials, valid) = ReadForm(stored);
+        if (string.IsNullOrWhiteSpace(Name))
+        {
+            ModelState.AddModelError(nameof(Name), "Please give the provider a name.");
+            valid = false;
+        }
+        if (!valid) return Page();
 
         // A provider that another tool (Mattiverse) writes keeps its mark when it is edited by hand.
         var provider = new ProviderConfig { Id = Id ?? 0, Name = Name.Trim(), Type = module, Credentials = credentials, ManagedBy = stored?.ManagedBy };
@@ -73,8 +83,8 @@ public class EditModel : PageModel
     /// <summary>Tests the entered credentials (a field left empty uses the stored value) against the provider's API, where there is a test.</summary>
     public async Task<IActionResult> OnPostTestAsync()
     {
-        var (module, credentials, error) = ReadForm(Stored);
-        if (error != null) { Error = error; return Page(); }
+        var (module, credentials, ok) = ReadForm(Stored);
+        if (!ok) return Page();
         TestResult = await _tester.TestAsync(module, credentials);
         return Page();
     }

@@ -73,7 +73,11 @@ public sealed class AuditLog
         }
     }
 
-    public async Task<AuditPage> ListAsync(string? search, string? kind, int take, CancellationToken ct = default)
+    public Task<AuditPage> ListAsync(string? search, string? kind, int take, CancellationToken ct = default) =>
+        ListAsync(search, kind, 0, take, ct);
+
+    /// <summary>One page of the entries, newest first: <paramref name="skip"/> entries are left out before <paramref name="take"/> are read.</summary>
+    public async Task<AuditPage> ListAsync(string? search, string? kind, int skip, int take, CancellationToken ct = default)
     {
         using var scope = _scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MatcadDbContext>();
@@ -83,7 +87,7 @@ public sealed class AuditLog
         if (!string.IsNullOrWhiteSpace(search))
             q = q.Where(e => e.Subject.Contains(search) || e.Actor.Contains(search));
         var total = await q.CountAsync(ct);
-        var entries = await q.OrderByDescending(e => e.CreateDate).ThenByDescending(e => e.Id).Take(take).ToListAsync(ct);
+        var entries = await q.OrderByDescending(e => e.CreateDate).ThenByDescending(e => e.Id).Skip(Math.Max(0, skip)).Take(take).ToListAsync(ct);
         return new AuditPage(entries, total, kinds);
     }
 

@@ -34,11 +34,14 @@ public class IndexModel : PageModel
     public List<Row> Rows { get; private set; } = new();
     public List<string> Internal { get; private set; } = new();
     public DateTimeOffset? CheckedAt => _monitor.CertificatesCheckedAt;
-    public bool Checking => _monitor.CheckingCertificates;
+    /// <summary>A check runs, or was just asked for on this page (the monitor starts it a moment later).</summary>
+    public bool Checking => _monitor.CheckingCertificates || _requested;
+    private bool _requested;
     public ToolbarModel Toolbar { get; private set; } = null!;
 
     public void OnGet()
     {
+        _requested = TempData[CheckRequested] as string == "1";
         var plan = CertificatePlanner.Plan(_routes.All(), _store.Providers);
         var checks = _monitor.Certificates;
         var all = new List<Row>();
@@ -75,11 +78,14 @@ public class IndexModel : PageModel
         };
     }
 
+    /// <summary>Starts a check. The page that follows shows it as running even before the monitor has picked it up (it starts in the
+    /// background), and loads itself again until the check is done (certificates.js).</summary>
     public IActionResult OnPostCheck()
     {
-        TempData["Flash"] = _monitor.RequestCertificateCheck()
-            ? "The check is running. Reload the page in a moment."
-            : "A check is running already.";
+        _monitor.RequestCertificateCheck(); // false: one is running already, which the page shows the same way
+        TempData[CheckRequested] = "1";
         return RedirectToPage();
     }
+
+    private const string CheckRequested = "CertificateCheckRequested";
 }

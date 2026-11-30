@@ -1,0 +1,17 @@
+@model IReadOnlyList<ErrorSummaryItem>
+@*
+    The summary at the top of a form (rule FORM-03): every error the server found, each a link to its field, which shows the same message.
+    Hidden while there is none; the toolkit (data-validation-summary) writes the errors it finds before a form is sent into the same box.
+*@
+<div class="mat-alert mat-alert--danger" role="alert" data-validation-summary hidden="@(Model.Count == 0)">
+    @Ui.Icon("x-circle")
+    <div class="mat-alert__body">
+        <strong>Please check the form.</strong>
+        <ul class="mat-alert__list">
+            @foreach (var e in Model)
+            {
+                <li><a href="#@e.Id">@e.Label: @e.Message</a></li>
+            }
+        </ul>
+    </div>
+</div>
