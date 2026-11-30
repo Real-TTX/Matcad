@@ -200,7 +200,7 @@ public sealed class RouteOptionsPageTests(MatcadFactory factory) : IClassFixture
         var (_, html) = await browser.GetAsync($"/Routes/Edit?id={route.Id}");
         Assert.Matches("<input(?=[^>]*id=\"Hsts\")(?=[^>]*checked)", html);
         Assert.Contains("2001:db8::/32", html);
-        Assert.Matches(@"<details class=""mat-collapse"" open", html);
+        Assert.Matches("<input(?=[^>]*id=\"BlockExploits\")(?=[^>]*checked)", html); // the options stand in their sections, nothing folded away
     }
 
     [Fact]

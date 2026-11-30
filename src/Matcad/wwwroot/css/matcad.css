@@ -70,6 +70,20 @@
 
 /* ==== ui:routes ==== */
 /* The routes list and the route editor. */
+
+/* ---- The target of a route in the list: a second line for what belongs to it (the other upstreams, the health check, the HTTP side of a passthrough) ---- */
+.mc-route__line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-1) var(--mat-space-2); }
+.mc-route__more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-1) var(--mat-space-2); margin-top: var(--mat-space-1); }
+.mc-route__redirect { display: flex; align-items: baseline; gap: var(--mat-space-2); min-width: 0; }
+.mc-route__redirect > .mat-icon { flex: none; align-self: center; color: var(--mat-text-muted); }
+.mc-route__redirect > span { min-width: 0; overflow-wrap: anywhere; }
+
+/* ---- An editable table of the route editor (paths, headers): while it has no row, a short line says what that means instead of an empty table ---- */
+.mc-rows__empty { margin: 0; color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
+.mc-rows:not(:has(tbody > tr)) > .mat-table-wrap { display: none; }
+.mc-rows:has(tbody > tr) > .mc-rows__empty { display: none; }
+/* The row a refused save is about: its first field in the colour of the error (the message stands under the table) */
+.mc-rows .mat-input[aria-invalid="true"] { border-color: var(--mat-danger); }
 /* (end of ui:routes) */
 
 

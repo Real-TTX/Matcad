@@ -590,13 +590,15 @@ public sealed class RegionPageTests(RegionFactory factory) : IClassFixture<Regio
         Assert.Equal(["AT", "CH", "DE"], route.Region.Countries);
         var (_, list) = await browser.GetAsync("/Routes");
         Assert.Contains("answers 503 until it is", list); // the warning of the save
-        Assert.Contains("Countries: no database", list);
+        Assert.Contains("Only AT, CH, DE: no GeoIP database", list); // the rule as a visible tag, a warning while the database is missing
 
         var (_, html) = await browser.GetAsync($"/Routes/Edit?id={route.Id}");
         Assert.Matches("<input(?=[^>]*id=\"region-mode-allow\")(?=[^>]*checked)", html);
-        Assert.Contains("value=\"AT CH DE\"", html);
+        Assert.Contains("value=\"AT, CH, DE\"", html);
         Assert.Contains("https://db-ip.com", html);
-        Assert.Matches(@"<details class=""mat-collapse"" open=""open"" id=""route-access""", html);
+        Assert.Contains("data-picker=\"select\" data-multiple", html); // the countries are a picker in the Access section, not folded away
+        Assert.Contains("id=\"route-access\"", html);
+        Assert.Contains("No GeoIP database.", html);
     }
 
     [Fact]
@@ -714,8 +716,8 @@ public sealed class RegionUpdatePageTests(RegionFactory factory) : IClassFixture
         Assert.Contains("DBIP-Country-Lite", page);
         Assert.Contains("maxmind_geolocation", factory.Services.GetRequiredService<CaddyService>().BuildJson());
         var (_, list) = await browser.GetAsync("/Routes");
-        Assert.DoesNotContain("Countries: no database", list);
-        Assert.Contains("Only DE and private networks", list);
+        Assert.DoesNotContain("no GeoIP database", list);
+        Assert.Contains("Only DE</span>", list);
         Assert.Equal("DE", factory.Services.GetRequiredService<ICountryLookup>().CountryOf("81.169.145.1"));
     }
 }
