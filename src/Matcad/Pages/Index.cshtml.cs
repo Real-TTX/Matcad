@@ -120,7 +120,7 @@ public class IndexModel : PageModel
             errors.Add(new Attention("error", "globe",
                 count == 1 ? "A route with a country rule answers 503" : $"{count} routes with a country rule answer 503",
                 geo.State == GeoIpState.Missing ? "There is no GeoIP database yet: the rule cannot be checked." : $"Caddy refused the country rules: {geo.Refusal}",
-                IsAdmin ? "/Settings?tab=security" : null));
+                IsAdmin ? "/Settings?tab=region" : null));
         }
 
         // The certificates as the monitor saw them (a TLS handshake with Caddy for each).

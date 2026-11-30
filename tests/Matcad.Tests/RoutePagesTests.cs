@@ -115,7 +115,10 @@ public sealed class RoutePagesTests(RegionFactory factory) : IClassFixture<Regio
             Assert.Equal(2, Regex.Matches(html, $"class=\"mat-toc__link\" href=\"#{section}\"").Count); // beside the form and in the dialog
         }
         Assert.Contains("<nav class=\"mat-toc\" aria-label=\"On this page\" data-scrollspy>", html);
-        Assert.Matches("<div class=\"mat-topbar__actions\">\\s*<button type=\"button\" class=\"mat-btn mat-btn--ghost mat-btn--icon mat-topbar__index\" data-dialog-open=\"route-index\"", html);
+        // In the top bar after the Caddy state of the layout: the index is the last thing of the actions (SHELL-16).
+        var actions = html[html.IndexOf("<div class=\"mat-topbar__actions\">", StringComparison.Ordinal)..html.IndexOf("</header>", StringComparison.Ordinal)];
+        Assert.Matches("<button type=\"button\" class=\"mat-btn mat-btn--ghost mat-btn--icon mat-topbar__index\" data-dialog-open=\"route-index\"", actions);
+        Assert.True(actions.IndexOf("id=\"caddy-status\"", StringComparison.Ordinal) < actions.IndexOf("mat-topbar__index", StringComparison.Ordinal));
         Assert.Contains("<dialog class=\"mat-dialog mat-dialog--sm\" id=\"route-index\"", html);
         Assert.Contains("class=\"mat-btn-row mat-btn-row--sticky\"", html);
         // "Route active" is the first thing of the Host section

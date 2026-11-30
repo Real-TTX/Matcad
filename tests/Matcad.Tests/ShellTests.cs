@@ -192,7 +192,7 @@ public sealed class ShellTests(ShellFactory factory) : IClassFixture<ShellFactor
         Assert.Contains("Traffic, last 24 hours", used);
         Assert.Contains("Needs attention", used);
         Assert.Contains("A route with a country rule answers 503", used);
-        Assert.Contains("href=\"/Settings?tab=security\"", used);
+        Assert.Contains("href=\"/Settings?tab=region\"", used);
         Assert.DoesNotContain("All good", used);
     }
 }
