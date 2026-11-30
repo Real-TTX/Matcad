@@ -28,6 +28,10 @@ calls the REST API (`/api/v1`, header `X-Api-Key`). Keep those contracts: seeded
   `.cshtml` change (CSS and JS are read from disk).
 - **End to end:** the Docker stack (Caddy + Matcad) driven by Playwright with the installed Edge (see the `screenshots` skill).
   A very long path breaks the native SQLite library on Windows (`e_sqlite3`): run scratch projects from a short path.
+- **Images:** Matcad runs on `aspnet:10.0-noble-chiseled` (no shell, no tzdata: local times are UTC; `USER 0` because existing volumes and
+  the Docker socket are root's; `ASPNETCORE_HTTP_PORTS=` empty, Matcad listens on `Matcad__Port` itself) and carries no Caddy. `caddy/Dockerfile`
+  pins Caddy (`caddy:2.11.9-builder` / `caddy:2.11.9`, change both) and the modules Matcad writes JSON for (`CADDY_FIXED_MODULES`: caddy-l4
+  v0.1.3, caddy-maxmind-geolocation v1.0.3 - v1.0.2 is a broken tag). EF Core Design is `Publish="false"` (Roslyn stays out of the image).
 
 ## Map
 
@@ -39,10 +43,12 @@ src/Matcad
   Config/               JSON config (ConfigStore: immutable snapshots), RouteEditor (shared route rules), RouteGuards (rules for the access properties), RouteLocations, RouteBalancing, certificates, backup,
                         RouteBindings (the routes that are web.route bindings: bind/move/adopt/refuse, list, unbind; RouteConfig.Binding marks them)
   Data/                 EF Core context, migrations, DatabaseBootstrapper (also upgrades pre-0.6 databases)
-  MatPlatform/          the platform contract of the Mat apps: a COPY of MatPlatform 2.2 from MatDesign (tools/matplatform-copy.js) - never edit
+  MatPlatform/          the platform contract of the Mat apps: a COPY of MatPlatform 2.4 from MatDesign (tools/matplatform-copy.js) - never edit
   Platform/             MatcadPlatform (the MatApiDefinition: tiles, settings, actions, provides web.route, consumes identity.oidc (optional); de+en via o.T), MatcadIdentityUsers (MatIdentity -> local user),
                         MatcadRouteBindings (IMatBindingHandler of web.route over RouteBindings, pushes to Caddy; a refusal is MatPlatform's MatBindingRefusedException -> 400/409 at /api/bindings, the message in the Connections area)
-  Services/             Caddy config generator + admin client, login throttle, forward-auth tokens, Docker discovery, log ingest,
+  Services/             Caddy config generator + admin client, login throttle, forward-auth tokens, log ingest,
+                        Docker discovery (DockerService over DockerEngineClient: one GET containers/json on HttpClient, unix:// tcp:// http(s):// npipe://),
+                        Caddyfile import (CaddyfileAdapter = POST /adapt of the running Caddy; CaddyfileImporter maps, BuildRoute = RouteEditor.Apply),
                         ProxyMonitor / ProxyStatusService (Caddy reachability every 10 s - a Caddy that runs the bootstrap Caddyfile again (restarted, its
                         container recreated) gets the config pushed again -, certificate checks, upstream errors for the platform tiles),
                         RequestLogQueries (dashboard + statistics: pages never hold the DbContext), AuditLog (who changed what),
@@ -89,7 +95,7 @@ the consumer as `binding` (null for other routes; ADDED so Mattiverse's cleanup 
 `MatBindingRefusedException` (2.2.0): 400/409 `{"errors": {...}}` for a broker, the message in the Connections area. "Connect an app by hand" sends a name only and is
 refused that way; a request with neither host, port nor address for a consumer that has its route ("New key") answers its values unchanged (a port route its stored
 `publicHost`). The route page only deletes a port route ("managed through the API"), so an administrator sets authentication or guards on it while it is a host route. The Connections area is `/Settings/Connections` (admins; `ConnectionsAccess` = role Admin, `DataDirectory` = the data folder). It is English like Matcad's other pages:
-`UiLanguage = _ => "en"` in the AddMatPlatform options (MatPlatform 2.2.0). Never make an "en" culture for it: the image runs with `InvariantGlobalization`, where
+`UiLanguage = _ => "en"` in the AddMatPlatform options (since MatPlatform 2.2.0). Never make an "en" culture for it: the image runs with `InvariantGlobalization`, where
 `GetCultureInfo("en")` throws, while the in-memory tests have full culture data and would not notice. *Issue new* is not offered for web.route (no secret).
 
 **Route access properties** (all optional, off by default; `RouteConfig`, rules in `Config/RouteGuards.cs`, applied by `RouteEditor.Apply` for the

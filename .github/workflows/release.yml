@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 env:
-  # DNS-provider modules baked into the published Caddy + Matcad images.
+  # DNS-provider modules baked into the published Caddy image.
   # Keep in sync with .env. Add more from https://github.com/caddy-dns .
   CADDY_DNS_MODULES: >-
     github.com/caddy-dns/netcup
@@ -24,8 +24,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
       - run: dotnet test tests/Matcad.Tests --configuration Release
@@ -37,15 +37,15 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # QEMU is a safety net; the Dockerfiles cross-compile on the native runner,
       # so arm64 builds don't actually emulate.
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
 
       - name: Log in to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -62,7 +62,7 @@ jobs:
           fi
 
       - name: Build & push matcad
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: Dockerfile
@@ -70,13 +70,12 @@ jobs:
           platforms: linux/amd64,linux/arm64
           build-args: |
             VERSION=${{ steps.ver.outputs.v }}
-            CADDY_DNS_MODULES=${{ env.CADDY_DNS_MODULES }}
           tags: |
             ghcr.io/real-ttx/matcad:${{ steps.ver.outputs.v }}
             ghcr.io/real-ttx/matcad:latest
 
       - name: Build & push caddy
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ./caddy
           file: caddy/Dockerfile

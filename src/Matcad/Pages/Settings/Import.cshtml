@@ -43,6 +43,10 @@
                 {
                     <div class="mat-alert mat-alert--warning">@Ui.Icon("info")<div class="mat-alert__body">@note</div></div>
                 }
+                @foreach (var refusal in Model.Refused)
+                {
+                    <div class="mat-alert mat-alert--warning">@Ui.Icon("info")<div class="mat-alert__body">Will not be imported: @refusal</div></div>
+                }
                 @if (Model.Warnings != null)
                 {
                     <p class="mat-muted">Warnings of the adapter: <code>@Model.Warnings</code></p>

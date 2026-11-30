@@ -26,6 +26,27 @@ public class CaddyfileImporter
         string RawRemainder,
         List<string> Notes);
 
+    /// <summary>
+    /// The route an import entry becomes, built by the rules of the route page (<see cref="RouteEditor.Apply"/>) instead of taken as it
+    /// comes out of the adapter: one route Caddy refuses (a host with a placeholder, a wildcard without a DNS provider, ...) would make every
+    /// later push fail. <paramref name="providerId"/> is the DNS provider the entry gets (null: none); the authentication is set by the caller.
+    /// Returns the refusal (then <paramref name="route"/> is of no use), or null.
+    /// </summary>
+    public static string? BuildRoute(ImportRoute entry, long? providerId, out RouteConfig route)
+    {
+        var r = entry.Route;
+        var redirect = r.Upstream == null && r.FallbackUrl != null;
+        var options = RouteEditor.OptionsOf(new RouteConfig()) with
+        {
+            RedirectKeepPath = r.RedirectKeepPath,
+            RedirectKeepMethod = r.RedirectKeepMethod,
+        };
+        var form = new RouteForm(r.Host, r.Wildcard, redirect, r.Upstream, InsecureSkipVerify: false, r.FallbackUrl, r.RedirectPermanent,
+            AuthenticationId: null, providerId, AcmeEmail: null, Enabled: true, r.Name, AllowEmbedding: false, ListenPort: null, Options: options);
+        route = new RouteConfig();
+        return RouteEditor.Apply(form, route);
+    }
+
     public Plan Analyze(string adaptedJson)
     {
         var notes = new List<string>();
@@ -219,6 +240,8 @@ public class CaddyfileImporter
                         .Select(u => u["dial"]?.GetValue<string>()).FirstOrDefault(d => !string.IsNullOrEmpty(d));
                     if (dial != null)
                     {
+                        // A unix socket or a placeholder is no host:port a route can dial: keep the block raw.
+                        if (!RouteEditor.IsUpstream(dial)) return false;
                         var https = h["transport"]?["tls"] != null;
                         c.Upstream = (https ? "https://" : "http://") + dial;
                     }

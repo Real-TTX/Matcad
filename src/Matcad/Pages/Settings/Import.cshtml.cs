@@ -25,21 +25,30 @@ public class ImportModel : PageModel
     public string? Warnings { get; private set; }
     public CaddyfileImporter.Plan? Preview { get; private set; }
 
+    /// <summary>The routes of the preview the route rules refuse ("host: reason"): they are not imported.</summary>
+    public List<string> Refused { get; } = [];
+
     public void OnGet() { }
 
     public async Task<IActionResult> OnPostPreviewAsync()
     {
         if (string.IsNullOrWhiteSpace(Caddyfile)) { Error = "Please paste a Caddyfile."; return Page(); }
-        var res = await _adapter.AdaptAsync(Caddyfile);
+        var res = await _adapter.AdaptAsync(Caddyfile, HttpContext.RequestAborted);
         if (res.Json == null) { Error = res.Error; return Page(); }
         Warnings = res.Warnings;
         Preview = _importer.Analyze(res.Json);
+        foreach (var ir in Preview.Routes)
+        {
+            // Any id stands for the provider: it is known only once the import stored it.
+            var error = CaddyfileImporter.BuildRoute(ir, ir.ProviderName is null ? null : long.MaxValue, out _);
+            if (error != null) Refused.Add($"{ir.Route.Host}: {error}");
+        }
         return Page();
     }
 
     public async Task<IActionResult> OnPostApplyAsync()
     {
-        var res = await _adapter.AdaptAsync(Caddyfile);
+        var res = await _adapter.AdaptAsync(Caddyfile, HttpContext.RequestAborted);
         if (res.Json == null) { Error = res.Error; return Page(); }
         var plan = _importer.Analyze(res.Json);
         var actor = User.GetUserId();
@@ -61,25 +70,28 @@ public class ImportModel : PageModel
         }
 
         var existingHosts = _store.Routes.Select(r => r.Host).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var refused = new List<string>();
         int imported = 0, skipped = 0;
         foreach (var ir in plan.Routes)
         {
-            if (existingHosts.Contains(ir.Route.Host)) { skipped++; continue; }
+            long? providerId = ir.ProviderName != null && providerIdByType.TryGetValue(ir.ProviderName, out var pid) ? pid : null;
+            var error = CaddyfileImporter.BuildRoute(ir, providerId, out var route);
+            if (error != null) { refused.Add($"{ir.Route.Host}: {error}"); continue; }
+            if (existingHosts.Contains(route.Host)) { skipped++; continue; }
 
+            // The authentication only for a route that is imported (the rules above do not look at it).
             if (ir.BasicUsers.Count > 0)
             {
                 var auth = new AuthenticationConfig
                 {
-                    Name = $"Import: {ir.Route.Host}", Type = AuthType.BasicAuth, Users = ir.BasicUsers
+                    Name = $"Import: {route.Host}", Type = AuthType.BasicAuth, Users = ir.BasicUsers
                 };
                 _store.UpsertAuthentication(auth, actor);
-                ir.Route.AuthenticationId = auth.Id;
+                route.AuthenticationId = auth.Id;
             }
-            if (ir.ProviderName != null && providerIdByType.TryGetValue(ir.ProviderName, out var pid))
-                ir.Route.ProviderId = pid;
 
-            _store.UpsertRoute(ir.Route, actor);
-            existingHosts.Add(ir.Route.Host);
+            _store.UpsertRoute(route, actor);
+            existingHosts.Add(route.Host);
             imported++;
         }
 
@@ -100,10 +112,11 @@ public class ImportModel : PageModel
             }
         }
 
-        var (ok, error) = await _caddy.ApplyAsync();
+        var refusedNote = refused.Count == 0 ? "" : $" Not imported (the route rules refuse them): {string.Join("; ", refused)}.";
+        var (ok, pushError) = await _caddy.ApplyAsync();
         TempData[ok ? "Flash" : "FlashError"] =
-            $"Imported {imported} route(s), skipped {skipped} (host already exists)." + rawNote +
-            (ok ? "" : $" Caddy push failed: {error}");
+            $"Imported {imported} route(s), skipped {skipped} (host already exists)." + refusedNote + rawNote +
+            (ok ? "" : $" Caddy push failed: {pushError}");
         return RedirectToPage("/Routes/Index");
     }
 

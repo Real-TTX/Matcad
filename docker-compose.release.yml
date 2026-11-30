@@ -12,7 +12,6 @@ services:
       dockerfile: Dockerfile
       args:
         VERSION: ${MATCAD_VERSION:-0.0.0}
-        CADDY_DNS_MODULES: ${CADDY_DNS_MODULES:-github.com/caddy-dns/netcup}
     image: matcad:${MATCAD_VERSION:-latest}
     depends_on:
       - caddy

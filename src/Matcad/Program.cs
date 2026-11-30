@@ -58,6 +58,7 @@ builder.Services.AddSingleton<CaddyService>();
 builder.Services.AddSingleton<DnsCredentialTester>();
 builder.Services.AddSingleton<LogBroadcaster>();
 builder.Services.AddHostedService<LogIngestService>();
+builder.Services.AddSingleton<DockerEngineClient>();
 builder.Services.AddSingleton<DockerService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DockerService>());
 builder.Services.AddSingleton<ProxyMonitor>();

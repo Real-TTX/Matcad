@@ -89,7 +89,8 @@ lose the YAML-in-your-head part.
 
 **Getting your config in**
 - **Caddyfile import**: paste a Caddyfile, preview what maps to routes / providers /
-  auth, and keep anything unmappable as raw passthrough
+  auth, and keep anything unmappable as raw passthrough (the running Caddy reads the
+  Caddyfile, so it has to be reachable; routes are checked like on the route page)
 - **Docker discovery**: turn running containers into routes via labels
 - **Backup / restore** in Matcad's own format, plus a raw Caddy-JSON escape hatch
 
@@ -378,6 +379,9 @@ Docker socket read-only into the `matcad` service:
       - /var/run/docker.sock:/var/run/docker.sock:ro
 ```
 
+The endpoint (Settings) is `unix:///var/run/docker.sock` by default; `tcp://host:2375`
+reaches a Docker socket proxy instead (Matcad only lists containers: `CONTAINERS=1`).
+
 ## Ports and volumes
 
 | | |
@@ -445,7 +449,7 @@ docker run -d -p 4433:4433 -v matcad-data:/data \
 ### Platform API and sign-in through MatIdentity
 
 Matcad speaks the platform contract of the Mat apps (MatDesign `docs/PLATFORM.md`,
-shared code in `src/Matcad/MatPlatform/`, a copy of MatPlatform 2.2.0, contract 2), next to the
+shared code in `src/Matcad/MatPlatform/`, a copy of MatPlatform 2.4.0, contract 2), next to the
 engine API above, which does not change:
 
 | Endpoint | Access | What |
@@ -571,10 +575,11 @@ always gets in with its password.
 
 ## How it is built
 
-- **matcad**: ASP.NET Core 10 (Razor Pages), UI on port 4433. Configuration is
+- **matcad**: ASP.NET Core 10 (Razor Pages), UI on port 4433, on the chiseled .NET image (no shell). Configuration is
   stored as **JSON**, its own state (users, sessions, request logs) in **SQLite**
   (EF Core migrations, PascalCase names) - both on the data volume.
-- **caddy**: a custom build (via `xcaddy`) with the DNS modules and caddy-l4 (TLS passthrough) compiled in. Matcad
+- **caddy**: a custom build (via `xcaddy`, Caddy 2.11.9) with the DNS modules, caddy-l4 (TLS passthrough) and
+  caddy-maxmind-geolocation compiled in, at pinned versions. Matcad
   generates the full Caddy JSON config and pushes it through the **admin API** on
   every change and at startup, so Caddy always reflects the UI.
 - Caddy writes JSON access logs to a shared volume; Matcad tails them into SQLite
@@ -596,8 +601,10 @@ always gets in with its password.
 - Caddy admin (dev only): <http://localhost:2019/config/>
 - Tests: `dotnet test tests/Matcad.Tests` (unit tests plus the whole app started in memory)
 
-The set of DNS modules compiled into both images lives once in `.env`
+The set of DNS modules compiled into the Caddy image lives once in `.env`
 (`CADDY_DNS_MODULES`); add more from <https://github.com/caddy-dns> and rebuild.
+The Caddyfile import asks that Caddy (`POST /adapt` of its admin API), so the
+Matcad image needs no Caddy of its own.
 
 ## Branches and versioning
 
