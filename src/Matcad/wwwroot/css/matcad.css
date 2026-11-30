@@ -57,3 +57,27 @@
 @media (pointer: coarse) {
   .mat-input, .mat-select, .mat-textarea, .mat-picker__trigger { font-size: max(16px, 1rem); }
 }
+
+/* ==== ui:shell ==== */
+/* The shell, the dashboard and the live log. */
+/* (end of ui:shell) */
+
+
+/* ==== ui:statistics ==== */
+/* The statistics page. */
+/* (end of ui:statistics) */
+
+
+/* ==== ui:routes ==== */
+/* The routes list and the route editor. */
+/* (end of ui:routes) */
+
+
+/* ==== ui:settings ==== */
+/* Settings, users and the setup wizard. */
+/* (end of ui:settings) */
+
+
+/* ==== ui:pages ==== */
+/* Authentications, certificates, DNS providers, the audit log, account, sign-in and portal. */
+/* (end of ui:pages) */
