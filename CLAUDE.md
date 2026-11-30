@@ -305,7 +305,7 @@ and one line (`PageSub`), lists as toolbar / table / actions below (`_Toolbar` p
 row under them (Save, Back, space, Delete), confirmations with `data-confirm`, dependent fields with `data-show-if`, every `td` with
 `data-label` (rows become cards on a phone), icons from the sprite (`@Ui.Icon("name")` or `<icon name="..." />`; a test checks the names).
 No inline styles, scripts or event handlers and no colour literals: what is Matcad's own lives in `css/matcad.css` with the prefix `mc-`
-and in small page scripts (`route-edit.js`, `authentication-edit.js`). Phone width (390 px) must work; inputs are 16 px on touch
+and in small page scripts (`route-edit.js`, `authentication-edit.js`, `statistics.js`: the times of the chart in the browser's zone). Phone width (390 px) must work; inputs are 16 px on touch
 screens (no zoom on focus); do not disable pinch zoom. The login portal is served on the protected host, where Caddy proxies only
 `/auth/*`: `_PortalLayout` loads the toolkit from `/auth/ui/` and `matcad.css` from `/auth/css/`, and takes its colour from the
 authentication (`data-accent="custom"`).
