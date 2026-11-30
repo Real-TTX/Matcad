@@ -145,6 +145,34 @@ public sealed class LogCaddyConfigTests : IDisposable
     }
 
     [Fact]
+    public void The_redirect_to_https_of_a_route_that_is_not_logged_is_not_logged_either()
+    {
+        _store.UpsertRoute(new RouteConfig { Host = "*.quiet.example.com", Wildcard = true, Upstream = "a:1", NoLog = true }, null);
+        _store.UpsertRoute(new RouteConfig { Host = "app.quiet.example.com", Upstream = "b:1" }, null);
+        _store.UpsertRoute(new RouteConfig { Host = "loud.example.com", Upstream = "c:1" }, null);
+
+        var routes = Servers(Build())["matcad"]!["routes"]!.AsArray();
+        var skip = routes.Single(r => r!["match"]?[0]?["protocol"]?.GetValue<string>() == "http" && IsLogSkip(r["handle"]![0]));
+        var redirect = routes.Single(r => r!["match"]?[0]?["protocol"]?.GetValue<string>() == "http" && r["handle"]![0]!["status_code"]?.GetValue<int>() == 308);
+
+        // The mark comes first and is not terminal (the redirect still answers); a logged name below the quiet wildcard keeps its line.
+        Assert.True(routes.IndexOf(skip) < routes.IndexOf(redirect));
+        Assert.Null(skip!["terminal"]);
+        Assert.Equal(["*.quiet.example.com"], skip["match"]![0]!["host"]!.AsArray().Select(h => h!.GetValue<string>()));
+        Assert.Equal(["app.quiet.example.com", "loud.example.com"], skip["match"]![0]!["not"]![0]!["host"]!.AsArray().Select(h => h!.GetValue<string>()));
+    }
+
+    [Fact]
+    public void Without_a_route_that_is_not_logged_there_is_no_mark_before_the_redirect()
+    {
+        _store.UpsertRoute(new RouteConfig { Host = "loud.example.com", Upstream = "c:1" }, null);
+
+        var routes = Servers(Build())["matcad"]!["routes"]!.AsArray();
+
+        Assert.DoesNotContain(routes, r => IsLogSkip(r!["handle"]![0]));
+    }
+
+    [Fact]
     public void The_plain_http_side_of_a_passthrough_route_that_is_not_logged_skips_the_log_too()
     {
         _store.UpsertRoute(new RouteConfig

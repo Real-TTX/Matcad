@@ -64,6 +64,12 @@ public class CaddyConfigGenerator
         // answered plain HTTP themselves. ACME HTTP-01 challenges are answered by the server before any route; unknown hosts are not in
         // the list and reach the unknown-host answer; the login portal (/auth/*) is on the same hosts and moves to HTTPS with them.
         var tlsHosts = ordered.Select(r => r.Host).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        // A route that is not logged is not logged on its way to HTTPS either: the redirect is shared by all hosts, so the hosts of such routes
+        // are marked first (a logged name of its own below a wildcard that is not logged keeps its line).
+        var noLogHosts = ordered.Where(r => r.NoLog).Select(r => r.Host).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (noLogHosts.Count > 0)
+            httpRoutes.Add(BuildHttpLogSkipRoute(noLogHosts,
+                ordered.Where(r => !r.NoLog && !r.Wildcard).Select(r => r.Host).Distinct(StringComparer.OrdinalIgnoreCase).ToList()));
         if (tlsHosts.Count > 0)
             httpRoutes.Add(BuildHttpsRedirect(tlsHosts));
         foreach (var r in ordered)
@@ -424,6 +430,16 @@ public class CaddyConfigGenerator
         ["match"] = new[] { new Dictionary<string, object?> { ["host"] = new[] { host }, ["path"] = new[] { path } } },
         ["handle"] = new[] { LogSkip() }
     };
+
+    /// <summary>Marks plain HTTP to the hosts of routes that are not logged, before the shared redirect to HTTPS; not terminal, the redirect
+    /// still answers. <paramref name="loggedHosts"/> (exact names of logged routes) are left out, in case a wildcard that is not logged covers them.</summary>
+    private static Dictionary<string, object?> BuildHttpLogSkipRoute(List<string> hosts, List<string> loggedHosts)
+    {
+        var match = new Dictionary<string, object?> { ["host"] = hosts, ["protocol"] = "http" };
+        if (loggedHosts.Count > 0)
+            match["not"] = new[] { new Dictionary<string, object?> { ["host"] = loggedHosts } };
+        return new Dictionary<string, object?> { ["match"] = new[] { match }, ["handle"] = new[] { LogSkip() } };
+    }
 
     private const string GuardInvalid = "Matcad: the access guard of this route is invalid, so the route is not served.";
 
