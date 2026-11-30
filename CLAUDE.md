@@ -54,14 +54,19 @@ src/Matcad
                         Caddyfile import (CaddyfileAdapter = POST /adapt of the running Caddy; CaddyfileImporter maps, BuildRoute = RouteEditor.Apply),
                         ProxyMonitor / ProxyStatusService (Caddy reachability every 10 s with one small request, `GET {admin}/id/matcad-main/listen`
                         (`CaddyService.ProbeAsync`; the main server has `"@id": "matcad-main"`): 404 = Caddy runs another config (the bootstrap Caddyfile
-                        again: restarted, its container recreated) and gets the config pushed again -, certificate checks, upstream errors for the platform tiles),
+                        again: restarted, its container recreated) and gets the config pushed again -, certificate checks (every 6 h, "Check now", and
+                        once the plan has a certificate without a result and stayed the same for 30 s (`SettleTime`, `NewCertificatesDue`); a problem
+                        after the first or such a check is looked at again after 2, 10 and 30 min; the result per certificate of the plan is `CheckOf`
+                        (a wildcard by `*.domain`), and a row without one says "Not checked yet" on the certificates page and in the dashboard's
+                        figure - both count the same rows, `Certificates.IndexModel.RowsOf`), upstream errors for the platform tiles),
                         RequestLogQueries (dashboard + statistics: pages never hold the DbContext), AuditLog (who changed what),
                         UpstreamHealthService (health checks of the routes for the routes list),
                         GeoIpDatabase (the country database: file, checks, ICountryLookup) + GeoIpUpdateService (its monthly download)
   Pages/                Razor Pages; Shared/ has the layouts (_Layout app, _PlainLayout sign-in/setup, _PortalLayout login portal) and _Toolbar;
                         Settings/Connections = <mat-connections /> (the Connections area of MatPlatform); Settings/Index = the tabs (_Settings<Tab> partials),
                         Settings/Users = the list of the users, Settings/User = one user
-  Controls/             Ui (icons, logo), tag helpers (<icon>, <mat-field>, <mat-form-buttons>), ToolbarModel, PagerModel (+ the `_Pager` partial), ErrorSummaryItem (+ `_ErrorSummary`), BrandAccent, ShellUi (the frame's state from memory), RouteUi
+  Controls/             Ui (icons, logo), tag helpers (<icon>, <mat-field>, <mat-form-buttons>), ToolbarModel, PagerModel (+ the `_Pager` partial), ErrorSummaryItem (+ `_ErrorSummary`), BrandAccent, ShellUi (the frame's state from memory), RouteUi,
+                        AuthTypes (the words for the kinds of authentication), FailClosed (why a route answers 503), HostText (host names that break only after a dot)
   wwwroot/              matui/ (the toolkit, a copy), css/matcad.css, js/*.js, sw.js, offline.html, manifest.webmanifest, img/
 tests/Matcad.Tests
 ```
@@ -73,7 +78,8 @@ object and save only after validation (a rejected form must not change stored st
 
 **Security:** fail closed (a route that names a missing authentication, one of a type this version does not know (the API, the
 authentication page and a restore refuse it; `type: BasicAuth or Matcad`) or a basic auth without users answers 503, never open;
-a Docker container with an unknown `matcad.auth` label is not published). Sign-in is throttled per client, per account and client,
+a Docker container with an unknown `matcad.auth` label is not published; saving a Basic Auth without users that active routes use warns that
+they answer 503, and a new user without a password, which is left out, is named in the warning). Sign-in is throttled per client, per account and client,
 and per account (`LoginAttemptTracker`, 429 when held back): the client counter first (a client over its limit books no account keys),
 keys are SHA-256 of the login cut to 256 characters, an IPv6 client counts by its /64 (`ClientOf`), the store is bounded (100 000 keys, expired
 ones pruned at most once a minute, then a tenth: never a counter over its limit inside its window, client and account-on-client keys before
@@ -253,10 +259,13 @@ and Settings -> Region only, like `BlockedIps`). Things to keep true:
 - `CaddyService.PushAsync` clears the refusal and pushes; a refusal whose body names `maxmind_geolocation` (a matcad-caddy image without the
   module, a file Caddy cannot open) is marked and the config pushed again without the matchers: those routes answer 503, every other change
   deploys, and the next push tries again (a fixed setup recovers by itself).
-- `GeoIpUpdateService`: only while something needs the database (`LogCountries`, a default, a route rule); at the start, every 6 h, after a save
-  that needs it (`RequestCheck`) and "Update now". DB-IP Country Lite (CC BY 4.0: the link "IP geolocation by DB-IP" wherever it is used)
+- `GeoIpUpdateService`: only while something needs the database (`LogCountries`, a default, a route rule); at the start, every 6 h, after any
+  change of the config while it is needed and there is no file (`ConfigStore.Changed` -> `RequestCheck`: a page, the API, a binding, a restored
+  backup - the restore also says so in a `FlashWarn`, a backup carries no database) and "Update now". DB-IP Country Lite (CC BY 4.0: the link "IP geolocation by DB-IP" wherever it is used)
   `https://download.db-ip.com/free/dbip-country-lite-{yyyy-MM}.mmdb.gz`, this UTC month, on 404 the previous one; `Matcad:GeoIpUrl` replaces the
   address, empty = downloads off (air-gapped: place country-YYYY-MM.mmdb yourself; the next check pushes it). More than 100 MB is refused (also unpacked).
+  One download has 5 minutes, its body included (`DownloadTimeout`; `HttpClient.Timeout` ends at the headers, a silently stalled body would hold
+  every later check and "Update now" until the restart).
 - Lookups (`ICountryLookup` = `GeoIpDatabase.CountryOf`, MaxMind.Db with `FileAccessMode.Memory`, the reader swapped when the file changes): null
   unless `LogCountries` or a rule needs it, a mapped IPv6 address as IPv4, any error null. `/api/health` has a `geoip` check: degraded while a rule of
   an enabled route has no usable database or Caddy refused it.
@@ -331,6 +340,8 @@ the rule ids such as SHELL-08 are in `MatDesign/src/MatDesign.Core/RuleBook.cs`)
 (`matui.css`, `matui.js`, `matui.boot.js`, `matui-icons.svg`, with its `matui.manifest.json` and `CHANGELOG.md`); `scripts/update-matui.ps1`
 fetches a newer one (all six files) from a running MatDesign, then look at every page.
 The only colour Matcad chooses is the accent: `data-app="matcad"` on `<html>` (`#2f6feb`, set in `matui.css`, kept in `Ui.App.Accent`).
+The menu shows `Ui.App.Tagline` ("Caddy with automatic HTTPS") on one line: it has to fit the compact menu (157 px at 12 px). The kinds of
+authentication have one name on every page, `Controls/AuthTypes` ("Basic Auth", "Matcad login"), never the enum names.
 Pages use only toolkit classes (`mat-*`): flat surfaces, a breadcrumb above every page (`ViewData["Crumbs"] = Crumbs.Of(...)`), a title
 and one line (`PageSub`), lists as toolbar / table / actions below (`_Toolbar` partial, `ToolbarModel`), the name cell `mat-table__primary` (a record card on a phone), `mat-empty--first` on "nothing yet", a long list paged by `_Pager` (`?page=` read with `PagerModel.PageOf`, never bound: Razor Pages keeps the route value `page`), a table with groups (the routes by domain) as `tbody.mat-group` with a folding heading and the add row last (LIST-16), forms as cards with the button
 row under them (Save, Back, space, Delete), confirmations with `data-confirm`, dependent fields with `data-show-if`, every `td` with
