@@ -31,9 +31,14 @@ public partial class EditModel : PageModel
     [BindProperty] public string BrandLogo { get; set; } = "";
     [BindProperty] public string BrandLogoLayout { get; set; } = "left";
     [BindProperty] public IFormFile? LogoFile { get; set; }
+    /// <summary>Where the logo comes from on the page (none, url or upload). Only the page uses it: the server reads <see cref="BrandLogo"/> and
+    /// <see cref="LogoFile"/>, and the field of the other choices is disabled, so it posts nothing.</summary>
+    [BindProperty] public string? LogoSource { get; set; }
 
     public bool IsNew => Id is null or 0;
-    public string? Error { get; private set; }
+    /// <summary>The tool that manages the authentication (Mattiverse): a change by hand may be overwritten.</summary>
+    public string? ManagedBy { get; private set; }
+    /// <summary>The rows of the users table. A row without a hash is not saved yet: its password has to be typed (again).</summary>
     public List<BasicAuthUser> ExistingUsers { get; private set; } = new();
 
     public IActionResult OnGet()
@@ -42,7 +47,7 @@ public partial class EditModel : PageModel
         {
             var a = _store.Authentications.FirstOrDefault(x => x.Id == Id);
             if (a == null) return RedirectToPage("Index");
-            Name = a.Name; Type = a.Type; ExistingUsers = a.Users;
+            Name = a.Name; Type = a.Type; ExistingUsers = a.Users; ManagedBy = a.ManagedBy;
             BrandTitle = a.BrandTitle; BrandColor = a.BrandColor; BrandText = a.BrandText; BrandLogo = a.BrandLogo;
             BrandLogoLayout = string.IsNullOrWhiteSpace(a.BrandLogoLayout) ? "left" : a.BrandLogoLayout;
         }
@@ -53,20 +58,22 @@ public partial class EditModel : PageModel
     {
         var existing = IsNew ? null : _store.Authentications.FirstOrDefault(x => x.Id == Id);
         if (!IsNew && existing == null) return RedirectToPage("Index");
-
-        if (string.IsNullOrWhiteSpace(Name)) return Fail("Name is required.");
-        // The form binds a number too: a type nobody knows would leave its routes without a login.
-        if (!Enum.IsDefined(Type)) return Fail("Choose Basic Auth or Matcad login.");
+        ManagedBy = existing?.ManagedBy;
 
         // Both Basic Auth and Matcad keep their login accounts in Users. A blank password keeps the existing one.
         var previous = (existing?.Users ?? new()).ToDictionary(u => u.Username, u => u.PasswordHash, StringComparer.OrdinalIgnoreCase);
+
+        if (string.IsNullOrWhiteSpace(Name)) return Fail(previous, nameof(Name), "Please give the authentication a name.");
+        // The form binds a number too: a type nobody knows would leave its routes without a login.
+        if (!Enum.IsDefined(Type)) return Fail(previous, nameof(Type), "Choose Basic Auth or Matcad login.");
+
         var users = new List<BasicAuthUser>();
         for (var i = 0; i < Usernames.Count; i++)
         {
             var name = Usernames[i]?.Trim();
             if (string.IsNullOrEmpty(name)) continue;
             if (users.Any(u => u.Username.Equals(name, StringComparison.OrdinalIgnoreCase)))
-                return Fail($"The username '{name}' is listed twice.");
+                return Fail(previous, UsersField, $"The username '{name}' is listed twice.");
 
             var password = i < Passwords.Count ? Passwords[i] : null;
             string hash;
@@ -80,8 +87,8 @@ public partial class EditModel : PageModel
         var auth = new AuthenticationConfig { Id = existing?.Id ?? 0, Name = Name.Trim(), Type = Type, Users = users, ManagedBy = existing?.ManagedBy };
         if (Type == AuthType.Matcad)
         {
-            var brandError = await ApplyBranding(auth);
-            if (brandError != null) return Fail(brandError);
+            var (field, brandError) = await ApplyBranding(auth);
+            if (brandError != null) return Fail(previous, field, brandError);
         }
 
         _store.UpsertAuthentication(auth, User.GetUserId());
@@ -89,10 +96,14 @@ public partial class EditModel : PageModel
         return RedirectToPage("Index");
     }
 
-    private async Task<string?> ApplyBranding(AuthenticationConfig auth)
+    /// <summary>The key of an error about the users table as a whole (a name listed twice).</summary>
+    public const string UsersField = nameof(Usernames);
+
+    /// <summary>Checks and copies the branding of the login page; an error names the field it is about.</summary>
+    private async Task<(string Field, string? Error)> ApplyBranding(AuthenticationConfig auth)
     {
         var color = BrandColor?.Trim() ?? "";
-        if (color.Length > 0 && !HexColor().IsMatch(color)) return "The accent colour must look like #2f6feb.";
+        if (color.Length > 0 && !HexColor().IsMatch(color)) return (nameof(BrandColor), "The accent colour must look like #2f6feb.");
 
         auth.BrandTitle = BrandTitle?.Trim() ?? "";
         auth.BrandText = BrandText?.Trim() ?? "";
@@ -102,25 +113,28 @@ public partial class EditModel : PageModel
         if (LogoFile is not { Length: > 0 })
         {
             var logo = BrandLogo?.Trim() ?? ""; // a URL, or the kept data URI (a hidden field carries it)
-            if (!IsLogoAddress(logo)) return "The logo must be an http(s) address, a path on this site or an uploaded image.";
+            if (!IsLogoAddress(logo)) return (nameof(BrandLogo), "The logo must be an http(s) address, a path on this site or an uploaded image.");
             auth.BrandLogo = logo;
-            return null;
+            return (nameof(BrandLogo), null);
         }
-        if (LogoFile.Length > MaxLogoBytes) return "Logo is too large (max 256 KB).";
-        if (!LogoTypes.Contains(LogoFile.ContentType, StringComparer.OrdinalIgnoreCase)) return "The logo must be a PNG, JPEG, GIF, WebP, SVG or ICO image.";
+        if (LogoFile.Length > MaxLogoBytes) return (nameof(LogoFile), "Logo is too large (max 256 KB).");
+        if (!LogoTypes.Contains(LogoFile.ContentType, StringComparer.OrdinalIgnoreCase)) return (nameof(LogoFile), "The logo must be a PNG, JPEG, GIF, WebP, SVG or ICO image.");
 
         using var memory = new MemoryStream();
         await LogoFile.CopyToAsync(memory);
         auth.BrandLogo = $"data:{LogoFile.ContentType};base64,{Convert.ToBase64String(memory.ToArray())}";
-        return null;
+        return (nameof(LogoFile), null);
     }
 
-    /// <summary>Shows the form again with the rows the user had (passwords have to be typed again).</summary>
-    private IActionResult Fail(string message)
+    /// <summary>Shows the form again with what was typed and the error at its field. The rows of the users table come back; a password
+    /// has to be typed again (it is never sent back), and a row that is not saved yet says so.</summary>
+    private IActionResult Fail(Dictionary<string, string> previous, string field, string message)
     {
-        Error = message;
+        // Only the error of this page: the implicit "field is required" of an empty optional text (a nullable-unaware binder) is no error here.
+        ModelState.Clear();
+        ModelState.AddModelError(field, message);
         ExistingUsers = Usernames.Where(u => !string.IsNullOrWhiteSpace(u))
-            .Select(u => new BasicAuthUser { Username = u.Trim() }).ToList();
+            .Select(u => new BasicAuthUser { Username = u.Trim(), PasswordHash = previous.GetValueOrDefault(u.Trim()) ?? "" }).ToList();
         return Page();
     }
 

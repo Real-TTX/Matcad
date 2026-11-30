@@ -4,15 +4,22 @@
     ViewData["Title"] = "Error";
     Layout = "_PlainLayout";
 }
+@* The card of the sign-in page (SHELL-11): the logo, what happened, and the way back. *@
 <div class="mat-auth__card">
-    <div class="mat-empty">
-        <span class="mat-empty__icon">@Ui.Icon("alert")</span>
-        <h1 class="mat-empty__title">Something went wrong</h1>
-        <p>The request could not be processed.</p>
-        @if (Model.RequestId != null)
-        {
-            <p class="mat-muted mat-mono mat-text-break">Request id: @Model.RequestId</p>
-        }
-        <a asp-page="/Index" class="mat-btn mat-btn--primary">@Ui.Icon("home")<span>Back to the dashboard</span></a>
+    <div class="mat-auth__brand">
+        @Ui.Logo("lg")
+        <span class="mat-pill mat-pill--error">Error</span>
+        <h1>Something went wrong</h1>
+        <p class="mat-muted">Matcad could not finish the request. Try it again, or go back to the dashboard.</p>
+    </div>
+    @if (Model.RequestId != null)
+    {
+        <dl class="mat-kv">
+            <dt>Request id</dt>
+            <dd class="mat-mono mat-text-break">@Model.RequestId</dd>
+        </dl>
+    }
+    <div class="mat-btn-row mat-btn-row--plain">
+        <a asp-page="/Index" class="mat-btn mat-btn--primary mat-btn--block">@Ui.Icon("home")<span>Back to the dashboard</span></a>
     </div>
 </div>

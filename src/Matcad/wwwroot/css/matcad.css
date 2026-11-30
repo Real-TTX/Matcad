@@ -80,4 +80,15 @@
 
 /* ==== ui:pages ==== */
 /* Authentications, certificates, DNS providers, the audit log, account, sign-in and portal. */
+
+/* The state of a certificate: the pill says it in a word, the error of the check stands under it in full. */
+.mc-cert-state { display: flex; flex-direction: column; align-items: flex-start; gap: var(--mat-space-1); min-width: min(14rem, 100%); }
+
+/* "or" between the local sign-in and the one through MatIdentity: a line on each side. */
+.mc-or { display: flex; align-items: center; gap: var(--mat-space-3); color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
+.mc-or::before, .mc-or::after { content: ""; flex: 1 1 0; border-top: 1px solid var(--mat-border); }
+
+/* The login portal of a browser that is signed in already: who it is, then the way out. */
+.mc-session { display: flex; align-items: center; gap: var(--mat-space-3); padding: var(--mat-space-3) var(--mat-space-4); background: var(--mat-surface-2); border: 1px solid var(--mat-border); border-radius: var(--mat-radius); min-width: 0; }
+.mc-session__text { display: flex; flex-direction: column; min-width: 0; }
 /* (end of ui:pages) */

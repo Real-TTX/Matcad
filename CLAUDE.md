@@ -58,7 +58,7 @@ src/Matcad
                         GeoIpDatabase (the country database: file, checks, ICountryLookup) + GeoIpUpdateService (its monthly download)
   Pages/                Razor Pages; Shared/ has the layouts (_Layout app, _PlainLayout sign-in/setup, _PortalLayout login portal) and _Toolbar;
                         Settings/Connections = <mat-connections /> (the Connections area of MatPlatform)
-  Controls/             Ui (icons, logo), tag helpers (<icon>, <mat-field>, <mat-form-buttons>), ToolbarModel, BrandAccent
+  Controls/             Ui (icons, logo), tag helpers (<icon>, <mat-field>, <mat-form-buttons>), ToolbarModel, PagerModel (+ the `_Pager` partial), ErrorSummaryItem (+ `_ErrorSummary`), BrandAccent
   wwwroot/              matui/ (the toolkit, a copy), css/matcad.css, js/*.js, sw.js, offline.html, manifest.webmanifest, img/
 tests/Matcad.Tests
 ```
@@ -301,13 +301,13 @@ the rule ids such as SHELL-08 are in `MatDesign/src/MatDesign.Core/RuleBook.cs`)
 `matui.boot.js`, `matui-icons.svg`); `scripts/update-matui.ps1` fetches a newer one from a running MatDesign, then look at every page.
 The only colour Matcad chooses is the accent: `data-app="matcad"` on `<html>` (`#2f6feb`, set in `matui.css`, kept in `Ui.App.Accent`).
 Pages use only toolkit classes (`mat-*`): flat surfaces, a breadcrumb above every page (`ViewData["Crumbs"] = Crumbs.Of(...)`), a title
-and one line (`PageSub`), lists as toolbar / table / actions below (`_Toolbar` partial, `ToolbarModel`), a table with groups (the routes by domain) as `tbody.mat-group` with a folding heading and the add row last (LIST-16), forms as cards with the button
+and one line (`PageSub`), lists as toolbar / table / actions below (`_Toolbar` partial, `ToolbarModel`), the name cell `mat-table__primary` (a record card on a phone), `mat-empty--first` on "nothing yet", a long list paged by `_Pager` (`?page=` read with `PagerModel.PageOf`, never bound: Razor Pages keeps the route value `page`), a table with groups (the routes by domain) as `tbody.mat-group` with a folding heading and the add row last (LIST-16), forms as cards with the button
 row under them (Save, Back, space, Delete), confirmations with `data-confirm`, dependent fields with `data-show-if`, every `td` with
 `data-label` (rows become cards on a phone), icons from the sprite (`@Ui.Icon("name")` or `<icon name="..." />`; a test checks the names).
 No inline styles, scripts or event handlers and no colour literals: what is Matcad's own lives in `css/matcad.css` with the prefix `mc-`
-and in small page scripts (`route-edit.js`, `authentication-edit.js`). Phone width (390 px) must work; inputs are 16 px on touch
+and in small page scripts (`route-edit.js`, `authentication-edit.js`, `certificates.js`). A refused form returns the page (never TempData + redirect) with the error at its field and the summary at the top (`_ErrorSummary`); clear the binder's own "field is required" first (`ModelState.Clear()`), it is no message of the page. Phone width (390 px) must work; inputs are 16 px on touch
 screens (no zoom on focus); do not disable pinch zoom. The login portal is served on the protected host, where Caddy proxies only
-`/auth/*`: `_PortalLayout` loads the toolkit from `/auth/ui/` and `matcad.css` from `/auth/css/`, and takes its colour from the
+`/auth/*`: `_PortalLayout` loads the toolkit from `/auth/ui/` and `matcad.css` from `/auth/css/` with `?v=<app version>` (immutable caching by `KeepVersioned`), and takes its colour from the
 authentication (`data-accent="custom"`).
 
 **PWA:** `sw.js` caches static files only (the toolkit included) and serves `offline.html`, which uses the toolkit too; it never

@@ -41,7 +41,16 @@
 
   // ------------------------------------------------------------------ editable table rows
   // <button data-add-row="#table tbody" data-template="row-template-id"> appends a copy of the <template>;
-  // <button data-remove-row> inside a row removes it.
+  // <button data-remove-row> inside a row removes it. The focus never falls to the top of the page (A11Y-09): after a removal it goes to
+  // the first field of the next row, else of the row before, else to the button that adds a row to that table.
+
+  function firstField(row) { return row ? row.querySelector('input:not([type="hidden"]), select, textarea, button') : null; }
+
+  function addButtonFor(body) {
+    return $$('[data-add-row]').filter(function (b) {
+      try { return $(b.getAttribute('data-add-row')) === body; } catch (err) { return false; }
+    })[0] || null;
+  }
 
   document.addEventListener('click', function (e) {
     var add = e.target.closest('[data-add-row]');
@@ -55,7 +64,18 @@
       }
     }
     var remove = e.target.closest('[data-remove-row]');
-    if (remove) { remove.closest('tr').remove(); }
+    if (remove) {
+      var row = remove.closest('tr');
+      if (!row) { return; }
+      var rowBody = row.parentNode;
+      var next = firstField(row.nextElementSibling) || firstField(row.previousElementSibling);
+      row.remove();
+      var target = next || addButtonFor(rowBody);
+      if (target) { target.focus(); }
+      // the form changed: an automatic refresh after a reconnect must not throw that away (told by the form itself, which every listener can take)
+      var form = rowBody.closest('form');
+      if (form) { form.dispatchEvent(new Event('input', { bubbles: true })); }
+    }
   });
 
   // ------------------------------------------------------------------ connection state

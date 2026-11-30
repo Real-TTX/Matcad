@@ -19,6 +19,23 @@ public class ProviderFieldsModel
     /// <summary>Rows of the custom type: the key, the value to show (only what was just typed) and whether a value is stored.</summary>
     public List<(string Key, string Value, bool Saved)> CustomRows { get; set; } = new();
 
+    /// <summary>The id of the custom module field and of the custom credentials table (they carry the errors of <see cref="ProviderRules.Check"/>).</summary>
+    public const string CustomModuleId = "custom-module", CustomCredentialsId = "custom-creds";
+
+    /// <summary>Errors shown at their field (rule FORM-03), keyed by the id of the control: the type picker, <see cref="CustomModuleId"/> or
+    /// <see cref="CustomCredentialsId"/>.</summary>
+    public Dictionary<string, string> Errors { get; } = new();
+
+    public string? ErrorFor(string id) => Errors.GetValueOrDefault(id);
+
+    /// <summary>Puts an error of <see cref="Read"/> at the field it is about: the type picker, the module name or the credentials of a custom module.</summary>
+    public void AddReadError(string error, string module)
+    {
+        var field = Type != ProviderTypes.CustomId ? TypeFieldName
+            : ProviderRules.Check(module, []) != null ? CustomModuleId : CustomCredentialsId;
+        Errors[field] = error;
+    }
+
     /// <summary>The fields for a stored provider: non-secret values shown, secrets only marked as saved.</summary>
     public static ProviderFieldsModel ForStored(string typeFieldName, ProviderConfig? provider, string fallbackType)
     {

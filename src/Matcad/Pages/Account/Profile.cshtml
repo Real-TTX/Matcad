@@ -2,52 +2,103 @@
 @model Matcad.Pages.Account.ProfileModel
 @{
     ViewData["Title"] = "Account";
-    ViewData["PageSub"] = "How you sign in, and your password.";
+    ViewData["PageSub"] = "Who you are in Matcad, your password, and how you sign in.";
     ViewData["Crumbs"] = Crumbs.Of(("Account", null));
     ViewData["Width"] = "narrow";
+
+    // An account that MatIdentity created has no password of its own; one that must choose a new password always gets the fields.
+    var passwordFields = Model.HasPassword || Model.MustChange;
+    var errors = ErrorSummaryItem.From(ViewData.ModelState,
+        (nameof(Model.Username), "Username", "Username"), (nameof(Model.Email), "Email", "E-mail address"),
+        (nameof(Model.CurrentPassword), "CurrentPassword", "Current password"), (nameof(Model.NewPassword), "NewPassword", "New password"),
+        (nameof(Model.ConfirmPassword), "ConfirmPassword", "New password again"));
+
+    var (identityTone, identityState, identityText) = (Model.IdentityLinked, Model.IdentityEnabled) switch
+    {
+        (true, true) => ("ok", "Connected", "Sign in with MatIdentity opens this account."),
+        (true, false) => ("plain", "Not in use", "The account is connected, but Matcad does not sign in through MatIdentity at the moment."),
+        (false, true) => ("plain", "Not connected", "Sign in through MatIdentity once with the e-mail address of this account to connect it."),
+        _ => ("plain", "Not set up", "Matcad does not sign in through MatIdentity."),
+    };
 }
 
 <form method="post" class="mat-form" novalidate>
     @if (Model.MustChange)
     {
-        <div class="mat-alert mat-alert--warning" role="alert">@Ui.Icon("alert")<div class="mat-alert__body"><strong>Choose your own password.</strong> Please set it before you go on.</div></div>
+        <div class="mat-alert mat-alert--warning" role="alert">@Ui.Icon("alert")<div class="mat-alert__body"><span class="mat-alert__title">Choose your own password.</span><span>Please set it before you go on.</span></div></div>
     }
-    @if (Model.Error != null)
-    {
-        <div class="mat-alert mat-alert--danger" role="alert">@Ui.Icon("x-circle")<div class="mat-alert__body">@Model.Error</div></div>
-    }
+    <partial name="_ErrorSummary" model="errors" />
 
     <section class="mat-card" aria-labelledby="account-title">
         <div class="mat-card__head">@Ui.Icon("user")<h2 class="mat-card__title" id="account-title">Your account</h2></div>
-        <div class="mat-card__body">
+        <div class="mat-card__body mat-stack">
             <div class="mat-form__grid">
                 <mat-field label="Username" asp-for="Username" hint="Signs you in, like your e-mail address." required>
                     <input asp-for="Username" class="mat-input" autocomplete="username" autocapitalize="none" spellcheck="false" required data-msg-required="Please enter a username." />
                 </mat-field>
-                <mat-field label="E-mail address" asp-for="Email" hint="Optional.">
+                <mat-field label="E-mail address" asp-for="Email" hint="Optional. Also signs you in.">
                     <input asp-for="Email" type="email" class="mat-input" autocomplete="email" autocapitalize="none" data-msg-type="Please enter an address like name@example.com." />
                 </mat-field>
             </div>
+            <dl class="mat-kv">
+                <dt>Role</dt>
+                <dd>@(Model.Role == UserRole.Admin ? "Administrator" : "User")</dd>
+            </dl>
         </div>
     </section>
 
     <section class="mat-card" aria-labelledby="password-title">
         <div class="mat-card__head">@Ui.Icon("key")<h2 class="mat-card__title" id="password-title">Password</h2></div>
         <div class="mat-card__body">
-            <div class="mat-form__grid">
-                @if (!Model.MustChange)
-                {
-                    <mat-field label="Current password" asp-for="CurrentPassword" class="mat-field--full">
-                        <input asp-for="CurrentPassword" type="password" class="mat-input" autocomplete="current-password" />
+            @if (passwordFields)
+            {
+                <div class="mat-form__grid">
+                    @if (!Model.MustChange)
+                    {
+                        <mat-field label="Current password" asp-for="CurrentPassword" hint="Only needed for a new password." class="mat-field--full">
+                            <input asp-for="CurrentPassword" type="password" class="mat-input" autocomplete="current-password" />
+                        </mat-field>
+                    }
+                    <mat-field label="New password" asp-for="NewPassword" hint="@(Model.MustChange ? "At least 8 characters." : "At least 8 characters. Leave it empty to keep the current one.")" required="@Model.MustChange">
+                        <input asp-for="NewPassword" type="password" class="mat-input" autocomplete="new-password" />
                     </mat-field>
-                }
-                <mat-field label="New password" asp-for="NewPassword" hint="At least 8 characters. Leave it empty to keep the current one." required="@Model.MustChange">
-                    <input asp-for="NewPassword" type="password" class="mat-input" autocomplete="new-password" />
-                </mat-field>
-                <mat-field label="New password again" asp-for="ConfirmPassword" required="@Model.MustChange">
-                    <input asp-for="ConfirmPassword" type="password" class="mat-input" autocomplete="new-password" />
-                </mat-field>
-            </div>
+                    <mat-field label="New password again" asp-for="ConfirmPassword" required="@Model.MustChange">
+                        <input asp-for="ConfirmPassword" type="password" class="mat-input" autocomplete="new-password" />
+                    </mat-field>
+                </div>
+            }
+            else
+            {
+                <p class="mat-muted" id="profile-no-password">This account has no password of its own: you sign in through MatIdentity, and your password is kept there.</p>
+            }
+        </div>
+    </section>
+
+    <section class="mat-card mat-card--flush" aria-labelledby="signin-title">
+        <div class="mat-card__head">@Ui.Icon("login")<h2 class="mat-card__title" id="signin-title">How you sign in</h2></div>
+        <div class="mat-card__body">
+            <ul class="mat-itemlist mat-itemlist--lines-inset" aria-labelledby="signin-title">
+                <li class="mat-item mat-item--wrap">
+                    <div class="mat-item__main">
+                        <span class="mat-item__lead"><span class="mat-item__tile @(Model.HasPassword ? "mat-item__tile--ok" : null)">@Ui.Icon("key")</span></span>
+                        <span class="mat-item__body">
+                            <span class="mat-item__title">Matcad password</span>
+                            <span class="mat-item__text">@(Model.HasPassword ? "Username or e-mail address and password on the Matcad sign-in page." : "This account cannot sign in with a password of Matcad.")</span>
+                        </span>
+                        <span class="mat-item__end"><span class="mat-pill @(Model.HasPassword ? "mat-pill--ok" : "mat-pill--plain")">@(Model.HasPassword ? "Set" : "None")</span></span>
+                    </div>
+                </li>
+                <li class="mat-item mat-item--wrap" id="profile-identity">
+                    <div class="mat-item__main">
+                        <span class="mat-item__lead"><span class="mat-item__tile @(identityTone == "ok" ? "mat-item__tile--ok" : null)">@Ui.Icon("user-circle")</span></span>
+                        <span class="mat-item__body">
+                            <span class="mat-item__title">MatIdentity</span>
+                            <span class="mat-item__text">@identityText</span>
+                        </span>
+                        <span class="mat-item__end"><span class="mat-pill mat-pill--@identityTone">@identityState</span></span>
+                    </div>
+                </li>
+            </ul>
         </div>
     </section>
 

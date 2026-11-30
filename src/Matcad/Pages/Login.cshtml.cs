@@ -44,6 +44,9 @@ public class LoginModel : PageModel
     [BindProperty(SupportsGet = true)] public string? ReturnUrl { get; set; }
     public string? Error { get; private set; }
 
+    /// <summary>The attempt was held back by the throttle (the answer is 429): the page says to wait, not that the password was wrong.</summary>
+    public bool Throttled { get; private set; }
+
     /// <summary><c>?local=1</c>: the local form even with MatIdentity.</summary>
     public bool Local { get; private set; }
 
@@ -113,6 +116,7 @@ public class LoginModel : PageModel
         if (_attempts.Begin(Scope, login, HttpContext.ClientIp(), knownDevice) is not { } attempt)
         {
             Error = "Too many failed attempts. Please wait a few minutes and try again.";
+            Throttled = true;
             Response.StatusCode = StatusCodes.Status429TooManyRequests;
             return Page();
         }

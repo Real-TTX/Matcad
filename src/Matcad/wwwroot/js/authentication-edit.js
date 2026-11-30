@@ -1,5 +1,7 @@
 /* The login page branding of an authentication: the preview follows the fields while they change.
-   The accent re-colours the preview alone, like a free colour does the page of the toolkit: the text on it is white or dark, whichever reads better. */
+   The accent re-colours the preview alone, like a free colour does the page of the toolkit: the text on it is white or dark, whichever reads better.
+   The logo is the Matcad logo, an address or an image of its own (LogoSource); the upload of the toolkit keeps the real file input, so its change event
+   says when a file was chosen or removed. */
 (function () {
   'use strict';
 
@@ -12,8 +14,10 @@
   var color = field('color');
   var logoUrl = field('logo');
   var logoFile = $('LogoFile');
+  var logoKept = $('logo-kept');
   var logoImg = $('preview-logo');
   var logoFallback = $('preview-logo-fallback');
+  var fileData = '';
 
   function luminance(hex) {
     var v = [1, 3, 5].map(function (i) {
@@ -45,7 +49,17 @@
     source.addEventListener('input', function () { target.textContent = source.value.trim() || fallback; });
   }
 
-  function applyLogo(src) {
+  // The logo the login page would show for the chosen kind: nothing (the Matcad logo), the address, or the chosen or the saved image.
+  function currentLogo() {
+    var chosen = document.querySelector('input[name="LogoSource"]:checked');
+    var kind = chosen ? chosen.value : 'none';
+    if (kind === 'url') { return logoUrl ? logoUrl.value.trim() : ''; }
+    if (kind === 'upload') { return fileData || (logoKept ? logoKept.value : ''); }
+    return '';
+  }
+
+  function applyLogo() {
+    var src = currentLogo();
     if (src) { logoImg.src = src; logoImg.hidden = false; logoFallback.hidden = true; }
     else { logoImg.removeAttribute('src'); logoImg.hidden = true; logoFallback.hidden = false; }
   }
@@ -60,15 +74,21 @@
   Array.prototype.forEach.call(document.querySelectorAll('input[name="BrandLogoLayout"]'), function (r) {
     r.addEventListener('change', function () { $('preview-brand').classList.toggle('mc-brand--top', r.value === 'top' && r.checked); });
   });
-
-  logoUrl.addEventListener('input', function () { applyLogo(logoUrl.value.trim()); });
-  logoFile.addEventListener('change', function () {
-    var file = logoFile.files && logoFile.files[0];
-    if (!file) { applyLogo(logoUrl.value.trim()); return; }
-    var reader = new FileReader();
-    reader.onload = function (e) { applyLogo(e.target.result); };
-    reader.readAsDataURL(file);
+  Array.prototype.forEach.call(document.querySelectorAll('input[name="LogoSource"]'), function (r) {
+    r.addEventListener('change', applyLogo);
   });
 
+  if (logoUrl) { logoUrl.addEventListener('input', applyLogo); }
+  if (logoFile) {
+    logoFile.addEventListener('change', function () {
+      var file = logoFile.files && logoFile.files[0];
+      if (!file) { fileData = ''; applyLogo(); return; }
+      var reader = new FileReader();
+      reader.onload = function (e) { fileData = e.target.result; applyLogo(); };
+      reader.readAsDataURL(file);
+    });
+  }
+
   applyColor();
+  applyLogo();
 })();
