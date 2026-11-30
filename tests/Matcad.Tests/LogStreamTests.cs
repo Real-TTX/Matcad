@@ -152,7 +152,7 @@ public sealed class LogStreamTests(LiveLogFactory factory) : IClassFixture<LiveL
         var caddy = JsonDocument.Parse(factory.Services.GetRequiredService<CaddyService>().BuildJson()).RootElement;
         Assert.False(caddy.GetProperty("logging").GetProperty("logs").TryGetProperty("access", out _));
 
-        var (_, html) = await browser.GetAsync("/Settings");
+        var (_, html) = await browser.GetAsync("/Settings?tab=logs");
         Assert.Matches("<input(?=[^>]*id=\"RequestLogEnabled\")(?![^>]*checked)[^>]*>", html);
         Assert.Matches("<input(?=[^>]*id=\"LiveLogEnabled\")(?![^>]*checked)[^>]*>", html);
         Assert.Contains("form=\"clear-request-log\"", html);
@@ -171,7 +171,7 @@ public sealed class LogStreamTests(LiveLogFactory factory) : IClassFixture<LiveL
             await db.SaveChangesAsync();
         }
         var browser = await SignedInAsync("log-admin", UserRole.Admin);
-        var (_, page) = await browser.GetAsync("/Settings");
+        var (_, page) = await browser.GetAsync("/Settings?tab=logs");
         Assert.Matches("data-confirm=\"Delete all [1-9][0-9,.]* stored requests", page);
 
         var response = await browser.PostFormAsync("/Settings", "/Settings?handler=ClearRequestLog", new());

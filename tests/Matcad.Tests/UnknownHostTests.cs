@@ -182,10 +182,15 @@ public sealed class UnknownHostPageTests(MatcadFactory factory) : IClassFixture<
 
         var response = await browser.PostFormAsync("/Settings", "/Settings", Form(mode, redirect));
 
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        // The form comes back as it was sent, with the reason at the field; nothing was saved.
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("drop", Store.Settings.UnknownHost);
         Assert.Equal("", Store.Settings.UnknownHostRedirect);
-        var (_, html) = await browser.GetAsync("/Settings");
-        Assert.Contains("Unknown hosts:", html);
+        var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
+        Assert.Contains("Nothing was saved. Please check the form.", html);
+        var field = mode == "teapot" ? "UnknownHost" : "UnknownHostRedirect";
+        Assert.Matches($"<div[^>]*class=\"mat-field is-invalid\"[^>]*>\\s*<label class=\"mat-label\" for=\"{field}\"", html);
+        Assert.Contains($"href=\"#{field}\"", html);
+        if (redirect.Length > 0) Assert.Contains($"value=\"{redirect}\"", html);
     }
 }

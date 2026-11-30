@@ -1,0 +1,140 @@
+@model Matcad.Pages.Settings.IndexModel
+@inject Matcad.Services.GeoIpDatabase Geo
+@inject Matcad.Services.GeoIpUpdateService GeoUpdate
+@{
+    var geo = Geo.Status;
+    // A–Z by name; the Å of Åland sorts with the A.
+    var countries = Countries.Names.OrderBy(c => c.Value.Replace('Å', 'A'), StringComparer.Ordinal).ToList();
+}
+
+<section class="mat-card" aria-labelledby="geoip-title">
+    <div class="mat-card__head">
+        @Ui.Icon("database")<h2 class="mat-card__title" id="geoip-title">GeoIP database</h2>
+        @switch (geo.State)
+        {
+            case Matcad.Services.GeoIpState.Loaded: <span class="mat-pill mat-pill--ok">Loaded</span> break;
+            case Matcad.Services.GeoIpState.Refused: <span class="mat-pill mat-pill--error">Refused by Caddy</span> break;
+            default: <span class="mat-pill mat-pill--warn">Missing</span> break;
+        }
+    </div>
+    <div class="mat-card__body mat-stack">
+        <p class="mat-muted">The countries of IP addresses, for the country rules of the routes and the countries in the log. Fetched once a month while something needs it.</p>
+        @if (geo.State == Matcad.Services.GeoIpState.Refused)
+        {
+            <div class="mat-alert mat-alert--danger" role="alert">@Ui.Icon("x-circle")<div class="mat-alert__body">Caddy refused the country rules, so routes with a rule answer 503. Is the Caddy image current (it needs the GeoIP module) and does it see the folder below? Caddy said: <code>@geo.Refusal</code></div></div>
+        }
+        <dl class="mat-kv">
+            @if (geo.File != null)
+            {
+                @* What only a file has: without one these rows would all say "-". *@
+                <dt>File</dt><dd class="mat-mono mat-text-break">@geo.File</dd>
+                <dt>Source</dt><dd>@(geo.DatabaseType ?? "-")</dd>
+                <dt>Built</dt><dd>@if (geo.BuildDate is { } built) { @Ui.LocalTime(built, "date") } else { <text>-</text> }</dd>
+                <dt>Size</dt><dd class="mat-mono">@(geo.Size is { } size ? $"{size / 1048576.0:0.0} MB" : "-")</dd>
+                <dt>Last update</dt><dd>@if (geo.Written is { } written) { @Ui.LocalTime(written.UtcDateTime) } else { <text>-</text> }</dd>
+            }
+            else
+            {
+                <dt>File</dt><dd class="mat-muted">None yet: routes with a country rule answer 503 until there is one.</dd>
+            }
+            <dt>Last check</dt>
+            <dd>
+                @if (geo.LastCheck is { } check) { @Ui.LocalTime(check.UtcDateTime) } else { <text>Not yet</text> }
+                @if (geo.LastError != null) { <span class="mat-pill mat-pill--warn">@Ui.Icon("alert")Problem</span> <span class="mat-muted mat-text-break">@geo.LastError</span> }
+            </dd>
+            @if (geo.Problem != null)
+            {
+                <dt>Not used</dt><dd class="mat-muted mat-text-break">@geo.Problem</dd>
+            }
+            <dt>Folder</dt><dd class="mat-mono mat-text-break">@geo.Folder</dd>
+            <dt>Downloads</dt><dd class="mat-mono mat-text-break">@(GeoUpdate.DownloadsEnabled ? GeoUpdate.UrlTemplate : "Off: place country-YYYY-MM.mmdb in the folder")</dd>
+        </dl>
+        <p class="mat-hint"><a href="https://db-ip.com">IP geolocation by DB-IP</a> (CC BY 4.0).</p>
+    </div>
+    <div class="mat-card__foot">
+        <form method="post" asp-page-handler="GeoIpUpdate" novalidate>
+            <button type="submit" class="mat-btn mat-btn--secondary mat-btn--sm">@Ui.Icon("refresh")<span>Update now</span></button>
+        </form>
+    </div>
+</section>
+
+<form method="post" asp-page-handler="Region" class="mat-form" novalidate>
+    <partial name="_SettingsErrors" />
+
+    <section class="mat-card" aria-label="Region settings">
+        <div class="mat-card__body">
+            <div class="mat-form__section">
+                <div class="mat-form__section-head">
+                    <h2 class="mat-fs-lg">Default country rule</h2>
+                    <p>For every route without a rule of its own, Docker and port routes included.</p>
+                </div>
+                <div class="mat-stack">
+                    <fieldset class="mat-field mat-fieldset">
+                        <legend class="mat-legend">Rule</legend>
+                        <div class="mat-choices">
+                            <label class="mat-choice">
+                                <input type="radio" asp-for="DefaultRegionMode" value="off" id="default-region-off" />
+                                <span class="mat-choice__text"><strong>No rule</strong><small>Every country</small></span>
+                            </label>
+                            <label class="mat-choice">
+                                <input type="radio" asp-for="DefaultRegionMode" value="allow" id="default-region-allow" />
+                                <span class="mat-choice__text"><strong>Only these countries</strong><small>Every other one gets 403</small></span>
+                            </label>
+                            <label class="mat-choice">
+                                <input type="radio" asp-for="DefaultRegionMode" value="block" id="default-region-block" />
+                                <span class="mat-choice__text"><strong>All but these countries</strong><small>These get 403</small></span>
+                            </label>
+                        </div>
+                        @if (ViewContext.ViewData.ModelState.TryGetValue("DefaultRegionMode", out var modeState) && modeState.Errors.Count > 0)
+                        {
+                            <span class="mat-error" aria-live="polite">@modeState.Errors[0].ErrorMessage</span>
+                        }
+                    </fieldset>
+                    <div class="mat-stack" data-show-if="#default-region-allow" data-show-value="allow,block">
+                        <mat-field label="Countries" asp-for="DefaultRegionCountriesText" hint="The country of the address Caddy sees: behind another proxy or a NAT it is the one of the proxy.">
+                            <div class="mat-picker" data-picker="select" data-multiple data-search data-clearable data-sep=" " data-placeholder="Choose countries">
+                                <input class="mat-picker__input" asp-for="DefaultRegionCountriesText" autocomplete="off" />
+                                <div class="mat-picker__options" hidden>
+                                    @foreach (var (code, name) in countries)
+                                    {
+                                        <button type="button" class="mat-picker__option" data-value="@code">@name (@code)</button>
+                                    }
+                                </div>
+                            </div>
+                        </mat-field>
+                        <div class="mat-setting">
+                            <label class="mat-setting__text" for="DefaultRegionAllowPrivate"><strong>Always allow private networks</strong><small>LAN, VPN and Docker: private, loopback, CGNAT and link-local addresses have no country.</small></label>
+                            <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="DefaultRegionAllowPrivate" /><span class="mat-switch__track"></span><span class="mat-sr-only">Always allow private networks</span></label>
+                        </div>
+                    </div>
+                    <div class="mat-alert mat-alert--info">
+                        @Ui.Icon("info")
+                        <div class="mat-alert__body">
+                            <strong>Not covered:</strong> the system route (the Matcad host, so that a rule cannot lock you out: give a route of your own for that host a rule)
+                            and TLS passthrough routes with their plain HTTP and the catch-all (Caddy does not see their requests).
+                            @if (Model.RoutesWithOwnRule > 0)
+                            {
+                                <text>@(Model.RoutesWithOwnRule == 1 ? "1 route has a rule of its own, which wins" : $"{Model.RoutesWithOwnRule} routes have rules of their own, which win") over this one.</text>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mat-form__section">
+                <div class="mat-form__section-head">
+                    <h2 class="mat-fs-lg">Log</h2>
+                    <p>The countries of the requests in the statistics.</p>
+                </div>
+                <div class="mat-setting">
+                    <label class="mat-setting__text" for="LogCountries"><strong>Countries in the log</strong><small>The country of each request, looked up in the GeoIP database, in the log and the statistics.</small></label>
+                    <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="LogCountries" /><span class="mat-switch__track"></span><span class="mat-sr-only">Countries in the log</span></label>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <mat-form-buttons>
+        <button type="submit" class="mat-btn mat-btn--primary">@Ui.Icon("save")<span>Save</span></button>
+    </mat-form-buttons>
+</form>

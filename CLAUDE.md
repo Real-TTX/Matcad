@@ -57,7 +57,8 @@ src/Matcad
                         UpstreamHealthService (health checks of the routes for the routes list),
                         GeoIpDatabase (the country database: file, checks, ICountryLookup) + GeoIpUpdateService (its monthly download)
   Pages/                Razor Pages; Shared/ has the layouts (_Layout app, _PlainLayout sign-in/setup, _PortalLayout login portal) and _Toolbar;
-                        Settings/Connections = <mat-connections /> (the Connections area of MatPlatform)
+                        Settings/Connections = <mat-connections /> (the Connections area of MatPlatform); Settings/Index = the tabs (_Settings<Tab> partials),
+                        Settings/Users = the list of the users, Settings/User = one user
   Controls/             Ui (icons, logo), tag helpers (<icon>, <mat-field>, <mat-form-buttons>), ToolbarModel, BrandAccent
   wwwroot/              matui/ (the toolkit, a copy), css/matcad.css, js/*.js, sw.js, offline.html, manifest.webmanifest, img/
 tests/Matcad.Tests
@@ -192,7 +193,7 @@ that chain's first handler): in `BuildRoute`, the `/auth/*` route of the host, t
 guard are not logged either. HTTPS of a passthrough route is never logged (Caddy does not see it).
 
 **Request log and live log** (`MatcadSettings.RequestLogEnabled` = store the requests, `LiveLogEnabled` = the live stream; both default true,
-missing keys = true; Settings -> General only, `/api/v1/settings` keeps its shape). `CaddyConfigGenerator`: `logging.logs.default` ALWAYS
+missing keys = true; Settings -> Logs only, `/api/v1/settings` keeps its shape). `CaddyConfigGenerator`: `logging.logs.default` ALWAYS
 excludes `admin.api` and `http.log.access.matcad` (else Caddy's stderr repeats every access line unfiltered, secrets included, and the admin poll
 of every 10 s); only when one log is on: the `access` logger (`roll_keep` 1, the header-dropping filter encoder, keys sorted) and
 `logs.default_logger_name` on `matcad` AND every `port_<n>` server; with both off no server names a logger. The system route has a non-terminal
@@ -279,6 +280,17 @@ Real check: `docker build caddy/`, run it with the admin API published, Matcad l
 General only, `/api/v1/settings` keeps its shape): a route without matcher that `CaddyService.BuildNode` appends AFTER the merge of the extra
 JSON (its routes would be hidden otherwise). Only plain HTTP and names with a certificate get there; for others the TLS handshake fails. An
 invalid stored redirect target falls back to the 404 page; a restored backup is sanitised (`BackupRestore.SanitizeSettings`).
+
+**Settings pages:** `/Settings?tab=` general | caddy | logs | region | docker | backup; the tabs are links (`nav.mat-tabs`, `aria-current`;
+`js/settings.js` scrolls the current one into view on a phone), only the
+tab shown is drawn (`Pages/Settings/_Settings<Tab>.cshtml`) and loaded (the live and generated config only on caddy, and only while `ProxyMonitor`
+does not find Caddy unreachable; the count of the stored requests only on logs). Old links: `tab=system` is backup, `tab=users` redirects to the
+list `/Settings/Users` (edit: `/Settings/User`), `tab=certificates` to `/Certificates`. One save routine (`SaveAsync`) takes every settings field a
+form SENDS (the default handler, `Caddy`, `Raw`, `Logs`); a field not sent keeps the stored value (a hidden `data-show-if` field is disabled and not
+sent). A refused form returns `Page()` with the errors at the fields and the summary (`_SettingsErrors`), saves nothing and keeps what was typed;
+the binder's own ModelState notes are dropped first (a non-nullable string counts as required for it, so `""` would read as an error; only a number
+that is no number stays). Repush, ClearRequestLog, GeoIpUpdate, LoadExample and RerunSetup are forms of their own; a refused restore still
+redirects with the reason at the top (a chosen file cannot be kept). The setup wizard (`Pages/Setup.cshtml`) is the toolkit's `mat-wizard`, one page per step.
 
 **Migrations at startup:** `MigrationLock.ReleaseStaleAsync` deletes a row left in `__EFMigrationsLock` by a process stopped while it migrated
 (EF Core 10 would wait for it forever); `DatabaseBootstrapper` calls it before `MigrateAsync` and logs a warning. Matcad is the only process on its

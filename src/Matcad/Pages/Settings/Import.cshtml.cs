@@ -28,20 +28,28 @@ public class ImportModel : PageModel
     /// <summary>The routes of the preview the route rules refuse ("host: reason"): they are not imported.</summary>
     public List<string> Refused { get; } = [];
 
+    /// <summary>A route of the preview and what the import will do with it: refused (the reason), skipped (its host exists) or imported.</summary>
+    public sealed record PreviewRow(CaddyfileImporter.ImportRoute Entry, string? Refusal, bool Exists);
+
+    public List<PreviewRow> Rows { get; } = [];
+
     public void OnGet() { }
 
     public async Task<IActionResult> OnPostPreviewAsync()
     {
-        if (string.IsNullOrWhiteSpace(Caddyfile)) { Error = "Please paste a Caddyfile."; return Page(); }
+        ModelState.Clear(); // the check below is the one that counts (the binder calls a non-nullable string required, in its own words)
+        if (string.IsNullOrWhiteSpace(Caddyfile)) { ModelState.AddModelError(nameof(Caddyfile), "Please paste a Caddyfile."); return Page(); }
         var res = await _adapter.AdaptAsync(Caddyfile, HttpContext.RequestAborted);
         if (res.Json == null) { Error = res.Error; return Page(); }
         Warnings = res.Warnings;
         Preview = _importer.Analyze(res.Json);
+        var existingHosts = _store.Routes.Select(r => r.Host).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var ir in Preview.Routes)
         {
             // Any id stands for the provider: it is known only once the import stored it.
-            var error = CaddyfileImporter.BuildRoute(ir, ir.ProviderName is null ? null : long.MaxValue, out _);
+            var error = CaddyfileImporter.BuildRoute(ir, ir.ProviderName is null ? null : long.MaxValue, out var route);
             if (error != null) Refused.Add($"{ir.Route.Host}: {error}");
+            Rows.Add(new PreviewRow(ir, error, error == null && existingHosts.Contains(route.Host)));
         }
         return Page();
     }

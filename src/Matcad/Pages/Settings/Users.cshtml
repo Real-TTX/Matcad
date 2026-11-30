@@ -1,0 +1,93 @@
+@page
+@model Matcad.Pages.Settings.UsersModel
+@{
+    ViewData["Title"] = "Users";
+    ViewData["PageSub"] = "The accounts that can sign in to Matcad.";
+    ViewData["Crumbs"] = Crumbs.Of(("Settings", "/Settings"), ("Users", null));
+    var tools = Model.Toolbar.SearchActive || Model.Toolbar.ActiveFilters > 0;
+}
+
+<div class="mat-list">
+    <partial name="_Toolbar" model="Model.Toolbar" />
+
+    @if (Model.Items.Count == 0)
+    {
+        if (tools)
+        {
+            <div class="mat-empty">
+                <span class="mat-empty__icon">@Ui.Icon("search")</span>
+                <div class="mat-empty__title">Nothing matches</div>
+                <p>Change the search or the filter, or reset them.</p>
+                <a class="mat-btn mat-btn--primary" asp-page="Users">@Ui.Icon("refresh")<span>Reset the tools</span></a>
+            </div>
+        }
+        else
+        {
+            <div class="mat-empty mat-empty--first">
+                <span class="mat-empty__icon">@Ui.Icon("users")</span>
+                <div class="mat-empty__title">No users yet</div>
+                <p>A user signs in to Matcad with a name or e-mail address and a password.</p>
+                <a class="mat-btn mat-btn--primary" asp-page="User">@Ui.Icon("plus")<span>Add the first user</span></a>
+            </div>
+        }
+    }
+    else
+    {
+        <div class="mat-table-wrap">
+            <table class="mat-table">
+                <caption class="mat-sr-only">Users</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">User</th>
+                        <th scope="col">Role</th>
+                        <th scope="col">Sign-in</th>
+                        <th scope="col" class="mat-hide-sm">E-mail</th>
+                        <th scope="col" class="mat-hide-sm">Created</th>
+                        <th scope="col"><span class="mat-sr-only">Actions</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var u in Model.Items)
+                    {
+                        var (local, matIdentity) = Matcad.Pages.Settings.UsersModel.SignInOf(u);
+                        var admin = u.Role == UserRole.Admin;
+                        <tr>
+                            <td class="mat-table__primary" data-label="User">
+                                <div class="mat-table__name mat-row">
+                                    <a asp-page="User" asp-route-id="@u.Id">@u.Username</a>
+                                    @if (u.Id == Model.Me) { <span class="mat-tag">You</span> }
+                                </div>
+                            </td>
+                            <td data-label="Role">
+                                <div class="mat-row">
+                                    @if (admin) { <span class="mat-pill mat-pill--accent">Admin</span> }
+                                    else { <span class="mat-pill mat-pill--plain">User</span> }
+                                    @if (admin && Model.Admins == 1) { <span class="mat-tag">Last admin</span> }
+                                </div>
+                            </td>
+                            <td data-label="Sign-in">
+                                <div class="mat-row">
+                                    @if (local) { <span class="mat-tag">@Ui.Icon("key")Password</span> }
+                                    @if (matIdentity) { <span class="mat-tag">@Ui.Icon("login")MatIdentity</span> }
+                                    @if (!local && !matIdentity) { <span class="mat-muted">None</span> }
+                                    @if (u.MustChangePassword && local) { <span class="mat-pill mat-pill--warn">New password due</span> }
+                                </div>
+                            </td>
+                            <td data-label="E-mail" class="mat-hide-sm mat-muted mat-text-break">@(u.Email ?? "-")</td>
+                            <td data-label="Created" class="mat-hide-sm">@Ui.LocalTime(u.CreateDate, "date")</td>
+                            <td class="mat-table__cell-actions">
+                                <div class="mat-table__actions">
+                                    <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" asp-page="User" asp-route-id="@u.Id" aria-label="Edit @u.Username" data-tip="Edit">@Ui.Icon("edit")</a>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <div class="mat-actions">
+        <a class="mat-btn mat-btn--primary" asp-page="User">@Ui.Icon("plus")<span>New user</span></a>
+    </div>
+</div>
