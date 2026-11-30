@@ -15,8 +15,9 @@ public sealed class ConfigFileFailedException(ConfigFileFailure failure) : Inval
 }
 
 /// <summary>
-/// Turns a refused change (<see cref="ConfigFileFailedException"/>) into a clear answer instead of an error page: the APIs answer 503 with
-/// <c>{"error": ...}</c>, a form goes back to its page with the reason at the top, anything else gets a 503 with the reason.
+/// Turns a refused change (<see cref="ConfigFileFailedException"/>) into a clear answer instead of an error page: the APIs answer 409 with
+/// <c>{"error": ...}</c> (not 503: under <c>/api/v1</c> that has always meant "no API key configured", and clients such as the MatCMS Cloud read it so),
+/// a form goes back to its page with the reason at the top, anything else gets a 503 with the reason.
 /// </summary>
 public sealed class ConfigFailureMiddleware(RequestDelegate next, ILogger<ConfigFailureMiddleware> log)
 {
@@ -31,7 +32,7 @@ public sealed class ConfigFailureMiddleware(RequestDelegate next, ILogger<Config
             log.LogWarning("A change was refused: {Reason}", ex.Message);
             if (context.Request.Path.StartsWithSegments("/api"))
             {
-                context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                context.Response.StatusCode = StatusCodes.Status409Conflict;
                 await context.Response.WriteAsJsonAsync(new { error = ex.Message });
                 return;
             }

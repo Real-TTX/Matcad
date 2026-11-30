@@ -13,7 +13,8 @@ namespace Matcad.Config;
 ///
 /// A file that cannot be read (broken JSON, an empty entry) reads as empty, but it is not lost: a copy is kept as
 /// <c>&lt;name&gt;.corrupt-&lt;yyyyMMddHHmmss&gt;</c> (UTC), the file is marked as failed (<see cref="Failures"/>), every change to it is refused
-/// (<see cref="ConfigFileFailedException"/>) and nothing goes to Caddy until it is fixed and Matcad restarted - or a backup is restored.
+/// (<see cref="ConfigFileFailedException"/>) and nothing goes to Caddy until it is fixed and Matcad restarted - or a backup is restored. An unreadable
+/// sequences.json (the id counters only) refuses new items but still lets the config reach Caddy (<see cref="ConfigFailureSummary"/>).
 /// </summary>
 public class ConfigStore
 {
@@ -80,11 +81,17 @@ public class ConfigStore
     }
 
     /// <summary>What is wrong, for a message or a health check; null when every file was read.</summary>
-    public string? FailureSummary()
-    {
-        var failures = Failures;
-        return failures.Count == 0 ? null : string.Join(" ", failures.Select(f => f.Message));
-    }
+    public string? FailureSummary() => Summary(Failures);
+
+    /// <summary>
+    /// What is wrong with the files the Caddy config is built from (settings, providers, routes, authentications), for the pushes; null when they
+    /// were read. A failed sequences.json is left out: the config does not depend on it, so the routes still reach Caddy (a restarted Caddy gets
+    /// them again), while new items stay refused because their ids could repeat deleted ones.
+    /// </summary>
+    public string? ConfigFailureSummary() => Summary(Failures.Where(f => f.File != SequencesFile).ToList());
+
+    private static string? Summary(IReadOnlyList<ConfigFileFailure> failures) =>
+        failures.Count == 0 ? null : string.Join(" ", failures.Select(f => f.Message));
 
     // --- Reading and writing the files ---
 
@@ -146,8 +153,13 @@ public class ConfigStore
             copy = null;
         }
         var copyName = copy == null ? null : System.IO.Path.GetFileName(copy);
-        var message = $"{file} could not be read{(copyName == null ? "" : $" (a copy is kept as {copyName})")}: nothing is sent to Caddy and changes to it " +
-                      "are refused until the file is fixed and Matcad is restarted, or a backup is restored.";
+        var kept = copyName == null ? "" : $" (a copy is kept as {copyName})";
+        // The id counters do not feed the Caddy config: only new items wait for the file (their ids could repeat deleted ones).
+        var message = file == SequencesFile
+            ? $"{file} could not be read{kept}: new routes, DNS providers and authentications are refused until the file is fixed and Matcad is " +
+              "restarted, or a backup is restored. The existing routes still reach Caddy."
+            : $"{file} could not be read{kept}: nothing is sent to Caddy and changes to it are refused until the file is fixed and Matcad is " +
+              "restarted, or a backup is restored.";
         _failures[file] = new ConfigFileFailure(file, copyName, message);
         _log.LogError(ex, "Could not read the config file {File}. {Message}", file, message);
     }

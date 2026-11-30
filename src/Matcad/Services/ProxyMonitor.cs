@@ -11,19 +11,29 @@ namespace Matcad.Services;
 /// <param name="Error">What is wrong (no TLS answer, not trusted, wrong name, expired); null = fine.</param>
 public sealed record CertificateCheck(string Host, DateTimeOffset? NotAfter, string? Error);
 
+/// <summary>One certificate of the plan and the name the check asks Caddy for.</summary>
+/// <param name="Certificate">The certificate as <see cref="CertificatePlanner"/> names it: a host, or <c>*.domain</c> (<c>WildcardHost</c>) for a wildcard.</param>
+/// <param name="Host">The name in the handshake (SNI): the host, or for a wildcard a name below it.</param>
+public sealed record ProbeTarget(string Certificate, string Host);
+
 /// <summary>
 /// Watches the proxy for the platform status (<c>/api/state</c>, <c>/api/health</c>), so that those answers are cheap and never wait for Caddy:
 /// every ten seconds whether Caddy's admin API answers (one small request, <see cref="CaddyService.ProbeAsync"/>; and, when it runs the bootstrap config of its
 /// image because it was started again, Matcad's config is pushed again: its routes would be gone until the next change otherwise), and every six hours (and on request) the certificates Caddy really serves - a TLS handshake
 /// with Caddy for every certificate of <see cref="CertificatePlanner"/> (a short timeout each), reading the expiry and whether it is trusted.
-/// Hosts on Caddy's internal CA (localhost, IPs) and port-bound routes are left out. Caddy is reached at <c>Matcad:Caddy:TlsAddress</c>
-/// (<c>host:port</c>), by default the host of the admin API on port 443.
+/// When the plan gets a certificate the last check has no result for (a route added or changed: a page, the API, a binding, Docker), it is checked
+/// once the plan has not changed for 30 seconds (Caddy fetches the new certificate meanwhile); a problem found then (or at the first check after the
+/// start) is looked at again after 2, 10 and 30 minutes (a DNS challenge can take minutes). Hosts on Caddy's internal CA (localhost, IPs) and port-bound routes are left out. Caddy is reached at
+/// <c>Matcad:Caddy:TlsAddress</c> (<c>host:port</c>), by default the host of the admin API on port 443.
 /// </summary>
 public sealed class ProxyMonitor : BackgroundService
 {
     private static readonly TimeSpan CaddyInterval = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan CertificateInterval = TimeSpan.FromHours(6);
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
+    /// <summary>How long the plan must stay the same before its new certificates are checked.</summary>
+    internal static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan[] FollowUps = [TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(30)];
 
     private readonly CaddyService _caddy;
     private readonly RouteProvider _routes;
@@ -33,6 +43,14 @@ public sealed class ProxyMonitor : BackgroundService
     private readonly SemaphoreSlim _wake = new(0, 1);
     private volatile bool _certificatesRequested = true;
     private int _checking;
+    // The result of the last check per certificate of the plan (swapped whole).
+    private volatile IReadOnlyDictionary<string, CertificateCheck> _byCertificate = new Dictionary<string, CertificateCheck>(StringComparer.OrdinalIgnoreCase);
+    // The loop only: the certificates of the plan at its last look and since when, the plan its last check of new certificates was for, the follow-ups.
+    private string? _plan;
+    private DateTimeOffset _planSince;
+    private string? _planChecked;
+    private int _followUps;
+    private DateTimeOffset? _followUpAt;
 
     public ProxyMonitor(CaddyService caddy, RouteProvider routes, ConfigStore store, IConfiguration cfg, ILogger<ProxyMonitor> log)
     {
@@ -63,6 +81,27 @@ public sealed class ProxyMonitor : BackgroundService
         return true;
     }
 
+    /// <summary>
+    /// The result of the last check for one certificate of the plan: a host, or <c>*.domain</c> for a wildcard certificate (<c>WildcardHost</c> of
+    /// <see cref="CertificatePlanner"/>; its <c>Subjects</c> work too). Null when the last check did not cover it: added since, or no check yet.
+    /// </summary>
+    public CertificateCheck? CheckOf(string certificate)
+    {
+        var name = certificate.Split(',')[0].Trim();
+        return name.Length > 0 && _byCertificate.TryGetValue(name, out var check) ? check : null;
+    }
+
+    /// <summary>
+    /// The certificates among <paramref name="plannedHosts"/> (hosts, <c>*.domain</c> for a wildcard, as <see cref="CheckOf"/> takes them) that
+    /// the last check has no result for: "not checked yet". The monitor checks them by itself once the change has settled.
+    /// </summary>
+    public IReadOnlyList<string> UncheckedCertificateHosts(IEnumerable<string> plannedHosts) =>
+        plannedHosts.Where(h => CheckOf(h) == null).ToList();
+
+    /// <summary>The certificates the monitor checks (its own plan of the routes now) that the last check has no result for.</summary>
+    public IReadOnlyList<string> UncheckedCertificateHosts() =>
+        UncheckedCertificateHosts(ProbeTargets(_routes.All(), _store.Providers).Select(t => t.Certificate));
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // Give Caddy a moment after a common start.
@@ -73,19 +112,21 @@ public sealed class ProxyMonitor : BackgroundService
         {
             try
             {
-                // One small request answers both questions (CaddyService.ProbeAsync).
-                var probe = await _caddy.ProbeAsync(stoppingToken);
-                CaddyReachable = probe.Reachable;
-                if (probe.RunsBootstrapConfig && _store.FailureSummary() == null)
-                {
-                    _log.LogInformation("Caddy runs the bootstrap config of its image (it was started again): pushing Matcad's config.");
-                    await _caddy.ApplyAsync(stoppingToken);
-                }
-                if (_certificatesRequested || DateTimeOffset.Now >= nextCertificates)
+                await WatchCaddyAsync(stoppingToken);
+                var now = DateTimeOffset.Now;
+                var first = CertificatesCheckedAt == null;
+                var fresh = NewCertificatesDue(ProbeTargets(_routes.All(), _store.Providers), now);
+                var followUp = _followUpAt <= now;
+                if (_certificatesRequested || now >= nextCertificates || fresh || followUp)
                 {
                     _certificatesRequested = false;
+                    if (fresh) _followUps = 0;
+                    if (followUp) _followUpAt = null; // a check that throws is not repeated every ten seconds
                     await CheckCertificatesAsync(stoppingToken);
                     nextCertificates = DateTimeOffset.Now + CertificateInterval;
+                    // A certificate just added (or one of a Caddy started together with Matcad) may not be issued yet: a problem is looked at again.
+                    if (first || fresh || followUp)
+                        _followUpAt = Certificates.Any(c => c.Error != null) && _followUps < FollowUps.Length ? DateTimeOffset.Now + FollowUps[_followUps++] : null;
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -106,27 +147,63 @@ public sealed class ProxyMonitor : BackgroundService
         try { _wake.Release(); } catch (SemaphoreFullException) { }
     }
 
+    /// <summary>Whether Caddy's admin API answers; a Caddy that runs the bootstrap config of its image (it was started again) gets the config again.</summary>
+    internal async Task WatchCaddyAsync(CancellationToken ct)
+    {
+        // One small request answers both questions (CaddyService.ProbeAsync).
+        var probe = await _caddy.ProbeAsync(ct);
+        CaddyReachable = probe.Reachable;
+        // Not while a file the config is built from could not be read (its routes would go); a failed sequences.json does not hold it back.
+        if (probe.RunsBootstrapConfig && _store.ConfigFailureSummary() == null)
+        {
+            _log.LogInformation("Caddy runs the bootstrap config of its image (it was started again): pushing Matcad's config.");
+            await _caddy.ApplyAsync(ct);
+        }
+    }
+
+    /// <summary>
+    /// True when the plan has a certificate the last check has no result for (a route was added or changed) and has stayed the same for
+    /// <see cref="SettleTime"/>, so Caddy had a moment to fetch it; once per state of the plan (a check that fails is not repeated every ten seconds).
+    /// </summary>
+    internal bool NewCertificatesDue(IReadOnlyList<ProbeTarget> targets, DateTimeOffset now)
+    {
+        var plan = string.Join('\n', targets.Select(t => t.Certificate));
+        if (plan != _plan)
+        {
+            _plan = plan;
+            _planSince = now;
+        }
+        if (plan == _planChecked || now - _planSince < SettleTime || targets.All(t => CheckOf(t.Certificate) != null)) return false;
+        _planChecked = plan;
+        return true;
+    }
+
     /// <summary>The names to ask Caddy for: one per certificate it manages.</summary>
-    public static IReadOnlyList<string> ProbeHosts(IReadOnlyList<RouteConfig> routes, IReadOnlyList<ProviderConfig> providers)
+    public static IReadOnlyList<string> ProbeHosts(IReadOnlyList<RouteConfig> routes, IReadOnlyList<ProviderConfig> providers) =>
+        ProbeTargets(routes, providers).Select(t => t.Host).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>The certificates Caddy manages (by <see cref="CertificatePlanner"/>) and the name to ask for each.</summary>
+    public static IReadOnlyList<ProbeTarget> ProbeTargets(IReadOnlyList<RouteConfig> routes, IReadOnlyList<ProviderConfig> providers)
     {
         var portBound = routes.Where(r => r.ListenPort > 0).Select(r => r.Host).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var plan = CertificatePlanner.Plan(routes.Where(r => !(r.ListenPort > 0)), providers);
-        var hosts = new List<string>();
+        var targets = new List<ProbeTarget>();
         foreach (var w in plan.Wildcards)
         {
             // A name the wildcard certificate covers: a route below it, else a made-up one.
-            hosts.Add(w.CoveredHosts.FirstOrDefault(h => !portBound.Contains(h)) ?? "matcad-check." + w.WildcardHost[2..]);
+            targets.Add(new ProbeTarget(w.WildcardHost, w.CoveredHosts.FirstOrDefault(h => !portBound.Contains(h)) ?? "matcad-check." + w.WildcardHost[2..]));
         }
-        hosts.AddRange(plan.Individual.Where(h => !portBound.Contains(h)));
-        return hosts.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        targets.AddRange(plan.Individual.Where(h => !portBound.Contains(h)).Select(h => new ProbeTarget(h, h)));
+        return targets;
     }
 
-    private async Task CheckCertificatesAsync(CancellationToken ct)
+    internal async Task CheckCertificatesAsync(CancellationToken ct)
     {
         if (Interlocked.Exchange(ref _checking, 1) == 1) return;
         try
         {
-            var hosts = ProbeHosts(_routes.All(), _store.Providers);
+            var targets = ProbeTargets(_routes.All(), _store.Providers);
+            var hosts = targets.Select(t => t.Host).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var (server, port) = TlsEndpoint();
             var results = new CertificateCheck[hosts.Count];
             using var limit = new SemaphoreSlim(4);
@@ -136,6 +213,10 @@ public sealed class ProxyMonitor : BackgroundService
                 try { results[i] = await ProbeAsync(server, port, host, ct); }
                 finally { limit.Release(); }
             }));
+            var byHost = results.ToDictionary(r => r.Host, StringComparer.OrdinalIgnoreCase);
+            var byCertificate = new Dictionary<string, CertificateCheck>(StringComparer.OrdinalIgnoreCase);
+            foreach (var target in targets) byCertificate[target.Certificate] = byHost[target.Host];
+            _byCertificate = byCertificate;
             Certificates = results;
             CertificatesCheckedAt = DateTimeOffset.Now;
             _log.LogInformation("Checked {Count} certificates at {Server}:{Port}, {Errors} with a problem",

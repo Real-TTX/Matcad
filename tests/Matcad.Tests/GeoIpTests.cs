@@ -363,7 +363,7 @@ public sealed class GeoIpUpdateTests : IDisposable
     }
 
     private GeoIpUpdateService Updater(IConfiguration? cfg = null) =>
-        new(_geo, new Factory(_downloads), _caddy, cfg ?? _cfg, NullLogger<GeoIpUpdateService>.Instance, _time);
+        new(_geo, _store, new Factory(_downloads), _caddy, cfg ?? _cfg, NullLogger<GeoIpUpdateService>.Instance, _time);
 
     private void NeedIt()
     {

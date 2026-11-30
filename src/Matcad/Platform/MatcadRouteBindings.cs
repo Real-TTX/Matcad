@@ -64,15 +64,12 @@ public sealed class MatcadRouteBindings(
 
     public async Task<bool> UnbindAsync(string consumer, string? managedBy, CancellationToken ct)
     {
-        bool removed;
-        try
-        {
-            removed = RouteBindings.Unbind(store, consumer, managedBy);
-        }
-        catch (ConfigFileFailedException failed)
-        {
-            throw new MatBindingRefusedException("", failed.Message, conflict: true);
-        }
+        // routes.json could not be read: the list in memory is empty, so "no such binding" (404) would tell the broker the route is gone while it
+        // is still in the file. The refusal goes to ConfigFailureMiddleware (409 with the reason); MatPlatform's DELETE knows no refusal of its own.
+        if (store.FailureOf(ConfigStore.RoutesFile) is { } failure)
+            throw new ConfigFileFailedException(failure);
+
+        var removed = RouteBindings.Unbind(store, consumer, managedBy);
         if (!removed)
             return false;
 
