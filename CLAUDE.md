@@ -73,12 +73,16 @@ object and save only after validation (a rejected form must not change stored st
 authentication page and a restore refuse it; `type: BasicAuth or Matcad`) or a basic auth without users answers 503, never open;
 a Docker container with an unknown `matcad.auth` label is not published). Sign-in is throttled per client, per account and client,
 and per account (`LoginAttemptTracker`, 429 when held back): the client counter first (a client over its limit books no account keys),
-keys are SHA-256 of the login cut to 256 characters, the store is bounded (100 000 keys, expired ones pruned at most once a minute, then
-the oldest tenth). A successful sign-in sets a known-device cookie (`KnownDevices`, DataProtection, 90 days; `matcad_device` on `/`,
+keys are SHA-256 of the login cut to 256 characters, an IPv6 client counts by its /64 (`ClientOf`), the store is bounded (100 000 keys, expired
+ones pruned at most once a minute, then a tenth: never a counter over its limit inside its window, client and account-on-client keys before
+account keys, lowest count, oldest; room for an attempt's new keys is made before any goes in, and with nothing left to drop the attempt is
+refused, no new sort until the next prune). A successful sign-in sets a known-device cookie (`KnownDevices`, DataProtection, 90 days; `matcad_device` on `/`,
 `matcad_device_portal<id>` on `/auth/`): such a browser is not held back by a tripped account counter (warning + audit entry), so nobody
 locks the owner out. The forward-auth cookie carries a fingerprint of the password hash, so a new password ends old sessions; the portal
-signs out (`OnPostSignOut`: the cookie is deleted host-only and with the Domain it was issued with), and the proxy of a route with a Matcad
-authentication removes `matcad_auth_<id>` from the Cookie header (`headers.request.replace`, `AuthCookieStrip`; the `/auth/verify` call keeps it).
+signs out (`OnPostSignOut`: the cookie is deleted host-only and with the Domain it was issued with), and while any Matcad authentication exists
+every reverse_proxy Matcad generates (host, port, Docker, location, passthrough plain-HTTP and catch-all routes, whatever their own login: the
+cookie is issued for the base domain) removes `matcad_auth_<id>` from the Cookie header (`headers.request.replace`, `AuthCookieStrip`,
+`StripsAuthCookie`); a proxy to Matcad itself keeps it (the system route, an upstream at `Matcad:SelfUpstream`, `/auth/*`, the `/auth/verify` call).
 **Caddy's admin API never becomes an upstream:** `CaddyAdminAddress` - every upstream (own, extra, locations, passthrough TLS and HTTP,
 a binding's `internalUrl`) on 2019 (or the `admin.listen` port of the extra JSON) is refused with the field named (`Upstream: port 2019 is
 Caddy's admin API.`), a stored one answers 503 (a passthrough route is left out). Not the admin URL's port: that is Matcad's view through
@@ -203,7 +207,7 @@ completed). 1 MB chunks cut at the last line break, one prepared INSERT per chun
 (255), method 16, IP 45; country from an optional `ICountryLookup` (DI fills it when something registers one). `RecentTraffic` (memory, bounded)
 keeps the last access per host and the 502/504 hosts whenever Caddy logs, so `ProxyStatusService.CountUpstreamErrorHostsAsync` (memory + stored
 rows) works with the history off and is null ("Request log off" on the platform tile) when both are off. Retention runs with the history off
-too: batches of 20 000 (`RequestLogMaintenance`), then `wal_checkpoint(TRUNCATE)`, `incremental_vacuum` when the free pages are over a tenth,
+too: batches of 20 000 (`RequestLogMaintenance`), then `wal_checkpoint(TRUNCATE)`, `incremental_vacuum` when the file has incremental auto-vacuum and the free pages are over a tenth,
 `optimize`. `/logs/stream`: 204 when the live log is off (EventSource gives up), `event: off` and the end when it is switched off, and on every
 keep-alive (15 s; `Matcad:LiveLogCheckSeconds` for the tests) the session is asked again (`AuthService.GetUserBySession`, cached): signed out,
 password changed or user deleted ends the stream. `RequestLogQueries`: unix-ms timestamps, integer-division buckets (UTC; `TrafficBucket.At`
@@ -306,7 +310,11 @@ constraint names PascalCase without underscores. Schema changes are migrations:
 new table, `INSERT ... SELECT` with the conversion, drop, rename, indexes): EF's SQLite rebuild would copy TEXT dates into an INTEGER column
 unchanged. `DatabaseBootstrapper.CopyLegacyDataAsync` (pre-0.6, runs after all migrations) converts the same way. Every connection gets
 `synchronous=NORMAL` and `journal_size_limit` 64 MB (`Data/SqlitePragmas`, an interceptor); the bootstrapper switches a file to
-`auto_vacuum=INCREMENTAL` once (with a VACUUM, in one command: the mode lives on the connection until then).
+`auto_vacuum=INCREMENTAL` once (with a VACUUM, in one command: the mode lives on the connection until then) and never blocks the start with it:
+skipped with a warning when the data volume has less than twice the used pages free (`DriveInfo`), a failing VACUUM is caught (`SqliteException`,
+`IOException`), and the next start or "Delete the stored requests" (`ClearAsync`, whose VACUUM sets the mode and tolerates failing) tries again.
+Before `LeanRequestLog` runs on an existing database, it copies it with `VACUUM INTO` to `matcad.db.pre-LeanRequestLog` (three times the used pages
+free, else a warning; a failure never blocks the start): an older image empties the converted request log, so going back means putting that copy in place.
 
 **UI:** the design system of the Mat apps, **MatUi** (the toolkit of the MatDesign project; rules and live examples are on its site,
 the rule ids such as SHELL-08 are in `MatDesign/src/MatDesign.Core/RuleBook.cs`). `wwwroot/matui/` is a *copy* (`matui.css`, `matui.js`,

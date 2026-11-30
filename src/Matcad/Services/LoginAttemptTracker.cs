@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -18,9 +20,14 @@ public sealed record AttemptTicket(string Account, string AccountOnClient, strin
 /// signed in to the account before (<see cref="KnownDevices"/>) is not held back by the account counter, so whoever
 /// trips it on purpose does not lock the owner out; its own two counters still hold.
 ///
+/// The client is its address, an IPv6 address by its /64 network (<see cref="ClientOf"/>): a connection usually gets a whole
+/// /64, so its addresses are one client and cannot each start a fresh count.
+///
 /// The store is bounded: the keys are SHA-256 hashes of the normalised login (at most <see cref="MaxLoginLength"/>
 /// characters) and the client, there are at most <c>capacity</c> of them, expired ones are pruned at most once per
-/// <see cref="PruneInterval"/>, and when it is still full the oldest tenth goes.
+/// <see cref="PruneInterval"/>, and when it is still full a tenth goes - never a counter that is over its limit inside its
+/// window, which would let a flood of cheap requests from fresh addresses reset a tripped account. When nearly all of the
+/// store holds someone back, an attempt that needs a new counter is refused instead (<see cref="MakeRoom"/>).
 /// </summary>
 public sealed class LoginAttemptTracker
 {
@@ -35,10 +42,17 @@ public sealed class LoginAttemptTracker
     private static readonly TimeSpan Window = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan PruneInterval = TimeSpan.FromSeconds(60);
 
-    private sealed class Entry(DateTimeOffset since)
+    private sealed class Entry(DateTimeOffset since, int limit, bool isAccount)
     {
         public int Count;
         public DateTimeOffset Since = since;
+        public readonly int Limit = limit;
+        public readonly bool IsAccount = isAccount;
+
+        public bool Expired(DateTimeOffset now) => now - Since >= Window;
+
+        /// <summary>Over its limit inside its window: it holds someone back, and dropping it would let the guessing start again.</summary>
+        public bool HoldsBack(DateTimeOffset now) => Count > Limit && !Expired(now);
     }
 
     private readonly TimeProvider _time;
@@ -48,6 +62,7 @@ public sealed class LoginAttemptTracker
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly Lock _gate = new();
     private DateTimeOffset _lastPrune = DateTimeOffset.MinValue;
+    private DateTimeOffset _noRoomUntil = DateTimeOffset.MinValue;
 
     public LoginAttemptTracker(TimeProvider time, ILogger<LoginAttemptTracker>? log = null, AuditLog? audit = null, int capacity = DefaultCapacity)
     {
@@ -75,19 +90,26 @@ public sealed class LoginAttemptTracker
     public AttemptTicket? Begin(string scope, string login, string? clientIp, bool knownDevice = false)
     {
         var normalized = Normalize(login);
+        var client = ClientOf(clientIp);
         var ticket = new AttemptTicket(
             Key($"{scope}\n{normalized}"),
-            Key($"{scope}\n{normalized}\n{clientIp}"),
-            Key($"{scope}\n\n{clientIp}"));
+            Key($"{scope}\n{normalized}\n{client}"),
+            Key($"{scope}\n\n{client}"));
 
         bool allowed, tripped;
         lock (_gate)
         {
             var now = _time.GetUtcNow();
             // The client first: one that is over its limit creates no keys for the accounts it makes up.
-            if (!Book(ticket.Client, MaxPerClient, now, out _)) return null;
-            var accountOnClient = Book(ticket.AccountOnClient, MaxPerAccountOnClient, now, out _);
-            var account = Book(ticket.Account, MaxPerAccount, now, out tripped);
+            var clientKnown = _entries.ContainsKey(ticket.Client);
+            if (clientKnown && !Book(ticket.Client, MaxPerClient, isAccount: false, now, out _)) return null;
+            // Room for the counters this attempt adds, made before any of them goes in, so an attempt never pushes out its own. None left
+            // (nearly every counter holds someone back): the attempt is refused, as if over the limit, rather than one of those dropped.
+            var missing = (clientKnown ? 0 : 1) + (_entries.ContainsKey(ticket.AccountOnClient) ? 0 : 1) + (_entries.ContainsKey(ticket.Account) ? 0 : 1);
+            if (missing > 0 && !MakeRoom(now, missing, ticket)) return null;
+            if (!clientKnown) Book(ticket.Client, MaxPerClient, isAccount: false, now, out _);
+            var accountOnClient = Book(ticket.AccountOnClient, MaxPerAccountOnClient, isAccount: false, now, out _);
+            var account = Book(ticket.Account, MaxPerAccount, isAccount: true, now, out tripped);
             allowed = accountOnClient && (account || knownDevice);
         }
         if (tripped) Report(scope, normalized); // outside the lock: the audit log writes to the database
@@ -110,16 +132,15 @@ public sealed class LoginAttemptTracker
         }
     }
 
-    // Under _gate. False when the counter is over its limit after this attempt; tripped = this attempt took it over.
-    private bool Book(string key, int limit, DateTimeOffset now, out bool tripped)
+    // Under _gate, after MakeRoom made room for a new key. False when the counter is over its limit after this attempt; tripped = this attempt took it over.
+    private bool Book(string key, int limit, bool isAccount, DateTimeOffset now, out bool tripped)
     {
         if (!_entries.TryGetValue(key, out var entry))
         {
-            MakeRoom(now);
-            entry = new Entry(now);
+            entry = new Entry(now, limit, isAccount);
             _entries[key] = entry;
         }
-        else if (now - entry.Since >= Window)
+        else if (entry.Expired(now))
         {
             entry.Count = 0;
             entry.Since = now;
@@ -129,19 +150,51 @@ public sealed class LoginAttemptTracker
         return entry.Count <= limit;
     }
 
-    // Under _gate, before a new key goes in.
-    private void MakeRoom(DateTimeOffset now)
+    /// <summary>
+    /// Under _gate, before the <paramref name="needed"/> new counters of an attempt go in: false when there is no room for them. Expired counters are
+    /// pruned at most once per <see cref="PruneInterval"/>; a store that is still full drops a tenth (one sort for every tenth of the capacity that comes
+    /// in, not a scan per attempt). Never a counter of the attempt itself, and never one that holds someone back: dropping a tripped account counter
+    /// would let the guessing start again. The least telling go first: expired ones, then the counters of a client and of an account on a client
+    /// before those of an account, the lowest count, the oldest. When less than a tenth could go, the store is nearly all counters that hold someone
+    /// back (a flood from very many addresses): new counters are refused without a new sort until the next prune.
+    /// </summary>
+    private bool MakeRoom(DateTimeOffset now, int needed, AttemptTicket ticket)
     {
         if (now - _lastPrune >= PruneInterval)
         {
             _lastPrune = now;
-            foreach (var key in _entries.Where(e => now - e.Value.Since >= Window).Select(e => e.Key).ToList())
+            foreach (var key in _entries.Where(e => e.Value.Expired(now) && !IsOf(ticket, e.Key)).Select(e => e.Key).ToList())
                 _entries.Remove(key);
         }
-        if (_entries.Count < _capacity) return;
-        // Still full: the oldest tenth goes (one sort for every tenth of the capacity that comes in, not a scan per attempt).
-        foreach (var key in _entries.OrderBy(e => e.Value.Since).Take(Math.Max(1, _capacity / 10)).Select(e => e.Key).ToList())
+        if (_entries.Count + needed <= _capacity) return true;
+        if (now < _noRoomUntil) return false;
+
+        var tenth = Math.Max(needed, _capacity / 10);
+        var drop = _entries.Where(e => !e.Value.HoldsBack(now) && !IsOf(ticket, e.Key))
+            .OrderBy(e => e.Value.Expired(now) ? 0 : e.Value.IsAccount ? 2 : 1)
+            .ThenBy(e => e.Value.Count)
+            .ThenBy(e => e.Value.Since)
+            .Take(tenth).Select(e => e.Key).ToList();
+        foreach (var key in drop)
             _entries.Remove(key);
+        if (drop.Count < tenth) _noRoomUntil = now + PruneInterval;
+        return _entries.Count + needed <= _capacity;
+    }
+
+    private static bool IsOf(AttemptTicket ticket, string key) => key == ticket.Account || key == ticket.AccountOnClient || key == ticket.Client;
+
+    /// <summary>
+    /// The client as it is counted: an IPv6 address by its /64 network (<c>2001:db8:1:2::/64</c>), an IPv4 address that came as IPv6
+    /// (<c>::ffff:192.0.2.1</c>) as that IPv4 address, anything else as it is.
+    /// </summary>
+    internal static string? ClientOf(string? clientIp)
+    {
+        if (!IPAddress.TryParse(clientIp, out var address)) return clientIp;
+        if (address.IsIPv4MappedToIPv6) return address.MapToIPv4().ToString();
+        if (address.AddressFamily != AddressFamily.InterNetworkV6) return address.ToString();
+        var bytes = address.GetAddressBytes();
+        Array.Clear(bytes, 8, 8);
+        return new IPAddress(bytes) + "/64";
     }
 
     private static string Key(string text) => Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
