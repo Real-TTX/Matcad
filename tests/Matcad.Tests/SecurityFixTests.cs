@@ -505,7 +505,9 @@ public sealed class SecurityFixTests : IDisposable
             Assert.Equal(["X-Edge"], request["delete"]!.AsArray().Select(n => n!.GetValue<string>()));
             Assert.Equal(JsonSerializer.Serialize(CaddyConfigGenerator.AuthCookieStrip), request["replace"]!["Cookie"]!.ToJsonString());
         }
-        Assert.Null(HandlersOf("open.example.com")[0]!["headers"]);
+        // A route without a login of its own too: the cookie is issued for the base domain, so the browser sends it there as well.
+        Assert.Equal(JsonSerializer.Serialize(CaddyConfigGenerator.AuthCookieStrip),
+            HandlersOf("open.example.com")[0]!["headers"]!["request"]!["replace"]!["Cookie"]!.ToJsonString());
         // The forward-auth check itself still gets the cookie.
         Assert.Null(handlers.Single(h => h!["rewrite"]?["uri"]?.GetValue<string>() == "/auth/verify")!["headers"]!["request"]!["replace"]);
     }

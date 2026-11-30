@@ -292,7 +292,7 @@ public class CaddyConfigGenerator
     }
 
     /// <summary>Plain HTTP for the names below a passthrough zone, to the route's HTTP upstream (the visitor's Host header goes along).</summary>
-    private static Dictionary<string, object?> BuildPassthroughHttpRoute(RouteConfig route) => new()
+    private Dictionary<string, object?> BuildPassthroughHttpRoute(RouteConfig route) => new()
     {
         ["match"] = new[]
         {
@@ -309,7 +309,7 @@ public class CaddyConfigGenerator
         ["terminal"] = true
     };
 
-    private static List<object> PassthroughHttpHandlers(RouteConfig route) => WithLogSkip(route,
+    private List<object> PassthroughHttpHandlers(RouteConfig route) => WithLogSkip(route,
     [
         // Caddy announces HTTP/3 on :443 in every answer; for these names that is the upstream's business (Caddy's QUIC has no certificate for them).
         new Dictionary<string, object?>
@@ -317,7 +317,7 @@ public class CaddyConfigGenerator
             ["handler"] = "headers",
             ["response"] = new Dictionary<string, object?> { ["deferred"] = true, ["delete"] = new[] { "Alt-Svc" } }
         },
-        BuildProxy(route, route.Upstream!, toRouteUpstream: true)
+        BuildProxy(route, route.Upstream!, toRouteUpstream: true, StripsAuthCookie(route, route.AllUpstreams))
     ]);
 
     /// <summary>The page of the "notfound" mode for unknown hosts. Fixed text: Caddy fills placeholders into a body, so nothing from outside goes in.</summary>
@@ -661,7 +661,6 @@ public class CaddyConfigGenerator
                 }
             });
 
-        var stripAuthCookie = false;
         if (route.AuthenticationId is > 0)
         {
             var auth = _store.Authentications.FirstOrDefault(a => a?.Id == route.AuthenticationId);
@@ -670,7 +669,6 @@ public class CaddyConfigGenerator
             if (auth == null || !Enum.IsDefined(auth.Type) || (auth.Type == AuthType.BasicAuth && auth.Users is not { Count: > 0 }))
                 return [.. guarded, Unavailable("Matcad: the authentication of this route is missing, of an unknown type or has no users, so the route is not served.")];
             handlers.AddRange(BuildAuthHandlers(auth));
-            stripAuthCookie = auth.Type == AuthType.Matcad;
         }
 
         // Compression wraps what the upstream answers (encode compresses only types and sizes worth it).
@@ -682,7 +680,7 @@ public class CaddyConfigGenerator
                 ["prefer"] = new[] { "zstd", "gzip" }
             });
 
-        handlers.Add(route.Locations.Count > 0 ? BuildLocations(route, stripAuthCookie) : BuildTerminalHandler(route, stripAuthCookie));
+        handlers.Add(route.Locations.Count > 0 ? BuildLocations(route) : BuildTerminalHandler(route, StripsAuthCookie(route, route.AllUpstreams)));
         return handlers;
     }
 
@@ -691,7 +689,7 @@ public class CaddyConfigGenerator
     /// itself and everything below it, and ends with the route's own target for the rest. Everything before it (guard, exploit filter,
     /// headers, authentication, compression) holds for every location.
     /// </summary>
-    private object BuildLocations(RouteConfig route, bool stripAuthCookie)
+    private object BuildLocations(RouteConfig route)
     {
         var routes = new List<object>();
         foreach (var l in RouteLocations.MostSpecificFirst(route.Locations))
@@ -700,7 +698,7 @@ public class CaddyConfigGenerator
             if (!string.IsNullOrEmpty(l.Upstream))
             {
                 if (l.StripPath) handle.Add(new Dictionary<string, object?> { ["handler"] = "rewrite", ["strip_path_prefix"] = l.Path });
-                handle.Add(BuildProxy(route, l.Upstream!, toRouteUpstream: false, stripAuthCookie));
+                handle.Add(BuildProxy(route, l.Upstream!, toRouteUpstream: false, StripsAuthCookie(route, [l.Upstream!])));
             }
             else
             {
@@ -713,7 +711,7 @@ public class CaddyConfigGenerator
                 ["terminal"] = true
             });
         }
-        routes.Add(new Dictionary<string, object?> { ["handle"] = new[] { BuildTerminalHandler(route, stripAuthCookie) } });
+        routes.Add(new Dictionary<string, object?> { ["handle"] = new[] { BuildTerminalHandler(route, StripsAuthCookie(route, route.AllUpstreams)) } });
         return new Dictionary<string, object?> { ["handler"] = "subroute", ["routes"] = routes };
     }
 
@@ -725,10 +723,25 @@ public class CaddyConfigGenerator
     };
 
     /// <summary>
+    /// Whether the proxies of a route remove the forward-auth cookies (<c>matcad_auth_*</c>, <see cref="AuthCookieStrip"/>): on every route while a
+    /// Matcad authentication exists, whatever login the route has itself (or none, a basic auth, a Docker, port or passthrough route). The cookie is
+    /// issued for the base domain, so the browser sends it to every site below it, and it is a bearer token for every host of its authentication:
+    /// no site behind may log or replay it. Not on the way to Matcad itself (its system route, or <paramref name="upstreams"/> at Matcad's own
+    /// address), whose login portal reads it; the forward-auth check and the login pages (<c>/auth/*</c>) go to Matcad as well and keep it. Without
+    /// a Matcad authentication Matcad issues no such cookie, and the config stays as it was.
+    /// </summary>
+    private bool StripsAuthCookie(RouteConfig route, IEnumerable<string> upstreams) =>
+        route.Source != "system" && _store.Authentications.Any(a => a?.Type == AuthType.Matcad) && !upstreams.Any(IsMatcadItself);
+
+    /// <summary>An upstream that is Matcad (the address Caddy reaches it at for the forward-auth check).</summary>
+    private bool IsMatcadItself(string upstream) =>
+        string.Equals(ParseDial(upstream).Dial, ParseDial(MatcadUpstream).Dial, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// reverse_proxy to an upstream of the route. <paramref name="toRouteUpstream"/>: the route's own upstream, which gets the Host header and
     /// the headers of the route (they were set up for that one service; a location's upstream is another one and must not get a secret meant
-    /// for it). The required header is removed on the way to every upstream, and so is the forward-auth cookie of a Matcad authentication
-    /// (<paramref name="stripAuthCookie"/>).
+    /// for it). The required header is removed on the way to every upstream, and so is the forward-auth cookie while a Matcad authentication
+    /// exists (<paramref name="stripAuthCookie"/>, <see cref="StripsAuthCookie"/>).
     /// </summary>
     private static Dictionary<string, object?> BuildProxy(RouteConfig route, string upstream, bool toRouteUpstream, bool stripAuthCookie = false)
     {
