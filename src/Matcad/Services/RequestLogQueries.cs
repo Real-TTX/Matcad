@@ -251,4 +251,32 @@ public sealed class RequestLogQueries
         public string Host { get; set; } = "";
         public long LastAt { get; set; }
     }
+
+    /// <summary>
+    /// The last 24 hours as 24 bars of one hour each, counted back from now (the last bar ends now), each with its server errors (5xx): the
+    /// sparkline of the dashboard, whose sum is the exact count of the last 24 hours. One pass in SQL; a request stamped a moment after now
+    /// (clocks of Caddy and Matcad) counts in the last bar.
+    /// </summary>
+    public async Task<IReadOnlyList<TrafficHour>> Last24HoursAsync(CancellationToken ct = default)
+    {
+        var start = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 24 * Hour;
+        var counts = await _db.RequestLogs
+            .Where(r => r.Timestamp >= start)
+            .GroupBy(r => (r.Timestamp - start) / Hour)
+            .Select(g => new { g.Key, Count = g.Count(), Errors = g.Count(r => r.Status >= 500) })
+            .ToListAsync(ct);
+
+        var hours = new int[24];
+        var errors = new int[24];
+        foreach (var c in counts)
+        {
+            var i = (int)Math.Min(23, c.Key);
+            hours[i] += c.Count;
+            errors[i] += c.Errors;
+        }
+        return Enumerable.Range(0, 24).Select(i => new TrafficHour(Utc(start + i * Hour), hours[i], errors[i])).ToList();
+    }
 }
+
+/// <summary>One hour of <see cref="RequestLogQueries.Last24HoursAsync"/>: <see cref="At"/> is the UTC instant it starts.</summary>
+public sealed record TrafficHour(DateTime At, int Count, int ServerErrors);

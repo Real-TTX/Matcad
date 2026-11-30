@@ -8,23 +8,6 @@
 .mc-off td:not(.mat-table__cell-actions) { color: var(--mat-text-muted); }
 .mc-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--mat-space-1); }
 
-/* ---- The live request log of the dashboard ---- */
-.mc-log { display: flex; flex-direction: column; max-height: 22rem; overflow: auto; font-family: var(--mat-mono); font-size: var(--mat-fs-sm); }
-.mc-log__line { display: grid; grid-template-columns: 5.5rem 3rem 4rem minmax(0, 1fr) auto auto; gap: var(--mat-space-3); align-items: baseline; padding: var(--mat-space-1) 0; border-top: 1px solid var(--mat-border); }
-.mc-log__line:first-child { border-top: 0; }
-.mc-log__line > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mc-log__muted { color: var(--mat-text-muted); }
-.mc-log__st-2 { color: var(--mat-success-text); }
-.mc-log__st-3 { color: var(--mat-info-text); }
-.mc-log__st-4 { color: var(--mat-warning-text); }
-.mc-log__st-5 { color: var(--mat-danger-text); }
-.mc-log__empty { padding: var(--mat-space-3) 0; font-family: var(--mat-font); }
-.mc-log__status { margin-inline-start: auto; }
-@media (max-width: 600px) {
-  .mc-log__line { grid-template-columns: 4.5rem 2.5rem minmax(0, 1fr); }
-  .mc-log__line > :nth-child(3), .mc-log__line > :nth-child(5), .mc-log__line > :nth-child(6) { display: none; }
-}
-
 /* ---- Statistics: requests over time, and the status codes ---- */
 .mc-bars { display: flex; align-items: flex-end; gap: 2px; height: 11rem; }
 .mc-bars__bar { flex: 1 1 0; min-width: 2px; height: 100%; display: flex; align-items: flex-end; }
@@ -52,14 +35,71 @@
 .mc-conn > .mat-alert--warning { color: var(--mat-warning-text); }
 .mc-conn > .mat-alert--success { color: var(--mat-success-text); }
 
-/* ---- iOS zooms into a field whose type is smaller than 16 px: on a touch screen the fields take that size, so nothing jumps on focus
-   (pinch zoom stays available). The toolkit sets the height of a touch field, not its type. ---- */
-@media (pointer: coarse) {
-  .mat-input, .mat-select, .mat-textarea, .mat-picker__trigger { font-size: max(16px, 1rem); }
-}
-
 /* ==== ui:shell ==== */
 /* The shell, the dashboard and the live log. */
+
+/* -- The Caddy state in the top bar for a user who may not open the settings: a state, not a button. -- */
+.mc-status-icon { cursor: default; }
+
+/* -- Dashboard: the link at the end of a card head, the empty states inside a card (shorter than a page's), the bars of the last day. -- */
+.mc-dash__more, .mc-livelog__open { margin-inline-start: auto; }
+.mc-dash__empty { padding-block: var(--mat-space-8); }
+.mc-spark { margin: 0; }
+.mc-bars.mc-bars--spark { display: flex; align-items: flex-end; gap: 3px; height: 5.5rem; }
+.mc-bars--spark .mc-bars__bar { display: flex; flex: 1 1 0; align-items: flex-end; min-width: 2px; height: 100%; background: var(--mat-surface-2); border-radius: var(--mat-radius-xs) var(--mat-radius-xs) 0 0; }
+.mc-bars--spark .mc-bars__fill { display: flex; flex-direction: column; width: 100%; height: var(--mc-value, 0%); overflow: hidden; background: var(--mat-accent); border-radius: var(--mat-radius-xs) var(--mat-radius-xs) 0 0; }
+.mc-spark__err { flex: none; width: 100%; height: var(--mc-value, 0%); background: var(--mat-danger); }
+.mc-spark__axis { display: flex; justify-content: space-between; margin-top: var(--mat-space-2); color: var(--mat-text-muted); font-size: var(--mat-fs-xs); }
+.mc-spark__caption { display: flex; flex-wrap: wrap; gap: var(--mat-space-1) var(--mat-space-5); margin-top: var(--mat-space-3); color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
+.mc-spark__caption strong { color: var(--mat-text); font-variant-numeric: tabular-nums; }
+.mc-spark__key { display: inline-flex; align-items: center; gap: var(--mat-space-2); }
+.mc-spark__swatch { width: .7rem; height: .7rem; border-radius: var(--mat-radius-xs); background: var(--mat-danger); }
+
+/* -- The live log (_LiveLog, js/live-log.js): the tools, then the lines in a grid of their own. In a narrow card a line takes two rows
+      (time, status, method, duration, client and country; then host and path), so nothing important is cut at 390 px. -- */
+.mc-livelog__tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-2); margin-bottom: var(--mat-space-3); }
+.mc-livelog__spacer { flex: 1 1 0; }
+.mc-livelog__search { flex: 1 1 14rem; max-width: 26rem; }
+.mc-livelog__credit { margin: var(--mat-space-3) 0 0; }
+
+.mc-log { container: mc-log / inline-size; max-height: 22rem; overflow: auto; overscroll-behavior: contain; font-family: var(--mat-mono); font-size: var(--mat-fs-sm); }
+.mc-log--full { max-height: none; height: clamp(18rem, calc(100dvh - 21rem), 64rem); }
+.mc-log__line { display: grid; grid-template-columns: 5.25rem 3.75rem minmax(0, 1fr) minmax(0, 1.4fr) 2.75rem 4.5rem minmax(0, 9rem); grid-template-areas: "time method host path status dur ip"; column-gap: var(--mat-space-3); align-items: baseline; padding: var(--mat-space-1) 0; border-top: 1px solid var(--mat-border); }
+.mc-log--cc .mc-log__line { grid-template-columns: 5.25rem 3.75rem minmax(0, 1fr) minmax(0, 1.4fr) 2.75rem 4.5rem minmax(0, 9rem) 3.5rem; grid-template-areas: "time method host path status dur ip cc"; }
+.mc-log__lines > .mc-log__line:first-child { border-top: 0; }
+.mc-log__line[hidden] { display: none; }
+.mc-log__line > span, .mc-log__url > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-log__time { grid-area: time; color: var(--mat-text-muted); }
+.mc-log__method { grid-area: method; }
+.mc-log__url { display: contents; }
+.mc-log__host { grid-area: host; }
+.mc-log__path { grid-area: path; }
+.mc-log__status { grid-area: status; font-weight: 600; }
+.mc-log__dur { grid-area: dur; color: var(--mat-text-muted); text-align: end; }
+.mc-log__ip { grid-area: ip; color: var(--mat-text-muted); }
+.mc-log__cc { grid-area: cc; display: none; color: var(--mat-text-muted); }
+.mc-log--cc .mc-log__cc { display: block; }
+.mc-log__st-2 { color: var(--mat-success-text); }
+.mc-log__st-3 { color: var(--mat-info-text); }
+.mc-log__st-4 { color: var(--mat-warning-text); }
+.mc-log__st-5 { color: var(--mat-danger-text); }
+.mc-log__head { position: sticky; top: 0; z-index: 1; padding-block: var(--mat-space-2); background: var(--mat-surface); border-top: 0; border-bottom: 1px solid var(--mat-border-strong); color: var(--mat-text-muted); font-family: var(--mat-font); font-size: var(--mat-fs-xs); font-weight: 600; }
+.mc-log__head > .mc-log__time { color: inherit; }
+.mc-log__head > .mc-log__status { font-weight: inherit; }
+.mc-log__empty { margin: 0; padding: var(--mat-space-3) 0; color: var(--mat-text-muted); font-family: var(--mat-font); }
+.mc-log__empty[hidden] { display: none; }
+
+@container mc-log (max-width: 40rem) {
+  .mc-log__line { grid-template-columns: 8ch 3ch 6ch minmax(0, 1fr); grid-template-areas: "time status method ip" "url url url url"; gap: 2px var(--mat-space-2); padding-block: var(--mat-space-2); }
+  .mc-log--cc .mc-log__line { grid-template-columns: 8ch 3ch 6ch minmax(0, 1fr) 2ch; grid-template-areas: "time status method ip cc" "url url url url url"; }
+  .mc-log__dur { display: none; }
+  .mc-log__url { display: flex; grid-area: url; min-width: 0; }
+  .mc-log__host { flex: 0 1 auto; max-width: 65%; }
+  .mc-log__path { flex: 1 1 0; }
+  .mc-log__ip { text-align: end; }
+  .mc-log__head { display: none; }
+  .mc-log__lines > .mc-log__line:first-child { padding-top: 0; }
+}
 /* (end of ui:shell) */
 
 
