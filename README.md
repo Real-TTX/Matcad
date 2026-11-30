@@ -96,6 +96,9 @@ lose the YAML-in-your-head part.
 **DNS providers**
 - netcup, Cloudflare, DigitalOcean, Hetzner, Route53, Gandi, deSEC and OVH baked in,
   plus a **Custom** type for any compiled-in `caddy-dns` module
+- **MatOS Services** (`acmedns`): the free address `<name>.my.mattiverse.de` of a MatOS gets one
+  wildcard certificate through the DNS challenge of MatOS Services (its API is acme-dns's); MatOS
+  sets this provider up itself with a credential that may set only that name's `_acme-challenge` record
 - A **Test credentials** button that checks the provider's API before you rely on it (netcup, Cloudflare)
 - Stored credentials are never shown again (an empty field keeps them)
 
@@ -362,7 +365,7 @@ For a `*.domain` wildcard certificate, add a DNS provider under *Providers*
 (there is a **Test credentials** button), then create a wildcard route and point
 it at that provider. Single hosts use Caddy's HTTP challenge and need no provider.
 The bundled Caddy ships these `caddy-dns` modules: netcup, cloudflare,
-digitalocean, hetzner, route53, gandi, desec, ovh. To use others, build the
+digitalocean, hetzner, route53, gandi, desec, ovh, acmedns. To use others, build the
 images yourself (see below) with an extended `CADDY_DNS_MODULES`.
 
 ### Optional: Docker discovery
