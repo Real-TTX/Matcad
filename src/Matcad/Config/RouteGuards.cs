@@ -234,10 +234,74 @@ public static partial class RouteGuards
         ?? NormalizeIps(route.BlockedIps, BlockedLabel).Error
         ?? CheckResponseHeaders(route.ResponseHeaders)
         ?? RouteLocations.Check(route.Locations)
-        ?? RouteBalancing.Check(route);
+        ?? RouteBalancing.Check(route)
+        ?? NormalizeRegion(route.Region).Error;
 
     /// <summary>The label of the blocked addresses in messages.</summary>
     public const string BlockedLabel = "Blocked IPs";
+
+    /// <summary>The label of the country rule in messages.</summary>
+    public const string RegionLabel = "Countries";
+
+    /// <summary>More codes than the table has cannot be meant.</summary>
+    private const int MaxCountries = 250;
+
+    /// <summary>
+    /// Normalises a country rule or says what is wrong with it. Null, an empty mode or "default" mean "use the default" (null); "off" is no
+    /// rule (whatever the default says); "allow" and "block" need at least one known ISO 3166-1 alpha-2 code. Codes are trimmed, checked
+    /// to be two ASCII letters BEFORE they are upper-cased (under InvariantGlobalization a dotless i would upper-case to I), deduplicated
+    /// and sorted. The GeoIP module of Caddy compares the codes exactly, so they are written upper case.
+    /// </summary>
+    public static (RegionPolicy? Region, string? Error) NormalizeRegion(RegionPolicy? region)
+    {
+        if (region == null) return (null, null);
+        var mode = (region.Mode ?? "").Trim().ToLowerInvariant();
+        if (mode is "" or "default") return (null, null);
+        if (mode is not (RegionModes.Off or RegionModes.Allow or RegionModes.Block))
+            return (null, $"{RegionLabel}: the rule must be off, allow or block.");
+        if (mode == RegionModes.Off) return (new RegionPolicy { Mode = RegionModes.Off }, null);
+
+        var codes = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var entry in region.Countries)
+        {
+            var code = entry?.Trim() ?? "";
+            if (code.Length == 0) continue;
+            if (code.Length != 2 || !char.IsAsciiLetter(code[0]) || !char.IsAsciiLetter(code[1]))
+                return (null, $"{RegionLabel}: '{Short(code)}' is not a country code (two letters, like DE).");
+            code = code.ToUpperInvariant();
+            if (!Countries.IsKnown(code)) return (null, $"{RegionLabel}: '{code}' is not a known country code (ISO 3166-1, like DE, AT or CH).");
+            codes.Add(code);
+            if (codes.Count > MaxCountries) return (null, $"{RegionLabel}: at most {MaxCountries} countries.");
+        }
+        if (codes.Count == 0)
+            return (null, mode == RegionModes.Allow
+                ? $"{RegionLabel}: name at least one country that may connect (or choose no rule)."
+                : $"{RegionLabel}: name at least one country to block (or choose no rule).");
+        return (new RegionPolicy { Mode = mode, Countries = codes.ToList(), AllowPrivate = region.AllowPrivate }, null);
+    }
+
+    /// <summary>
+    /// The country rule that holds for a route, as stored (the generator normalises it and closes the route when it is invalid), or null for
+    /// none: the route's own rule, else the default of the settings. A passthrough route has none (Caddy does not see its requests on HTTPS),
+    /// and the system route (the Matcad UI) does not take the default, so a default cannot lock the administrator out; a manual route for the
+    /// Matcad host can carry a rule of its own.
+    /// </summary>
+    public static RegionPolicy? EffectiveRegion(RouteConfig route, MatcadSettings settings)
+    {
+        if (route.IsPassthrough) return null;
+        var own = route.Region is { } r && !IsInherit(r.Mode) ? r : null;
+        var policy = own ?? (route.Source == "system" ? null : settings.DefaultRegion);
+        if (policy == null || IsInherit(policy.Mode)) return null;
+        return string.Equals(policy.Mode?.Trim(), RegionModes.Off, StringComparison.OrdinalIgnoreCase) ? null : policy;
+    }
+
+    /// <summary>True when the route takes the default country rule (it has no rule of its own).</summary>
+    public static bool InheritsRegion(RouteConfig route) => route.Region == null || IsInherit(route.Region.Mode);
+
+    private static bool IsInherit(string? mode) => string.IsNullOrWhiteSpace(mode) || mode.Trim().Equals("default", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Splits the text of a country box into codes: spaces, commas, semicolons and line breaks separate them.</summary>
+    public static List<string> SplitCountries(string? text) => SplitIps(text);
 
     /// <summary>
     /// The value of a header left empty on a form (or missing in an API call) means "keep the saved one": fills it from

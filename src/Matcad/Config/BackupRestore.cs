@@ -49,6 +49,18 @@ public static class BackupRestore
         return (users, null);
     }
 
+    /// <summary>
+    /// What in the settings of a backup has no safe fallback: an invalid default country rule cannot become "no rule" (that would open every
+    /// route that inherits it), so such a backup is refused. A valid one is stored normalised. Null when the settings can be restored.
+    /// </summary>
+    public static string? CheckSettings(MatcadSettings settings)
+    {
+        var (region, error) = RouteGuards.NormalizeRegion(settings.DefaultRegion);
+        if (error != null) return $"The backup cannot be restored, its default country rule is invalid. {error}";
+        settings.DefaultRegion = region;
+        return null;
+    }
+
     /// <summary>Settings from a file may hold values the UI would never save; fall back to safe ones.</summary>
     public static void SanitizeSettings(MatcadSettings settings)
     {

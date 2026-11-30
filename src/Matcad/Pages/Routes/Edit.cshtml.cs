@@ -11,8 +11,10 @@ public class EditModel : PageModel
     private readonly ConfigStore _store;
     private readonly CaddyService _caddy;
     private readonly RouteProvider _routes;
-    public EditModel(ConfigStore store, CaddyService caddy, RouteProvider routes)
-    { _store = store; _caddy = caddy; _routes = routes; }
+    private readonly GeoIpDatabase _geo;
+    private readonly GeoIpUpdateService _geoUpdate;
+    public EditModel(ConfigStore store, CaddyService caddy, RouteProvider routes, GeoIpDatabase geo, GeoIpUpdateService geoUpdate)
+    { _store = store; _caddy = caddy; _routes = routes; _geo = geo; _geoUpdate = geoUpdate; }
 
     [BindProperty(SupportsGet = true)] public long? Id { get; set; }
     /// <summary>Base domain to prefill when adding a subdomain from the Routes list
@@ -62,6 +64,13 @@ public class EditModel : PageModel
     /// <summary>One address or range per line.</summary>
     [BindProperty] public string? AllowedIpsText { get; set; }
     [BindProperty] public string? BlockedIpsText { get; set; }
+    /// <summary>The country rule: "default" (the one of the settings), "off", "allow" or "block", the codes as typed (DE AT CH), and
+    /// whether private networks always pass.</summary>
+    [BindProperty] public string? RegionMode { get; set; } = "default";
+    [BindProperty] public string? RegionCountriesText { get; set; }
+    [BindProperty] public bool RegionAllowPrivate { get; set; } = true;
+    /// <summary>The default rule of the settings in words, for the "Default" choice.</summary>
+    public string DefaultRegionText { get; private set; } = "";
 
     // --- Headers of the answer (not secrets: every visitor gets them, so they are shown again). Three parallel lists, one entry per row.
     [BindProperty] public List<string> ResponseNames { get; set; } = new();
@@ -91,7 +100,8 @@ public class EditModel : PageModel
     /// <summary>The section is folded away unless something in it is set, or the last save was refused.</summary>
     public bool AccessOpen => Error != null
         || !string.IsNullOrWhiteSpace(UpstreamHost) || HeaderRows.Count > 0
-        || !string.IsNullOrWhiteSpace(RequireName) || !string.IsNullOrWhiteSpace(AllowedIpsText) || !string.IsNullOrWhiteSpace(BlockedIpsText);
+        || !string.IsNullOrWhiteSpace(RequireName) || !string.IsNullOrWhiteSpace(AllowedIpsText) || !string.IsNullOrWhiteSpace(BlockedIpsText)
+        || (RegionMode ?? "default") != "default";
 
     public bool IsNew => Id is null or 0;
     public string? Error { get; private set; }
@@ -123,6 +133,9 @@ public class EditModel : PageModel
             FallbackUrl = r.FallbackUrl; RedirectCode = r.RedirectStatus; RedirectKeepPath = r.RedirectKeepPath;
             Hsts = r.Hsts; Compress = r.Compress; BlockExploits = r.BlockExploits; LogRequests = !r.NoLog;
             BlockedIpsText = string.Join('\n', r.BlockedIps);
+            RegionMode = RouteGuards.InheritsRegion(r) ? "default" : r.Region!.Mode;
+            RegionCountriesText = string.Join(' ', r.Region?.Countries ?? []);
+            RegionAllowPrivate = r.Region?.AllowPrivate ?? true;
             // A route with a redirect target and no upstream is a redirect.
             Target = string.IsNullOrWhiteSpace(r.Upstream) && !string.IsNullOrWhiteSpace(r.FallbackUrl)
                 ? "redirect" : "proxy";
@@ -181,7 +194,8 @@ public class EditModel : PageModel
             UpstreamHost: Target == "redirect" ? null : UpstreamHost, UpstreamHeaders: Target == "redirect" ? null : access.UpstreamHeaders,
             RequireHeader: access.RequireHeader, AllowedIps: RouteGuards.SplitIps(AllowedIpsText),
             Options: new RouteExtras(RedirectKeepPath, Hsts, Compress, BlockExploits, RouteGuards.SplitIps(BlockedIpsText), keepMethod, ReadResponseHeaders(), locations, balancing,
-                NoLog: !LogRequests));
+                NoLog: !LogRequests,
+                Region: new RegionPolicy { Mode = RegionMode ?? "default", Countries = RouteGuards.SplitCountries(RegionCountriesText), AllowPrivate = RegionAllowPrivate }));
         var error = RouteEditor.Apply(form, route);
         if (error != null) return Fail(error);
         if (!_store.TryUpsertRoute(route, User.GetUserId(), updateSameTarget: false))
@@ -206,6 +220,15 @@ public class EditModel : PageModel
             if (a?.Type == AuthType.Matcad && string.IsNullOrWhiteSpace(_store.Settings.EffectivePortalUrl()))
                 warnings.Add("This route uses Matcad authentication but no login portal is configured - " +
                     "set 'Matcad host' (or a portal URL) under Settings, otherwise the login page won't load.");
+        }
+
+        // A country rule needs the GeoIP database; without it the route answers 503 (fail closed): say so, and fetch it now.
+        if (RouteGuards.EffectiveRegion(route, _store.Settings) != null && _geo.CaddyPath == null)
+        {
+            _geoUpdate.RequestCheck();
+            warnings.Add(_geoUpdate.DownloadsEnabled
+                ? "The country rule needs the GeoIP database, which is not loaded yet: the route answers 503 until it is. The download has started (Settings -> Region)."
+                : "The country rule needs the GeoIP database, which is not loaded: the route answers 503 until it is. Downloads are off, see Settings -> Region.");
         }
 
         if (warnings.Count > 0) TempData["FlashWarn"] = string.Join(" ", warnings);
@@ -362,6 +385,8 @@ public class EditModel : PageModel
         AuthOptions.Add(("", "- none -"));
         foreach (var a in _store.Authentications.OrderBy(a => a.Name))
             AuthOptions.Add((a.Id.ToString(), $"{a.Name} ({a.Type})"));
+
+        DefaultRegionText = Countries.Describe(_store.Settings.DefaultRegion);
 
         ProviderOptions.Add(("", "- none -"));
         foreach (var p in _store.Providers.OrderBy(p => p.Name))

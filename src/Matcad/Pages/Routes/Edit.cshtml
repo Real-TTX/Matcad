@@ -355,7 +355,7 @@ else
             <div class="mat-card__head">@Ui.Icon("shield")<h2 class="mat-card__title" id="route-guard-title">Guards and upstream</h2></div>
             <div class="mat-card__body mat-stack">
                 <details class="mat-collapse" open="@Model.AccessOpen" id="route-access">
-                    <summary><span>IP lists, required header, headers to the upstream</span>@Ui.Icon("chevron-down", "mat-accordion__chev")</summary>
+                    <summary><span>IP lists, countries, required header, headers to the upstream</span>@Ui.Icon("chevron-down", "mat-accordion__chev")</summary>
                     <div class="mat-accordion__body mat-stack">
                         <div class="mat-form__grid">
                             <mat-field label="Allowed IP addresses" asp-for="AllowedIpsText" hint="One address or range per line; every other one gets 403.">
@@ -366,6 +366,41 @@ else
                             </mat-field>
                         </div>
                         <p class="mat-hint">Both lists see the connection Caddy gets, not X-Forwarded-For: behind Docker Desktop or a NAT that can be the gateway.</p>
+
+                        <fieldset class="mat-field mat-fieldset">
+                            <legend class="mat-legend">Countries</legend>
+                            <div class="mat-choices">
+                                <label class="mat-choice">
+                                    <input type="radio" asp-for="RegionMode" value="default" id="region-mode-default" />
+                                    <span class="mat-choice__text"><strong>Default</strong><small>@Model.DefaultRegionText (Settings, Region)</small></span>
+                                </label>
+                                <label class="mat-choice">
+                                    <input type="radio" asp-for="RegionMode" value="off" id="region-mode-off" />
+                                    <span class="mat-choice__text"><strong>No rule</strong><small>Every country, whatever the default says</small></span>
+                                </label>
+                                <label class="mat-choice">
+                                    <input type="radio" asp-for="RegionMode" value="allow" id="region-mode-allow" />
+                                    <span class="mat-choice__text"><strong>Only these countries</strong><small>Every other one gets 403</small></span>
+                                </label>
+                                <label class="mat-choice">
+                                    <input type="radio" asp-for="RegionMode" value="block" id="region-mode-block" />
+                                    <span class="mat-choice__text"><strong>All but these countries</strong><small>These get 403</small></span>
+                                </label>
+                            </div>
+                        </fieldset>
+                        <div class="mat-stack" data-show-if="#region-mode-allow" data-show-value="allow,block">
+                            <mat-field label="Country codes" asp-for="RegionCountriesText" hint="Two letters each (ISO 3166-1), separated by spaces or commas.">
+                                <input asp-for="RegionCountriesText" class="mat-input mat-mono" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="DE AT CH" />
+                            </mat-field>
+                            <div class="mat-field">
+                                <label class="mat-switch"><input type="checkbox" asp-for="RegionAllowPrivate" /><span class="mat-switch__track"></span><span>Always allow private networks (LAN, VPN, Docker)</span></label>
+                                <span class="mat-hint">Private, loopback, CGNAT and link-local addresses have no country.</span>
+                            </div>
+                        </div>
+                        <p class="mat-hint">
+                            The country is the one of the address Caddy sees, like the IP lists: behind another proxy or a NAT it is the proxy's. Every guard has to pass.
+                            Without the GeoIP database a route with a rule answers 503. <a href="https://db-ip.com">IP geolocation by DB-IP</a>
+                        </p>
 
                         <div class="mat-form__grid">
                             <mat-field label="Required header" asp-for="RequireName" hint="Without exactly this header and value: 403. It is removed before the request goes upstream. Clear the name to drop it.">

@@ -18,7 +18,8 @@ public sealed class MatcadPlatform(
     CaddyService caddy,
     ProxyMonitor monitor,
     AuthService auth,
-    ILogger<MatcadPlatform> log) : IMatPlatformState, IMatPlatformConfiguration, IMatPlatformActions, IMatPlatformHealth
+    ILogger<MatcadPlatform> log,
+    GeoIpDatabase geo) : IMatPlatformState, IMatPlatformConfiguration, IMatPlatformActions, IMatPlatformHealth
 {
     /// <summary>The id of Matcad in the platform (MatDesign AppRegistry) and the default client id in MatIdentity.</summary>
     public const string AppId = Ui.App.Id;
@@ -135,6 +136,19 @@ public sealed class MatcadPlatform(
 
         if (await auth.CountAdmins(ct) == 0)
             checks.Add(new MatHealthCheck("administrators", "degraded", call.T("Kein Administrator.", "No administrator.")));
+
+        // The routes with a country rule answer 503 while the GeoIP database is missing or Caddy refused the rules: degraded, the rest is served.
+        if (geo.RulesInEffect)
+        {
+            if (geo.FilePath == null)
+                checks.Add(new MatHealthCheck("geoip", "degraded", call.T("Die GeoIP-Datenbank fehlt: Routen mit Länderregel antworten 503.",
+                    "The GeoIP database is missing: routes with a country rule answer 503.")));
+            else if (geo.Refusal != null)
+                checks.Add(new MatHealthCheck("geoip", "degraded", call.T("Caddy hat die Länderregeln abgelehnt: Routen mit Länderregel antworten 503.",
+                    "Caddy refused the country rules: routes with a country rule answer 503.")));
+            else
+                checks.Add(new MatHealthCheck("geoip", "ok"));
+        }
 
         return checks;
     }

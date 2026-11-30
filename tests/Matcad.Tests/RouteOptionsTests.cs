@@ -206,7 +206,8 @@ public sealed class RouteOptionsPageTests(MatcadFactory factory) : IClassFixture
     [Fact]
     public async Task The_api_keeps_the_options_it_does_not_know_and_answers_in_the_old_shape()
     {
-        Store.UpsertRoute(new RouteConfig { Host = "api-options.example.com", Upstream = "a:80", Enabled = true, Hsts = true, BlockExploits = true, BlockedIps = ["192.0.2.9"], NoLog = true }, null);
+        Store.UpsertRoute(new RouteConfig { Host = "api-options.example.com", Upstream = "a:80", Enabled = true, Hsts = true, BlockExploits = true, BlockedIps = ["192.0.2.9"], NoLog = true,
+            Region = new RegionPolicy { Mode = RegionModes.Block, Countries = ["RU"] } }, null);
         var api = factory.CreateClient();
         api.DefaultRequestHeaders.Add("X-Api-Key", MatcadFactory.ApiKey);
 
@@ -217,9 +218,11 @@ public sealed class RouteOptionsPageTests(MatcadFactory factory) : IClassFixture
         Assert.Equal("b:80", route.Upstream);
         Assert.True(route.Hsts && route.BlockExploits && route.NoLog);
         Assert.Equal(["192.0.2.9"], route.BlockedIps);
+        Assert.Equal(["RU"], route.Region!.Countries);
         var body = await response.Content.ReadAsStringAsync();
         Assert.DoesNotContain("hsts", body, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("blockedIps", body);
         Assert.DoesNotContain("noLog", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("region", body, StringComparison.OrdinalIgnoreCase);
     }
 }

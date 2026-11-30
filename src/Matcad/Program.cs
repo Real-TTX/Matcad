@@ -55,6 +55,13 @@ builder.Services.AddSingleton<DockerRouteCache>();
 builder.Services.AddSingleton<RouteProvider>();
 builder.Services.AddSingleton<CaddyConfigGenerator>();
 builder.Services.AddSingleton<CaddyService>();
+// The GeoIP country database: Caddy's country rules read the file, the request log asks it for the country of an address; the updater keeps
+// it current while something needs it.
+builder.Services.AddSingleton<GeoIpDatabase>();
+builder.Services.AddSingleton<ICountryLookup>(sp => sp.GetRequiredService<GeoIpDatabase>());
+builder.Services.AddHttpClient(GeoIpUpdateService.Client, c => c.Timeout = TimeSpan.FromMinutes(2));
+builder.Services.AddSingleton<GeoIpUpdateService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<GeoIpUpdateService>());
 builder.Services.AddSingleton<DnsCredentialTester>();
 builder.Services.AddSingleton<LogBroadcaster>();
 builder.Services.AddSingleton<RecentTraffic>();

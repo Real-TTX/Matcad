@@ -41,7 +41,8 @@ src/Matcad
   Api/                  REST API for matOS / Mattiverse / the Cloud (X-Api-Key); RouteAccessFields reads the tri-state access fields
   Auth/                 session cookie scheme (SessionCookie writes it), account guard (forced password change, first-run wizard)
   Config/               JSON config (ConfigStore: immutable snapshots), RouteEditor (shared route rules), RouteGuards (rules for the access properties), RouteLocations, RouteBalancing, certificates, backup,
-                        RouteBindings (the routes that are web.route bindings: bind/move/adopt/refuse, list, unbind; RouteConfig.Binding marks them)
+                        RouteBindings (the routes that are web.route bindings: bind/move/adopt/refuse, list, unbind; RouteConfig.Binding marks them),
+                        Countries (the ISO 3166-1 table of the country rule)
   Data/                 EF Core context, migrations, DatabaseBootstrapper (also upgrades pre-0.6 databases)
   MatPlatform/          the platform contract of the Mat apps: a COPY of MatPlatform 2.4 from MatDesign (tools/matplatform-copy.js) - never edit
   Platform/             MatcadPlatform (the MatApiDefinition: tiles, settings, actions, provides web.route, consumes identity.oidc (optional); de+en via o.T), MatcadIdentityUsers (MatIdentity -> local user),
@@ -52,7 +53,8 @@ src/Matcad
                         ProxyMonitor / ProxyStatusService (Caddy reachability every 10 s - a Caddy that runs the bootstrap Caddyfile again (restarted, its
                         container recreated) gets the config pushed again -, certificate checks, upstream errors for the platform tiles),
                         RequestLogQueries (dashboard + statistics: pages never hold the DbContext), AuditLog (who changed what),
-                        UpstreamHealthService (health checks of the routes for the routes list)
+                        UpstreamHealthService (health checks of the routes for the routes list),
+                        GeoIpDatabase (the country database: file, checks, ICountryLookup) + GeoIpUpdateService (its monthly download)
   Pages/                Razor Pages; Shared/ has the layouts (_Layout app, _PlainLayout sign-in/setup, _PortalLayout login portal) and _Toolbar;
                         Settings/Connections = <mat-connections /> (the Connections area of MatPlatform)
   Controls/             Ui (icons, logo), tag helpers (<icon>, <mat-field>, <mat-form-buttons>), ToolbarModel, BrandAccent
@@ -182,6 +184,46 @@ keep-alive (15 s; `Matcad:LiveLogCheckSeconds` for the tests) the session is ask
 password changed or user deleted ends the stream. `RequestLogQueries`: unix-ms timestamps, integer-division buckets (UTC; `TrafficBucket.At`
 is the instant), one `GroupBy(_ => 1)` pass for the totals, the average without status 101, the hosts and their last access by a recursive CTE
 that jumps along `IxRequestLogHostTimestamp`, a wildcard route's last access from its one-label names without a route of their own.
+
+**Region block** (a country rule: `RouteConfig.Region`, the default `MatcadSettings.DefaultRegion`, both `RegionPolicy {Mode off|allow|block,
+Countries, AllowPrivate = true}`; `LogCountries` = the countries in the log; rules in `RouteGuards.NormalizeRegion` / `EffectiveRegion`; route page
+and Settings -> Region only, like `BlockedIps`). Things to keep true:
+- The rule of a route is its own (`null` or "default" = the default, "off" = none whatever the default says), else `DefaultRegion`. Never for a
+  passthrough route, its plain HTTP or the catch-all (Caddy does not see them; the UI says so) and not the default for the system route (the
+  Matcad UI: a default cannot lock the administrator out; a manual route for the Matcad host can carry a rule). Docker and port routes inherit.
+- Codes: two ASCII letters checked BEFORE upper-casing (under InvariantGlobalization `ı` upper-cases to `I`), known in `Config/Countries.cs`
+  (a static table, 249 codes + XK - never `RegionInfo`, see the "en" trap above), deduplicated, sorted, upper case (the module compares exactly).
+  allow/block without a code is an error.
+- Caddy JSON: the LAST refusal of the guard subroute (after the IP and header refusals; the lookup costs most):
+  `{"match":[{"not":[{"client_ip":{"ranges":[PrivateRanges]}},{"maxmind_geolocation":{"db_path":...,"allow_countries"|"deny_countries":[...]}}]}]}`
+  -> 403; `AllowPrivate` false leaves the `client_ip` set out. The module (porech/caddy-maxmind-geolocation, in `caddy/Dockerfile`) matches an
+  ALLOWED request in both modes and does not match on its own errors, so those refuse. Never `private_ranges` in JSON (Caddy expands it only in a
+  Caddyfile). It reads `client_ip`, which is the TCP peer while Matcad sets no trusted proxies; the private ranges use `client_ip` too, so the two
+  move together. An address without a country (private, or unknown to the database) is "UNK": allow refuses it (a private one passes with
+  `AllowPrivate`), block lets it through.
+- Fail closed: an invalid rule or default -> 503 GuardInvalid for the routes that have it; a rule without a usable database (or while Caddy
+  refused the matcher) -> the other guards, then 503 `RegionUnavailable` - in host routes, `/auth/*` and port servers (`GuardOf` in the
+  generator). `RouteGuards.Check` includes the route's rule.
+- Every writer keeps it: `RouteExtras.Region` (null = keep), `OptionsOf`, `Apply`; `ApplyPassthrough` drops it. The REST API neither takes nor
+  shows it (answers keep their shape). A backup with an invalid `DefaultRegion` is refused (`BackupRestore.CheckSettings`), never sanitised to
+  "off" (that would open every inheriting route).
+- The database (`GeoIpDatabase`): `<Matcad:CaddyLogDir>/geoip/country-YYYY-MM.mmdb` - the caddy-logs volume, the same path in both containers, so
+  no compose change. Usable = 1-100 MB, the MMDB marker in the last 128 KiB, metadata MaxMind.Db reads, a type with "Country" or "City".
+  `CaddyPath` = the newest usable file (the folder is looked at every 2 s, `Refresh` at once), null while Caddy refused. Caddy maps the file: never
+  write one in place - download to a temp file in the folder, check, `File.Move` to the month's name; the new path changes the config, so Caddy
+  loads it (an identical /load would be a no-op); older months are deleted only after a successful push.
+- `CaddyService.PushAsync` clears the refusal and pushes; a refusal whose body names `maxmind_geolocation` (a matcad-caddy image without the
+  module, a file Caddy cannot open) is marked and the config pushed again without the matchers: those routes answer 503, every other change
+  deploys, and the next push tries again (a fixed setup recovers by itself).
+- `GeoIpUpdateService`: only while something needs the database (`LogCountries`, a default, a route rule); at the start, every 6 h, after a save
+  that needs it (`RequestCheck`) and "Update now". DB-IP Country Lite (CC BY 4.0: the link "IP geolocation by DB-IP" wherever it is used)
+  `https://download.db-ip.com/free/dbip-country-lite-{yyyy-MM}.mmdb.gz`, this UTC month, on 404 the previous one; `Matcad:GeoIpUrl` replaces the
+  address, empty = downloads off (air-gapped: place country-YYYY-MM.mmdb yourself; the next check pushes it). More than 100 MB is refused (also unpacked).
+- Lookups (`ICountryLookup` = `GeoIpDatabase.CountryOf`, MaxMind.Db with `FileAccessMode.Memory`, the reader swapped when the file changes): null
+  unless `LogCountries` or a rule needs it, a mapped IPv6 address as IPv4, any error null. `/api/health` has a `geoip` check: degraded while a rule of
+  an enabled route has no usable database or Caddy refused it.
+- Tests build a small MMDB themselves (`TestMmdb` in `GeoIpTests.cs`). Not checked yet against a real Caddy with the module (needs the image of
+  `caddy/Dockerfile` with it, the file on /caddy-logs/geoip and a public client address - behind Docker Desktop the peer is the gateway).
 
 **HTTP -> HTTPS:** the main server listens on :80 and :443; Caddy inserts its automatic redirects after the last route with a host matcher,
 which never got a request because the host routes match both schemes. So `Build` puts a first route `{host: [all hosts], protocol: "http"}`

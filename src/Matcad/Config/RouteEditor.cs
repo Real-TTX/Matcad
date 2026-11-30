@@ -19,7 +19,7 @@ public record RouteForm(
 /// the route has them.</summary>
 public record RouteExtras(bool RedirectKeepPath, bool Hsts, bool Compress, bool BlockExploits, IReadOnlyList<string> BlockedIps,
     bool RedirectKeepMethod = false, IReadOnlyList<ResponseHeader>? ResponseHeaders = null,
-    IReadOnlyList<RouteLocation>? Locations = null, RouteBalancingForm? Balancing = null, bool NoLog = false);
+    IReadOnlyList<RouteLocation>? Locations = null, RouteBalancingForm? Balancing = null, bool NoLog = false, RegionPolicy? Region = null);
 
 /// <summary>Several upstreams of a route: the extra ones, the policy and the active health check (null path = none).</summary>
 public record RouteBalancingForm(IReadOnlyList<string> ExtraUpstreams, string LoadBalancing, string? HealthPath, int HealthIntervalSeconds, int HealthStatus);
@@ -107,6 +107,9 @@ public static partial class RouteEditor
         var options = form.Options ?? OptionsOf(route);
         var (blockedIps, blockedError) = RouteGuards.NormalizeIps(options.BlockedIps, RouteGuards.BlockedLabel);
         if (blockedError != null) return blockedError;
+        // Null: keep the route's own country rule (a caller that does not carry it); mode "default" leaves the route to the default.
+        var (region, regionError) = RouteGuards.NormalizeRegion(options.Region ?? route.Region);
+        if (regionError != null) return regionError;
         // Null: the caller does not carry them (a form of older tests or tools), the route keeps its own.
         var responseHeaders = (options.ResponseHeaders ?? route.ResponseHeaders)
             .Select(h => new ResponseHeader { Name = (h.Name ?? "").Trim(), Value = h.Value ?? "", Remove = h.Remove }).ToList();
@@ -166,6 +169,7 @@ public static partial class RouteEditor
         route.RequireHeader = requireHeader;
         route.AllowedIps = allowedIps;
         route.BlockedIps = blockedIps;
+        route.Region = region;
         route.RedirectKeepPath = redirect && options.RedirectKeepPath;
         route.RedirectKeepMethod = redirect && options.RedirectKeepMethod;
         route.Hsts = options.Hsts;
@@ -233,6 +237,7 @@ public static partial class RouteEditor
         route.RequireHeader = null;
         route.AllowedIps = new();
         route.BlockedIps = new();
+        route.Region = null; // Caddy does not see the requests on HTTPS: a country rule would only look as if it held
         route.RedirectKeepPath = false;
         route.RedirectKeepMethod = false;
         route.Hsts = false;
@@ -262,7 +267,8 @@ public static partial class RouteEditor
 
     /// <summary>The options a route has now.</summary>
     public static RouteExtras OptionsOf(RouteConfig route) =>
-        new(route.RedirectKeepPath, route.Hsts, route.Compress, route.BlockExploits, route.BlockedIps, route.RedirectKeepMethod, route.ResponseHeaders, route.Locations, BalancingOf(route), route.NoLog);
+        new(route.RedirectKeepPath, route.Hsts, route.Compress, route.BlockExploits, route.BlockedIps, route.RedirectKeepMethod, route.ResponseHeaders, route.Locations, BalancingOf(route),
+            route.NoLog, route.Region);
 
     /// <summary>The balancing settings a route has now.</summary>
     public static RouteBalancingForm BalancingOf(RouteConfig route) =>

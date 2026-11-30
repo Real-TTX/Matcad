@@ -54,6 +54,8 @@ lose the YAML-in-your-head part.
 - **Guards and upstream headers** (optional, under *Guards and upstream* in the route editor): refuse every request that lacks a
   secret header or does not come from an allowed IP address, send another `Host` header (and TLS server name) to the upstream and set
   your own headers on the request to it - the building blocks for a chain of two proxies, see below
+- **Country rules** (region block): a route lets in only the listed countries, or all but them (403 for the rest), with a default
+  for every route under *Settings -> Region*; the GeoIP database (DB-IP Country Lite) is fetched by itself once a month. See below
 
 **Certificates (automatic HTTPS)**
 - **Wildcard certificates** via the ACME DNS-01 challenge
@@ -169,6 +171,21 @@ whole route"). Invalid values answer 400 with the field and the reason, and noth
 as they are and the headers as `{"name": "X-Edge", "valueSet": true}` - never the value. `GET /api/v1/status` lists
 `"capabilities": ["routeGuards", "responseHeaders", "passthrough", "passthroughCatchAll"]`; a client that sets a guard has to check for it, because an older Matcad ignores fields it does not
 know and would leave the route open. `GET /api/v1/routes/{id}` returns one editable route.
+
+### Country rules (region block)
+
+Under *Guards and upstream* a route gets a rule by country: **only these countries** or **all but these** (two-letter codes such as
+`DE AT CH`); every other request gets **403**. *Default* takes the rule of *Settings -> Region*, which holds for every route without one of
+its own (Docker and port routes too) - but not for the Matcad host itself, so a default cannot lock you out, and not for TLS passthrough
+routes (Caddy does not see their requests). Private networks (LAN, VPN, Docker) pass unless you switch that off. The country is the one of
+the address Caddy sees: behind another proxy or a NAT that is the proxy's, so put the rule on the proxy in front.
+
+The rule needs the GeoIP database: Matcad downloads [DB-IP Country Lite](https://db-ip.com) (CC BY 4.0, *IP geolocation by DB-IP*) once a
+month while a rule or the countries in the log need it, into `/caddy-logs/geoip` (the volume it shares with Caddy), and *Settings -> Region*
+shows its state with an *Update now* button. Until it is there, a route with a rule answers **503** instead of being served open; so does
+it when the Caddy image is too old to know the GeoIP module (every other change still reaches Caddy). Without internet access set
+`Matcad__GeoIpUrl=""` and put the file there yourself as `country-YYYY-MM.mmdb`; `Matcad__GeoIpUrl` can also name another source
+(`{yyyy-MM}` stands for the month). The rule is set on the route page only; the REST API keeps it as the route has it.
 
 ### Response headers and TLS passthrough through the REST API
 
@@ -393,7 +410,7 @@ reaches a Docker socket proxy instead (Matcad only lists containers: `CONTAINERS
 | `4433` | Matcad UI (`/healthz` answers `ok`; the image has a Docker health check) |
 | `matcad-data` -> `/data` | SQLite database, JSON config, DataProtection keys |
 | `caddy-data` -> `/data` | TLS certificates |
-| `caddy-logs` (shared) | access logs Caddy writes and Matcad reads |
+| `caddy-logs` (shared) | access logs Caddy writes and Matcad reads, and the GeoIP database (`geoip/`) Matcad downloads and Caddy reads |
 
 The images carry sensible defaults, so no environment variables are required.
 Everything else is configured in the UI under *Settings* and stored on the data
