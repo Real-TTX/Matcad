@@ -6,7 +6,50 @@
         ? "A host name, where its requests go, and who may see it."
         : "A port of the proxy forwarded to a service.";
     ViewData["Crumbs"] = Crumbs.Of(("Routes", "/Routes"), (Model.IsNew ? "New route" : "Edit route", null));
-    ViewData["Width"] = "narrow";
+    if (Model.PortBinding is not null)
+    {
+        ViewData["Width"] = "narrow";
+    }
+
+    // The sections of the long form (SHELL-16): its id, title and icon, and the targets it belongs to (null: every target). The index beside the
+    // form and the one in the dialog of the top bar list the same, and hide a section the chosen target does not have.
+    var sections = new (string Id, string Title, string Icon, string? Targets)[]
+    {
+        ("route-host", "Host", "globe", null),
+        ("route-target", "Target", "external", null),
+        ("route-upstream", "Upstream", "server", "proxy"),
+        ("route-paths", "Paths", "route", "proxy,redirect"),
+        ("route-access", "Access", "lock", "proxy,redirect"),
+        ("route-response", "Response", "code", "proxy,redirect"),
+        ("route-logging", "Logging", "file-text", null),
+    };
+    var proxyOnly = "proxy";
+    var hostTargets = "proxy,redirect";
+    // "Default" needs the GeoIP database only when the default of the settings is a rule.
+    var geoTargets = Model.DefaultHasRegion ? "default,allow,block" : "allow,block";
+
+    void Index()
+    {
+        <ul class="mat-toc__list">
+            @foreach (var s in sections)
+            {
+                var problems = Model.ProblemsIn(s.Id);
+                <li data-show-if="@(s.Targets is null ? null : "#target-proxy")" data-show-value="@s.Targets">
+                    <a class="mat-toc__link" href="#@s.Id"><span>@s.Title</span>@if (problems > 0) {<span class="mat-nav__badge mat-nav__badge--error">@problems<span class="mat-sr-only"> @(problems == 1 ? "error" : "errors")</span></span>}</a>
+                </li>
+            }
+        </ul>
+    }
+
+    void SectionHead(string id)
+    {
+        var s = sections.First(x => x.Id == id);
+        <div class="mat-card__head">@Ui.Icon(s.Icon)<h2 class="mat-card__title" id="@s.Id-title">@s.Title</h2></div>
+    }
+
+    // An editable table (one row per entry, matcad.js adds and removes rows): the rows the server knows carry ids, so the summary of a refused
+    // save can link to the row it is about.
+    string? Invalid(int row, string field) => Model.ProblemRow(field) == row ? "true" : null;
 }
 
 @if (Model.PortBinding is { } port)
@@ -35,225 +78,290 @@ else
     <form method="post" class="mat-form" novalidate data-wildcard-parents="@Model.WildcardParentsJson" id="route-form">
         <input type="hidden" asp-for="Id" />
 
-        @if (Model.Error != null)
-        {
-            <div class="mat-alert mat-alert--danger" role="alert">@Ui.Icon("x-circle")<div class="mat-alert__body">@Model.Error</div></div>
-        }
-
-        <section class="mat-card" aria-labelledby="route-host-title">
-            <div class="mat-card__head">@Ui.Icon("route")<h2 class="mat-card__title" id="route-host-title">Host</h2></div>
-            <div class="mat-card__body mat-stack">
-                <fieldset class="mat-field mat-fieldset" data-show-if="#target-proxy" data-show-value="proxy,redirect">
-                    <legend class="mat-legend">Type</legend>
-                    <div class="mat-choices">
-                        <label class="mat-choice">
-                            <input type="radio" asp-for="RouteType" value="single" id="route-type-single" />
-                            <span class="mat-choice__text"><strong>Single domain</strong><small>One concrete host, for example app.example.com</small></span>
-                        </label>
-                        <label class="mat-choice">
-                            <input type="radio" asp-for="RouteType" value="wildcard" id="route-type-wildcard" />
-                            <span class="mat-choice__text"><strong>Wildcard</strong><small>One certificate for every subdomain of a domain</small></span>
-                        </label>
-                    </div>
-                </fieldset>
-
-                <div class="mat-form__grid">
-                    <mat-field label="Host" asp-for="Host" required>
-                        <input asp-for="Host" id="host-input" class="mat-input" autocapitalize="none" autocomplete="off" spellcheck="false" autofocus required data-msg-required="Please enter a host." />
-                        <span class="mat-hint" id="host-hint"></span>
-                    </mat-field>
-                    <mat-field label="Name" asp-for="Name" hint="Optional. The host is used when it is empty.">
-                        <input asp-for="Name" class="mat-input" />
-                    </mat-field>
-                </div>
-
-                <div class="mat-alert mat-alert--warning" id="wildcard-nudge" hidden>
-                    @Ui.Icon("alert")
+        <div class="mat-with-toc">
+            <div class="mat-with-toc__main">
+                <div class="mat-alert mat-alert--danger" role="alert" data-validation-summary hidden="@(Model.Problems.Count == 0)">
+                    @Ui.Icon("x-circle")
                     <div class="mat-alert__body">
-                        <span id="wildcard-nudge-text"></span>
-                        <div class="mat-alert__actions">
-                            <button type="button" class="mat-btn mat-btn--secondary mat-btn--sm" id="wildcard-nudge-btn">@Ui.Icon("network")<span>Use a wildcard instead</span></button>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="mat-form__grid" data-show-if="#route-type-wildcard" data-show-value="wildcard">
-                    <mat-field label="DNS provider" asp-for="ProviderId" hint="Needed for the wildcard certificate.">
-                        <select asp-for="ProviderId" class="mat-select">
-                            @foreach (var (value, text) in Model.ProviderOptions)
+                        <strong>Please check the form.</strong>
+                        <ul class="mat-alert__list">
+                            @foreach (var problem in Model.Problems)
                             {
-                                <option value="@value" selected="@((Model.ProviderId?.ToString() ?? "") == value)">@text</option>
+                                <li>@if (problem.Anchor != null) {<a href="#@problem.Anchor">@problem.Message</a>} else {@problem.Message}</li>
                             }
-                        </select>
-                    </mat-field>
-                    <mat-field label="ACME e-mail address" asp-for="AcmeEmail" hint="Optional. Replaces the one under Settings.">
-                        <input asp-for="AcmeEmail" type="email" class="mat-input" autocapitalize="none" autocomplete="off" />
-                    </mat-field>
+                        </ul>
+                    </div>
                 </div>
 
-                <label class="mat-switch"><input type="checkbox" asp-for="Enabled" /><span class="mat-switch__track"></span><span>Route active</span></label>
-            </div>
-        </section>
+                @* ---- Host: is the route on, its kind, its name and, for a wildcard, where the certificate comes from ---- *@
+                <section class="mat-card mat-anchor" id="route-host" aria-labelledby="route-host-title">
+                    @{ SectionHead("route-host"); }
+                    <div class="mat-card__body mat-stack">
+                        <div class="mat-setting">
+                            <label class="mat-setting__text" for="Enabled"><strong>Route active</strong><small>Off: Caddy does not serve the host; the route stays saved.</small></label>
+                            <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="Enabled" /><span class="mat-switch__track"></span><span class="mat-sr-only">Route active</span></label>
+                        </div>
 
-        <section class="mat-card" aria-labelledby="route-target-title">
-            <div class="mat-card__head">@Ui.Icon("external")<h2 class="mat-card__title" id="route-target-title">Target</h2></div>
-            <div class="mat-card__body mat-stack">
-                <fieldset class="mat-field mat-fieldset">
-                    <legend class="mat-legend">What happens to a request</legend>
-                    <div class="mat-choices">
-                        <label class="mat-choice">
-                            <input type="radio" asp-for="Target" value="proxy" id="target-proxy" />
-                            <span class="mat-choice__text"><strong>Reverse proxy</strong><small>Forward it to a service</small></span>
-                        </label>
-                        <label class="mat-choice">
-                            <input type="radio" asp-for="Target" value="redirect" id="target-redirect" />
-                            <span class="mat-choice__text"><strong>Redirect</strong><small>Send the visitor to another address</small></span>
-                        </label>
-                        <label class="mat-choice">
-                            <input type="radio" asp-for="Target" value="passthrough" id="target-passthrough" />
-                            <span class="mat-choice__text"><strong>TLS passthrough</strong><small>Hand HTTPS on by its name, unopened</small></span>
-                        </label>
-                    </div>
-                </fieldset>
+                        <fieldset class="mat-field mat-fieldset" data-show-if="#target-proxy" data-show-value="@hostTargets">
+                            <legend class="mat-legend">Type</legend>
+                            <div class="mat-choices">
+                                <label class="mat-choice">
+                                    <input type="radio" asp-for="RouteType" value="single" id="route-type-single" />
+                                    <span class="mat-choice__text"><strong>Single domain</strong><small>One concrete host, for example app.example.com</small></span>
+                                </label>
+                                <label class="mat-choice">
+                                    <input type="radio" asp-for="RouteType" value="wildcard" id="route-type-wildcard" />
+                                    <span class="mat-choice__text"><strong>Wildcard</strong><small>One certificate for every subdomain of a domain</small></span>
+                                </label>
+                            </div>
+                        </fieldset>
 
-                <div class="mat-stack" data-show-if="#target-proxy" data-show-value="passthrough">
-                    <div class="mat-alert mat-alert--info">
-                        @Ui.Icon("info")
-                        <div class="mat-alert__body">
-                            Every name below the domain of the host, at any depth (<code>*.my.example.com</code> covers <code>anna.my.example.com</code> and
-                            <code>app.anna.my.example.com</code>). Caddy hands HTTPS for them on by the name the browser asks for, without opening it:
-                            the upstream shows its own certificate. Caddy gets no certificate for them and does not send plain HTTP to HTTPS.
-                            A route of its own for a name below the domain keeps that name.
+                        <div class="mat-form__grid">
+                            <mat-field label="Host" asp-for="Host" required>
+                                <input asp-for="Host" class="mat-input" autocapitalize="none" autocomplete="off" spellcheck="false" autofocus="@Model.IsNew" required data-msg-required="Please enter a host." aria-describedby="host-hint" />
+                                <span class="mat-hint" id="host-hint"></span>
+                            </mat-field>
+                            <mat-field label="Name" asp-for="Name" hint="Optional. The host is used when it is empty.">
+                                <input asp-for="Name" class="mat-input" />
+                            </mat-field>
+                        </div>
+
+                        <div class="mat-alert mat-alert--warning" id="wildcard-nudge" hidden>
+                            @Ui.Icon("alert")
+                            <div class="mat-alert__body">
+                                <span id="wildcard-nudge-text"></span>
+                                <div class="mat-alert__actions">
+                                    <button type="button" class="mat-btn mat-btn--secondary mat-btn--sm" id="wildcard-nudge-btn">@Ui.Icon("network")<span>Use a wildcard instead</span></button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mat-form__grid" data-show-if="#route-type-wildcard" data-show-value="wildcard">
+                            <mat-field label="DNS provider" asp-for="ProviderId" hint="Needed for the wildcard certificate.">
+                                <select asp-for="ProviderId" class="mat-select">
+                                    @foreach (var (value, text) in Model.ProviderOptions)
+                                    {
+                                        <option value="@value" selected="@((Model.ProviderId?.ToString() ?? "") == value)">@text</option>
+                                    }
+                                </select>
+                            </mat-field>
+                            <mat-field label="ACME e-mail address" asp-for="AcmeEmail" hint="Optional. Replaces the one under Settings.">
+                                <input asp-for="AcmeEmail" type="email" class="mat-input" autocapitalize="none" autocomplete="off" />
+                            </mat-field>
                         </div>
                     </div>
-                    <div class="mat-form__grid">
-                        <mat-field label="TLS upstream" asp-for="PassthroughUpstream" hint="host:port that speaks TLS itself, for example backend:8443." required>
-                            <input asp-for="PassthroughUpstream" class="mat-input mat-mono" autocapitalize="none" autocomplete="off" spellcheck="false" required data-msg-required="Please enter the TLS upstream (host:port)." />
-                        </mat-field>
-                        <mat-field label="HTTP upstream" asp-for="PassthroughHttpUpstream" hint="Optional. Where plain HTTP (port 80) for these names goes, for example http://backend:8081.">
-                            <input asp-for="PassthroughHttpUpstream" class="mat-input mat-mono" autocapitalize="none" autocomplete="off" spellcheck="false" />
-                        </mat-field>
-                    </div>
-                    <div class="mat-field">
-                        <label class="mat-switch"><input type="checkbox" asp-for="PassthroughCatchAll" /><span class="mat-switch__track"></span><span>Also every name no route serves</span></label>
-                        <span class="mat-hint">For domains of people that point here (a CNAME): HTTPS for a name no route of Matcad has goes to the TLS upstream, plain HTTP for it to the HTTP upstream. Every route of Matcad wins; one route at most.</span>
-                    </div>
-                </div>
+                </section>
 
-                <div class="mat-stack" data-show-if="#target-proxy" data-show-value="proxy">
-                    <mat-field label="Upstream" asp-for="Upstream" hint="For example http://backend:8080 or whoami:80." required>
-                        <input asp-for="Upstream" class="mat-input mat-mono" autocapitalize="none" autocomplete="off" spellcheck="false" required data-msg-required="Please enter the service to forward to." />
-                    </mat-field>
-                    <details class="mat-collapse" open="@(!string.IsNullOrWhiteSpace(Model.ExtraUpstreamsText) || !string.IsNullOrWhiteSpace(Model.HealthPath))" id="route-balancing">
-                        <summary><span>More upstreams and health check</span>@Ui.Icon("chevron-down", "mat-accordion__chev")</summary>
-                        <div class="mat-accordion__body mat-stack">
+                @* ---- Target: what happens to a request ---- *@
+                <section class="mat-card mat-anchor" id="route-target" aria-labelledby="route-target-title">
+                    @{ SectionHead("route-target"); }
+                    <div class="mat-card__body mat-stack">
+                        <fieldset class="mat-field mat-fieldset">
+                            <legend class="mat-legend">What happens to a request</legend>
+                            <div class="mat-choices">
+                                <label class="mat-choice">
+                                    <input type="radio" asp-for="Target" value="proxy" id="target-proxy" />
+                                    <span class="mat-choice__text"><strong>Reverse proxy</strong><small>Forward it to a service</small></span>
+                                </label>
+                                <label class="mat-choice">
+                                    <input type="radio" asp-for="Target" value="redirect" id="target-redirect" />
+                                    <span class="mat-choice__text"><strong>Redirect</strong><small>Send the visitor to another address</small></span>
+                                </label>
+                                <label class="mat-choice">
+                                    <input type="radio" asp-for="Target" value="passthrough" id="target-passthrough" />
+                                    <span class="mat-choice__text"><strong>TLS passthrough</strong><small>Hand HTTPS on by its name, unopened</small></span>
+                                </label>
+                            </div>
+                        </fieldset>
+
+                        <div class="mat-stack" data-show-if="#target-proxy" data-show-value="@proxyOnly">
+                            <mat-field label="Upstream" asp-for="Upstream" hint="The service behind the host, for example http://backend:8080 or whoami:80." required>
+                                <input asp-for="Upstream" class="mat-input mat-mono" autocapitalize="none" autocomplete="off" spellcheck="false" required data-msg-required="Please enter the service to forward to." />
+                            </mat-field>
+                        </div>
+
+                        <div class="mat-stack" data-show-if="#target-redirect" data-show-value="redirect">
                             <div class="mat-form__grid">
-                                <mat-field label="More upstreams" asp-for="ExtraUpstreamsText" hint="One per line, next to the upstream above; all http or all https.">
-                                    <textarea asp-for="ExtraUpstreamsText" rows="3" class="mat-textarea mat-mono" spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="backend-2:8080"></textarea>
-                                </mat-field>
-                                <mat-field label="Load balancing" asp-for="LoadBalancing" hint="How a request picks one of them.">
-                                    <select asp-for="LoadBalancing" class="mat-select">
-                                        <option value="round_robin">Round robin</option>
-                                        <option value="least_conn">Least connections</option>
-                                        <option value="first">First available</option>
+                                <div class="mat-field">
+                                    <label class="mat-label" for="redirect-preset">Redirect to</label>
+                                    <select id="redirect-preset" class="mat-select">
+                                        <option value="">Pick an existing domain</option>
+                                        @foreach (var t in Model.RedirectTargets)
+                                        {
+                                            <option value="@t">@t</option>
+                                        }
+                                        <option value="__other__">Another address</option>
+                                    </select>
+                                </div>
+                                <mat-field label="Status code" asp-for="RedirectCode" hint="307 and 308 keep the method: a POST stays a POST.">
+                                    <select asp-for="RedirectCode" class="mat-select">
+                                        <option value="302">302 - temporary</option>
+                                        <option value="301">301 - permanent</option>
+                                        <option value="307">307 - temporary, keeps the method</option>
+                                        <option value="308">308 - permanent, keeps the method</option>
                                     </select>
                                 </mat-field>
                             </div>
-                            <div class="mat-form__grid">
-                                <mat-field label="Health check path" asp-for="HealthPath" hint="Empty: no active check. An upstream that fails is left out until it answers again.">
-                                    <input asp-for="HealthPath" class="mat-input mat-mono" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="/health" />
-                                </mat-field>
-                                <mat-field label="Every (seconds)" asp-for="HealthIntervalSeconds">
-                                    <input asp-for="HealthIntervalSeconds" type="number" min="5" max="3600" inputmode="numeric" class="mat-input mat-mono" />
-                                </mat-field>
-                                <mat-field label="Expected status" asp-for="HealthStatus" hint="A code like 200 or a class like 2xx.">
-                                    <input asp-for="HealthStatus" class="mat-input mat-mono" autocapitalize="none" autocomplete="off" spellcheck="false" />
+                            <div id="redirect-url-group" hidden>
+                                <mat-field label="Target address" asp-for="FallbackUrl">
+                                    <input asp-for="FallbackUrl" type="url" class="mat-input" placeholder="https://target.example.com" autocapitalize="none" spellcheck="false" />
                                 </mat-field>
                             </div>
+                            <div class="mat-setting">
+                                <label class="mat-setting__text" for="RedirectKeepPath"><strong>Keep the path</strong><small>/docs?page=2 goes to the same path of the target.</small></label>
+                                <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="RedirectKeepPath" /><span class="mat-switch__track"></span><span class="mat-sr-only">Keep the path</span></label>
+                            </div>
                         </div>
-                    </details>
-                    <div class="mat-field">
-                        <label class="mat-switch"><input type="checkbox" asp-for="InsecureSkipVerify" /><span class="mat-switch__track"></span><span>Skip TLS verification (insecure)</span></label>
-                        <span class="mat-hint">For an <code>https://</code> upstream with a self-signed certificate.</span>
-                    </div>
-                    <div class="mat-field">
-                        <label class="mat-switch"><input type="checkbox" asp-for="Compress" /><span class="mat-switch__track"></span><span>Compress responses</span></label>
-                        <span class="mat-hint">zstd or gzip, for browsers that take it.</span>
-                    </div>
-                    <div class="mat-field">
-                        <label class="mat-switch"><input type="checkbox" asp-for="AllowEmbedding" /><span class="mat-switch__track"></span><span>Allow embedding in a frame</span></label>
-                        <span class="mat-hint">Removes <code>X-Frame-Options</code> and CSP <code>frame-ancestors</code>, so another page (Mattiverse, MatOS) can show this site.</span>
-                    </div>
-                </div>
 
-                <div class="mat-stack" data-show-if="#target-redirect" data-show-value="redirect">
-                    <div class="mat-form__grid">
-                        <div class="mat-field">
-                            <label class="mat-label" for="redirect-preset">Redirect to</label>
-                            <select id="redirect-preset" class="mat-select">
-                                <option value="">Pick an existing domain</option>
-                                @foreach (var t in Model.RedirectTargets)
-                                {
-                                    <option value="@t">@t</option>
-                                }
-                                <option value="__other__">Another address</option>
-                            </select>
-                        </div>
-                        <mat-field label="Status code" asp-for="RedirectCode" hint="307 and 308 keep the method: a POST stays a POST.">
-                            <select asp-for="RedirectCode" class="mat-select">
-                                <option value="302">302 - temporary</option>
-                                <option value="301">301 - permanent</option>
-                                <option value="307">307 - temporary, keeps the method</option>
-                                <option value="308">308 - permanent, keeps the method</option>
-                            </select>
-                        </mat-field>
-                        <div class="mat-field">
-                            <label class="mat-switch"><input type="checkbox" asp-for="RedirectKeepPath" /><span class="mat-switch__track"></span><span>Keep the path</span></label>
-                            <span class="mat-hint">/docs?page=2 goes to the same path of the target.</span>
+                        <div class="mat-stack" data-show-if="#target-proxy" data-show-value="passthrough">
+                            <div class="mat-alert mat-alert--info">
+                                @Ui.Icon("info")
+                                <div class="mat-alert__body">
+                                    Every name below the domain of the host, at any depth (<code>*.my.example.com</code> covers <code>anna.my.example.com</code> and
+                                    <code>app.anna.my.example.com</code>). Caddy hands HTTPS for them on by the name the browser asks for, without opening it:
+                                    the upstream shows its own certificate. Caddy gets no certificate for them and does not send plain HTTP to HTTPS.
+                                    A route of its own for a name below the domain keeps that name.
+                                </div>
+                            </div>
+                            <div class="mat-form__grid">
+                                <mat-field label="TLS upstream" asp-for="PassthroughUpstream" hint="host:port that speaks TLS itself, for example backend:8443." required>
+                                    <input asp-for="PassthroughUpstream" class="mat-input mat-mono" autocapitalize="none" autocomplete="off" spellcheck="false" required data-msg-required="Please enter the TLS upstream (host:port)." />
+                                </mat-field>
+                                <mat-field label="HTTP upstream" asp-for="PassthroughHttpUpstream" hint="Optional. Where plain HTTP (port 80) for these names goes, for example http://backend:8081.">
+                                    <input asp-for="PassthroughHttpUpstream" class="mat-input mat-mono" autocapitalize="none" autocomplete="off" spellcheck="false" />
+                                </mat-field>
+                            </div>
+                            <div class="mat-setting">
+                                <label class="mat-setting__text" for="PassthroughCatchAll"><strong>Also every name no route serves</strong><small>For domains of people that point here (a CNAME): HTTPS for a name no route of Matcad has goes to the TLS upstream, plain HTTP for it to the HTTP upstream. Every route of Matcad wins; one route at most.</small></label>
+                                <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="PassthroughCatchAll" /><span class="mat-switch__track"></span><span class="mat-sr-only">Also every name no route serves</span></label>
+                            </div>
+                            @if (Model.ErrorFor(nameof(Model.PassthroughCatchAll)) is { } catchAllError)
+                            {
+                                <span class="mat-error" aria-live="polite">@catchAllError</span>
+                            }
                         </div>
                     </div>
-                    <div id="redirect-url-group" hidden>
-                        <mat-field label="Target address" asp-for="FallbackUrl">
-                            <input asp-for="FallbackUrl" type="url" class="mat-input" placeholder="https://target.example.com" autocapitalize="none" spellcheck="false" />
-                        </mat-field>
-                    </div>
-                </div>
-            </div>
-        </section>
+                </section>
 
-        <section class="mat-card" aria-labelledby="route-locations-title" data-show-if="#target-proxy" data-show-value="proxy,redirect">
-            <div class="mat-card__head">@Ui.Icon("route")<h2 class="mat-card__title" id="route-locations-title">Locations</h2></div>
-            <div class="mat-card__body mat-stack">
-                <details class="mat-collapse" open="@(Model.LocationRows.Count > 0)" id="route-locations">
-                    <summary><span>Paths with their own upstream or redirect</span>@Ui.Icon("chevron-down", "mat-accordion__chev")</summary>
-                    <div class="mat-accordion__body mat-stack">
-                        <div class="mat-table-wrap">
-                            <table class="mat-table" id="locations">
-                                <caption class="mat-sr-only">Custom locations</caption>
-                                <thead><tr><th scope="col">Path</th><th scope="col">Action</th><th scope="col">Upstream or address</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
-                                <tbody>
-                                    @foreach (var row in Model.LocationRows)
-                                    {
-                                        <tr>
-                                            <td data-label="Path"><input name="LocationPaths" value="@row.Path" class="mat-input mat-mono" aria-label="Path" autocapitalize="none" autocomplete="off" spellcheck="false" /></td>
-                                            <td data-label="Action">
-                                                <select name="LocationKinds" class="mat-select" aria-label="Action">
-                                                    @foreach (var (value, text) in Matcad.Pages.Routes.EditModel.LocationKindOptions)
-                                                    {
-                                                        <option value="@value" selected="@(row.Kind == value)">@text</option>
-                                                    }
-                                                </select>
-                                            </td>
-                                            <td data-label="Upstream or address"><input name="LocationTargets" value="@row.Target" class="mat-input mat-mono" aria-label="Upstream or address" autocapitalize="none" autocomplete="off" spellcheck="false" /></td>
-                                            <td class="mat-table__cell-actions"><div class="mat-table__actions"><button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-remove-row aria-label="Remove the location @row.Path" data-tip="Remove">@Ui.Icon("trash")</button></div></td>
-                                        </tr>
-                                    }
-                                </tbody>
-                            </table>
+                @* ---- Upstream: how Matcad talks to the service (a reverse proxy only) ---- *@
+                <section class="mat-card mat-anchor" id="route-upstream" aria-labelledby="route-upstream-title" data-show-if="#target-proxy" data-show-value="@proxyOnly">
+                    @{ SectionHead("route-upstream"); }
+                    <div class="mat-card__body mat-stack">
+                        <div class="mat-setting">
+                            <label class="mat-setting__text" for="InsecureSkipVerify"><strong>Skip TLS verification (insecure)</strong><small>For an <code>https://</code> upstream with a self-signed certificate.</small></label>
+                            <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="InsecureSkipVerify" /><span class="mat-switch__track"></span><span class="mat-sr-only">Skip TLS verification</span></label>
                         </div>
-                        <span class="mat-hint">/api covers /api and everything below it; the most specific path wins. The rest of the host goes to the target above. Guards, login and headers apply to every path.</span>
+
+                        <mat-field label="Host header to the upstream" asp-for="UpstreamHost" hint="Optional. Sent instead of the visitor's host; for an https:// upstream also the TLS server name.">
+                            <input asp-for="UpstreamHost" class="mat-input mat-mono" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="app.example.com" />
+                        </mat-field>
+
+                        @{ var headerError = Model.ErrorFor(nameof(Model.HeaderNames)); }
+                        <div class="mat-field">
+                            <span class="mat-label" id="upstream-headers-label">Headers to the upstream</span>
+                            <div class="mc-rows">
+                                <div class="mat-table-wrap">
+                                    <table class="mat-table" id="upstream-headers" aria-labelledby="upstream-headers-label">
+                                        <thead><tr><th scope="col">Name</th><th scope="col">Value</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
+                                        <tbody>
+                                            @for (var i = 0; i < Model.HeaderRows.Count; i++)
+                                            {
+                                                var row = Model.HeaderRows[i];
+                                                <tr>
+                                                    <td data-label="Name"><input id="HeaderNames_@i" name="HeaderNames" value="@row.Name" class="mat-input mat-mono" aria-label="Header name" aria-invalid="@Invalid(i, nameof(Model.HeaderNames))" autocapitalize="none" autocomplete="off" spellcheck="false" /></td>
+                                                    <td data-label="Value"><input name="HeaderValues" type="password" class="mat-input mat-mono" placeholder="@(row.ValueSet ? "Set - leave empty to keep" : "")" aria-label="Header value" autocomplete="new-password" /></td>
+                                                    <td class="mat-table__cell-actions"><div class="mat-table__actions"><button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-remove-row aria-label="Remove the header @row.Name" data-tip="Remove">@Ui.Icon("trash")</button></div></td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <p class="mc-rows__empty">None. Matcad passes on the headers of the visitor.</p>
+                            </div>
+                            <span class="mat-hint">They replace a header of the same name from the visitor. Values are never shown again; empty keeps the saved one.</span>
+                            <span class="mat-error" aria-live="polite">@headerError</span>
+                        </div>
                         <div class="mat-actions">
-                            <button type="button" class="mat-btn mat-btn--secondary mat-btn--sm" data-add-row="#locations tbody" data-template="location-row-template">@Ui.Icon("plus")<span>Add a location</span></button>
+                            <button type="button" class="mat-btn mat-btn--secondary mat-btn--sm" id="add-upstream-header" data-add-row="#upstream-headers tbody" data-template="header-row-template">@Ui.Icon("plus")<span>Add a header</span></button>
+                        </div>
+                        <template id="header-row-template">
+                            <tr>
+                                <td data-label="Name"><input name="HeaderNames" class="mat-input mat-mono" aria-label="Header name" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="X-Edge-Secret" /></td>
+                                <td data-label="Value"><input name="HeaderValues" type="password" class="mat-input mat-mono" aria-label="Header value" autocomplete="new-password" /></td>
+                                <td class="mat-table__cell-actions"><div class="mat-table__actions"><button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-remove-row aria-label="Remove the header" data-tip="Remove">@Ui.Icon("trash")</button></div></td>
+                            </tr>
+                        </template>
+
+                        <details class="mat-collapse" open="@Model.BalancingOpen" id="route-balancing">
+                            <summary><span>More upstreams and health check</span>@Ui.Icon("chevron-down", "mat-accordion__chev")</summary>
+                            <div class="mat-accordion__body mat-stack">
+                                <div class="mat-form__grid">
+                                    <mat-field label="More upstreams" asp-for="ExtraUpstreamsText" hint="One per line, next to the upstream of the target; all http or all https.">
+                                        <textarea asp-for="ExtraUpstreamsText" rows="3" class="mat-textarea mat-mono" spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="backend-2:8080"></textarea>
+                                    </mat-field>
+                                    <mat-field label="Load balancing" asp-for="LoadBalancing" hint="How a request picks one of them.">
+                                        <select asp-for="LoadBalancing" class="mat-select">
+                                            <option value="round_robin">Round robin</option>
+                                            <option value="least_conn">Least connections</option>
+                                            <option value="first">First available</option>
+                                        </select>
+                                    </mat-field>
+                                </div>
+                                <div class="mat-form__grid mat-form__grid--3">
+                                    <mat-field label="Health check path" asp-for="HealthPath" hint="Empty: no active check. An upstream that fails is left out until it answers again.">
+                                        <input asp-for="HealthPath" class="mat-input mat-mono" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="/health" />
+                                    </mat-field>
+                                    <mat-field label="Every (seconds)" asp-for="HealthIntervalSeconds">
+                                        <input asp-for="HealthIntervalSeconds" type="number" min="5" max="3600" inputmode="numeric" class="mat-input mat-mono" />
+                                    </mat-field>
+                                    <mat-field label="Expected status" asp-for="HealthStatus" hint="A code like 200 or a class like 2xx.">
+                                        <input asp-for="HealthStatus" class="mat-input mat-mono" autocapitalize="none" autocomplete="off" spellcheck="false" />
+                                    </mat-field>
+                                </div>
+                            </div>
+                        </details>
+                    </div>
+                </section>
+
+                @* ---- Paths: parts of the host with a target of their own ---- *@
+                <section class="mat-card mat-anchor" id="route-paths" aria-labelledby="route-paths-title" data-show-if="#target-proxy" data-show-value="@hostTargets">
+                    @{ SectionHead("route-paths"); }
+                    <div class="mat-card__body mat-stack">
+                        @{ var locationError = Model.ErrorFor(nameof(Model.LocationPaths)); }
+                        <div class="mat-field">
+                            <div class="mc-rows">
+                                <div class="mat-table-wrap">
+                                    <table class="mat-table" id="locations">
+                                        <caption class="mat-sr-only">Paths with their own upstream or redirect</caption>
+                                        <thead><tr><th scope="col">Path</th><th scope="col">Action</th><th scope="col">Upstream or address</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
+                                        <tbody>
+                                            @for (var i = 0; i < Model.LocationRows.Count; i++)
+                                            {
+                                                var row = Model.LocationRows[i];
+                                                <tr>
+                                                    <td data-label="Path"><input id="LocationPaths_@i" name="LocationPaths" value="@row.Path" class="mat-input mat-mono" aria-label="Path" aria-invalid="@Invalid(i, nameof(Model.LocationPaths))" autocapitalize="none" autocomplete="off" spellcheck="false" /></td>
+                                                    <td data-label="Action">
+                                                        <select name="LocationKinds" class="mat-select" aria-label="Action">
+                                                            @foreach (var (value, text) in Matcad.Pages.Routes.EditModel.LocationKindOptions)
+                                                            {
+                                                                <option value="@value" selected="@(row.Kind == value)">@text</option>
+                                                            }
+                                                        </select>
+                                                    </td>
+                                                    <td data-label="Upstream or address"><input name="LocationTargets" value="@row.Target" class="mat-input mat-mono" aria-label="Upstream or address" autocapitalize="none" autocomplete="off" spellcheck="false" /></td>
+                                                    <td class="mat-table__cell-actions"><div class="mat-table__actions"><button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-remove-row aria-label="Remove the path @row.Path" data-tip="Remove">@Ui.Icon("trash")</button></div></td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <p class="mc-rows__empty">None. Every path of the host goes to the target.</p>
+                            </div>
+                            <span class="mat-hint">/api covers /api and everything below it; the most specific path wins. The rest of the host goes to the target. Guards, login and headers apply to every path.</span>
+                            <span class="mat-error" aria-live="polite">@locationError</span>
+                        </div>
+                        <div class="mat-actions">
+                            <button type="button" class="mat-btn mat-btn--secondary mat-btn--sm" id="add-location" data-add-row="#locations tbody" data-template="location-row-template">@Ui.Icon("plus")<span>Add a path</span></button>
                         </div>
                         <template id="location-row-template">
                             <tr>
@@ -267,71 +375,167 @@ else
                                     </select>
                                 </td>
                                 <td data-label="Upstream or address"><input name="LocationTargets" class="mat-input mat-mono" aria-label="Upstream or address" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="api:8080" /></td>
-                                <td class="mat-table__cell-actions"><div class="mat-table__actions"><button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-remove-row aria-label="Remove the location" data-tip="Remove">@Ui.Icon("trash")</button></div></td>
+                                <td class="mat-table__cell-actions"><div class="mat-table__actions"><button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-remove-row aria-label="Remove the path" data-tip="Remove">@Ui.Icon("trash")</button></div></td>
                             </tr>
                         </template>
                     </div>
-                </details>
-            </div>
-        </section>
+                </section>
 
-        <section class="mat-card" aria-labelledby="route-access-title" data-show-if="#target-proxy" data-show-value="proxy,redirect">
-            <div class="mat-card__head">@Ui.Icon("lock")<h2 class="mat-card__title" id="route-access-title">Access</h2></div>
-            <div class="mat-card__body mat-stack">
-                <mat-field label="Authentication" asp-for="AuthenticationId">
-                    <select asp-for="AuthenticationId" class="mat-select">
-                        @foreach (var (value, text) in Model.AuthOptions)
-                        {
-                            <option value="@value" selected="@((Model.AuthenticationId?.ToString() ?? "") == value)">@text</option>
-                        }
-                    </select>
-                </mat-field>
-                <div class="mat-field">
-                    <label class="mat-switch"><input type="checkbox" asp-for="BlockExploits" /><span class="mat-switch__track"></span><span>Block common exploits</span></label>
-                    <span class="mat-hint">403 for SQL injection or script in the query and for paths like <code>/.git</code> or <code>/.env</code>.</span>
-                </div>
-                <div class="mat-field">
-                    <label class="mat-switch"><input type="checkbox" asp-for="Hsts" /><span class="mat-switch__track"></span><span>HSTS</span></label>
-                    <span class="mat-hint">Browsers use only HTTPS for this host, for a year.</span>
-                </div>
-                <div class="mat-field">
-                    <label class="mat-switch"><input type="checkbox" asp-for="LogRequests" /><span class="mat-switch__track"></span><span>Log the requests of this route</span></label>
-                    <span class="mat-hint">Off: Caddy writes no log line for them, so they are neither stored nor shown live (refusals included).</span>
-                </div>
-            </div>
-        </section>
+                @* ---- Access: who may reach the host - a login, countries, addresses, a secret header ---- *@
+                <section class="mat-card mat-anchor" id="route-access" aria-labelledby="route-access-title" data-show-if="#target-proxy" data-show-value="@hostTargets">
+                    @{ SectionHead("route-access"); }
+                    <div class="mat-card__body mat-stack">
+                        <mat-field label="Authentication" asp-for="AuthenticationId" hint="Visitors sign in before they reach the target.">
+                            <select asp-for="AuthenticationId" class="mat-select">
+                                @foreach (var (value, text) in Model.AuthOptions)
+                                {
+                                    <option value="@value" selected="@((Model.AuthenticationId?.ToString() ?? "") == value)">@text</option>
+                                }
+                            </select>
+                        </mat-field>
 
-        <section class="mat-card" aria-labelledby="route-response-title" data-show-if="#target-proxy" data-show-value="proxy,redirect">
-            <div class="mat-card__head">@Ui.Icon("code")<h2 class="mat-card__title" id="route-response-title">Response headers</h2></div>
-            <div class="mat-card__body mat-stack">
-                <details class="mat-collapse" open="@(Model.ResponseRows.Count > 0)" id="route-response">
-                    <summary><span>Set or remove headers of the answer</span>@Ui.Icon("chevron-down", "mat-accordion__chev")</summary>
-                    <div class="mat-accordion__body mat-stack">
-                        <div class="mat-table-wrap">
-                            <table class="mat-table" id="response-headers">
-                                <caption class="mat-sr-only">Headers of the answer to the visitor</caption>
-                                <thead><tr><th scope="col">Action</th><th scope="col">Name</th><th scope="col">Value</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
-                                <tbody>
-                                    @foreach (var row in Model.ResponseRows)
-                                    {
-                                        <tr>
-                                            <td data-label="Action">
-                                                <select name="ResponseActions" class="mat-select" aria-label="Action">
-                                                    <option value="set" selected="@(!row.Remove)">Set</option>
-                                                    <option value="remove" selected="@row.Remove">Remove</option>
-                                                </select>
-                                            </td>
-                                            <td data-label="Name"><input name="ResponseNames" value="@row.Name" class="mat-input mat-mono" aria-label="Header name" autocapitalize="none" autocomplete="off" spellcheck="false" /></td>
-                                            <td data-label="Value"><input name="ResponseValues" value="@row.Value" class="mat-input mat-mono" aria-label="Header value" autocapitalize="none" autocomplete="off" spellcheck="false" /></td>
-                                            <td class="mat-table__cell-actions"><div class="mat-table__actions"><button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-remove-row aria-label="Remove the row @row.Name" data-tip="Remove">@Ui.Icon("trash")</button></div></td>
-                                        </tr>
-                                    }
-                                </tbody>
-                            </table>
+                        <hr class="mat-divider" />
+
+                        <fieldset class="mat-field mat-fieldset @(Model.ErrorFor(nameof(Model.RegionMode)) != null ? "is-invalid" : "")">
+                            <legend class="mat-legend">Country rule</legend>
+                            <div class="mat-checks">
+                                <label class="mat-check">
+                                    <input type="radio" asp-for="RegionMode" value="default" id="region-mode-default" />
+                                    <span class="mat-check__text"><strong>Default</strong><small class="mat-muted">@Model.DefaultRegionText (Settings, Region)</small></span>
+                                </label>
+                                <label class="mat-check">
+                                    <input type="radio" asp-for="RegionMode" value="off" id="region-mode-off" />
+                                    <span class="mat-check__text"><strong>No rule</strong><small class="mat-muted">Every country, whatever the default says</small></span>
+                                </label>
+                                <label class="mat-check">
+                                    <input type="radio" asp-for="RegionMode" value="allow" id="region-mode-allow" />
+                                    <span class="mat-check__text"><strong>Only these countries</strong><small class="mat-muted">Every other one gets 403</small></span>
+                                </label>
+                                <label class="mat-check">
+                                    <input type="radio" asp-for="RegionMode" value="block" id="region-mode-block" />
+                                    <span class="mat-check__text"><strong>All but these countries</strong><small class="mat-muted">These get 403</small></span>
+                                </label>
+                            </div>
+                            <span class="mat-error" aria-live="polite">@Model.ErrorFor(nameof(Model.RegionMode))</span>
+                        </fieldset>
+
+                        <div class="mat-stack" data-show-if="#region-mode-allow" data-show-value="allow,block">
+                            <mat-field label="Countries" asp-for="RegionCountriesText">
+                                <div class="mat-picker" data-picker="select" data-multiple data-search data-clearable data-placeholder="Choose countries">
+                                    <input asp-for="RegionCountriesText" class="mat-picker__input" aria-describedby="region-chosen" />
+                                    <div class="mat-picker__options" hidden>
+                                        @foreach (var (code, name) in RouteUi.CountryOptions)
+                                        {
+                                            <button type="button" class="mat-picker__option" data-value="@code" data-keywords="@code">@name</button>
+                                        }
+                                    </div>
+                                </div>
+                                <span class="mat-hint mat-mono" id="region-chosen">@Model.RegionCountriesText</span>
+                            </mat-field>
+                            <div class="mat-setting">
+                                <label class="mat-setting__text" for="RegionAllowPrivate"><strong>Always allow private networks</strong><small>LAN, VPN and Docker: private, loopback, CGNAT and link-local addresses have no country.</small></label>
+                                <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="RegionAllowPrivate" /><span class="mat-switch__track"></span><span class="mat-sr-only">Always allow private networks</span></label>
+                            </div>
                         </div>
-                        <span class="mat-hint">For every answer of the host, also over what the upstream sends. Visible ASCII, no { or }; a removed header needs no value.</span>
+                        @if (Model.GeoIpMissing)
+                        {
+                            <div class="mat-alert mat-alert--warning" data-show-if="#region-mode-allow" data-show-value="@geoTargets">
+                                @Ui.Icon("alert")
+                                <div class="mat-alert__body">
+                                    <strong>No GeoIP database.</strong> A route with a country rule answers 503 until the database is loaded.
+                                    <div class="mat-alert__actions"><a class="mat-btn mat-btn--secondary mat-btn--sm" href="/Settings?tab=region">@Ui.Icon("globe")<span>Settings, Region</span></a></div>
+                                </div>
+                            </div>
+                        }
+                        <p class="mat-hint">
+                            The country is the one of the address Caddy sees, like the IP lists below: behind another proxy or a NAT it is the proxy's. Every guard has to pass.
+                            <a href="https://db-ip.com" target="_blank" rel="noopener">IP geolocation by DB-IP</a>
+                        </p>
+
+                        <hr class="mat-divider" />
+
+                        <div class="mat-form__grid">
+                            <mat-field label="Allowed IP addresses" asp-for="AllowedIpsText" hint="One address or range per line; every other one gets 403.">
+                                <textarea asp-for="AllowedIpsText" rows="3" class="mat-textarea mat-mono" spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="203.0.113.7&#10;10.0.0.0/8"></textarea>
+                            </mat-field>
+                            <mat-field label="Blocked IP addresses" asp-for="BlockedIpsText" hint="One address or range per line; these get 403.">
+                                <textarea asp-for="BlockedIpsText" rows="3" class="mat-textarea mat-mono" spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="198.51.100.0/24"></textarea>
+                            </mat-field>
+                        </div>
+                        <p class="mat-hint">Both lists see the connection Caddy gets, not X-Forwarded-For: behind Docker Desktop or a NAT that can be the gateway.</p>
+
+                        <hr class="mat-divider" />
+
+                        <div class="mat-form__grid">
+                            <mat-field label="Required header" asp-for="RequireName" hint="Optional. Without exactly this header and value: 403. It is removed before the request goes upstream. Clear the name to drop it.">
+                                <input asp-for="RequireName" class="mat-input mat-mono" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="X-Edge-Secret" />
+                            </mat-field>
+                            <mat-field label="Header value" asp-for="RequireValue" hint="16+ visible ASCII characters, no * { }. Never shown again; empty keeps it.">
+                                <input type="password" id="RequireValue" name="RequireValue" class="mat-input mat-mono" autocomplete="new-password" placeholder="@(Model.RequireSet ? "Set - leave empty to keep" : "")" />
+                            </mat-field>
+                        </div>
+
+                        <hr class="mat-divider" />
+
+                        <div class="mat-setting">
+                            <label class="mat-setting__text" for="BlockExploits"><strong>Block common exploits</strong><small>403 for SQL injection or script in the query and for paths like <code>/.git</code> or <code>/.env</code>.</small></label>
+                            <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="BlockExploits" /><span class="mat-switch__track"></span><span class="mat-sr-only">Block common exploits</span></label>
+                        </div>
+                    </div>
+                </section>
+
+                @* ---- Response: what the answer to the visitor carries ---- *@
+                <section class="mat-card mat-anchor" id="route-response" aria-labelledby="route-response-title" data-show-if="#target-proxy" data-show-value="@hostTargets">
+                    @{ SectionHead("route-response"); }
+                    <div class="mat-card__body mat-stack">
+                        <div>
+                            <div class="mat-setting">
+                                <label class="mat-setting__text" for="Hsts"><strong>HSTS</strong><small>Browsers use only HTTPS for this host, for a year.</small></label>
+                                <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="Hsts" /><span class="mat-switch__track"></span><span class="mat-sr-only">HSTS</span></label>
+                            </div>
+                            <div class="mat-setting" data-show-if="#target-proxy" data-show-value="@proxyOnly">
+                                <label class="mat-setting__text" for="Compress"><strong>Compress responses</strong><small>zstd or gzip, for browsers that take it.</small></label>
+                                <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="Compress" /><span class="mat-switch__track"></span><span class="mat-sr-only">Compress responses</span></label>
+                            </div>
+                            <div class="mat-setting" data-show-if="#target-proxy" data-show-value="@proxyOnly">
+                                <label class="mat-setting__text" for="AllowEmbedding"><strong>Allow embedding in a frame</strong><small>Removes <code>X-Frame-Options</code> and CSP <code>frame-ancestors</code>, so another page (Mattiverse, MatOS) can show this site.</small></label>
+                                <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="AllowEmbedding" /><span class="mat-switch__track"></span><span class="mat-sr-only">Allow embedding in a frame</span></label>
+                            </div>
+                        </div>
+
+                        @{ var responseError = Model.ErrorFor(nameof(Model.ResponseNames)); }
+                        <div class="mat-field">
+                            <span class="mat-label" id="response-headers-label">Headers of the answer</span>
+                            <div class="mc-rows">
+                                <div class="mat-table-wrap">
+                                    <table class="mat-table" id="response-headers" aria-labelledby="response-headers-label">
+                                        <thead><tr><th scope="col">Action</th><th scope="col">Name</th><th scope="col">Value</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
+                                        <tbody>
+                                            @for (var i = 0; i < Model.ResponseRows.Count; i++)
+                                            {
+                                                var row = Model.ResponseRows[i];
+                                                <tr>
+                                                    <td data-label="Action">
+                                                        <select name="ResponseActions" class="mat-select" aria-label="Action">
+                                                            <option value="set" selected="@(!row.Remove)">Set</option>
+                                                            <option value="remove" selected="@row.Remove">Remove</option>
+                                                        </select>
+                                                    </td>
+                                                    <td data-label="Name"><input id="ResponseNames_@i" name="ResponseNames" value="@row.Name" class="mat-input mat-mono" aria-label="Header name" aria-invalid="@Invalid(i, nameof(Model.ResponseNames))" autocapitalize="none" autocomplete="off" spellcheck="false" /></td>
+                                                    <td data-label="Value"><input name="ResponseValues" value="@row.Value" class="mat-input mat-mono" aria-label="Header value" autocapitalize="none" autocomplete="off" spellcheck="false" /></td>
+                                                    <td class="mat-table__cell-actions"><div class="mat-table__actions"><button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-remove-row aria-label="Remove the row @row.Name" data-tip="Remove">@Ui.Icon("trash")</button></div></td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <p class="mc-rows__empty">None. The answer goes out as it is.</p>
+                            </div>
+                            <span class="mat-hint">Set or remove a header of every answer of the host, also over what the upstream sends. Visible ASCII, no { or }; a removed header needs no value.</span>
+                            <span class="mat-error" aria-live="polite">@responseError</span>
+                        </div>
                         <div class="mat-actions">
-                            <button type="button" class="mat-btn mat-btn--secondary mat-btn--sm" data-add-row="#response-headers tbody" data-template="response-row-template">@Ui.Icon("plus")<span>Add a header</span></button>
+                            <button type="button" class="mat-btn mat-btn--secondary mat-btn--sm" id="add-response-header" data-add-row="#response-headers tbody" data-template="response-row-template">@Ui.Icon("plus")<span>Add a header</span></button>
                         </div>
                         <template id="response-row-template">
                             <tr>
@@ -347,123 +551,67 @@ else
                             </tr>
                         </template>
                     </div>
-                </details>
-            </div>
-        </section>
+                </section>
 
-        <section class="mat-card" aria-labelledby="route-guard-title" data-show-if="#target-proxy" data-show-value="proxy,redirect">
-            <div class="mat-card__head">@Ui.Icon("shield")<h2 class="mat-card__title" id="route-guard-title">Guards and upstream</h2></div>
-            <div class="mat-card__body mat-stack">
-                <details class="mat-collapse" open="@Model.AccessOpen" id="route-access">
-                    <summary><span>IP lists, countries, required header, headers to the upstream</span>@Ui.Icon("chevron-down", "mat-accordion__chev")</summary>
-                    <div class="mat-accordion__body mat-stack">
-                        <div class="mat-form__grid">
-                            <mat-field label="Allowed IP addresses" asp-for="AllowedIpsText" hint="One address or range per line; every other one gets 403.">
-                                <textarea asp-for="AllowedIpsText" rows="3" class="mat-textarea mat-mono" spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="203.0.113.7&#10;10.0.0.0/8"></textarea>
-                            </mat-field>
-                            <mat-field label="Blocked IP addresses" asp-for="BlockedIpsText" hint="One address or range per line; these get 403.">
-                                <textarea asp-for="BlockedIpsText" rows="3" class="mat-textarea mat-mono" spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="198.51.100.0/24"></textarea>
-                            </mat-field>
-                        </div>
-                        <p class="mat-hint">Both lists see the connection Caddy gets, not X-Forwarded-For: behind Docker Desktop or a NAT that can be the gateway.</p>
-
-                        <fieldset class="mat-field mat-fieldset">
-                            <legend class="mat-legend">Countries</legend>
-                            <div class="mat-choices">
-                                <label class="mat-choice">
-                                    <input type="radio" asp-for="RegionMode" value="default" id="region-mode-default" />
-                                    <span class="mat-choice__text"><strong>Default</strong><small>@Model.DefaultRegionText (Settings, Region)</small></span>
-                                </label>
-                                <label class="mat-choice">
-                                    <input type="radio" asp-for="RegionMode" value="off" id="region-mode-off" />
-                                    <span class="mat-choice__text"><strong>No rule</strong><small>Every country, whatever the default says</small></span>
-                                </label>
-                                <label class="mat-choice">
-                                    <input type="radio" asp-for="RegionMode" value="allow" id="region-mode-allow" />
-                                    <span class="mat-choice__text"><strong>Only these countries</strong><small>Every other one gets 403</small></span>
-                                </label>
-                                <label class="mat-choice">
-                                    <input type="radio" asp-for="RegionMode" value="block" id="region-mode-block" />
-                                    <span class="mat-choice__text"><strong>All but these countries</strong><small>These get 403</small></span>
-                                </label>
-                            </div>
-                        </fieldset>
-                        <div class="mat-stack" data-show-if="#region-mode-allow" data-show-value="allow,block">
-                            <mat-field label="Country codes" asp-for="RegionCountriesText" hint="Two letters each (ISO 3166-1), separated by spaces or commas.">
-                                <input asp-for="RegionCountriesText" class="mat-input mat-mono" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="DE AT CH" />
-                            </mat-field>
-                            <div class="mat-field">
-                                <label class="mat-switch"><input type="checkbox" asp-for="RegionAllowPrivate" /><span class="mat-switch__track"></span><span>Always allow private networks (LAN, VPN, Docker)</span></label>
-                                <span class="mat-hint">Private, loopback, CGNAT and link-local addresses have no country.</span>
+                @* ---- Logging: whether Caddy writes a line for each request ---- *@
+                <section class="mat-card mat-anchor" id="route-logging" aria-labelledby="route-logging-title">
+                    @{ SectionHead("route-logging"); }
+                    <div class="mat-card__body mat-stack">
+                        <div>
+                            <div class="mat-setting">
+                                <label class="mat-setting__text" for="LogRequests"><strong>Log the requests of this route</strong><small>Off: Caddy writes no log line for them, so they are neither stored nor shown live (refusals included).</small></label>
+                                <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="LogRequests" /><span class="mat-switch__track"></span><span class="mat-sr-only">Log the requests of this route</span></label>
                             </div>
                         </div>
-                        <p class="mat-hint">
-                            The country is the one of the address Caddy sees, like the IP lists: behind another proxy or a NAT it is the proxy's. Every guard has to pass.
-                            Without the GeoIP database a route with a rule answers 503. <a href="https://db-ip.com">IP geolocation by DB-IP</a>
-                        </p>
-
-                        <div class="mat-form__grid">
-                            <mat-field label="Required header" asp-for="RequireName" hint="Without exactly this header and value: 403. It is removed before the request goes upstream. Clear the name to drop it.">
-                                <input asp-for="RequireName" class="mat-input mat-mono" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="X-Edge-Secret" />
-                            </mat-field>
-                            <mat-field label="Header value" for-id="RequireValue" hint="16+ visible ASCII characters, no * { }. Never shown again; empty keeps it.">
-                                <input type="password" id="RequireValue" name="RequireValue" class="mat-input mat-mono" autocomplete="new-password" placeholder="@(Model.RequireSet ? "Set - leave empty to keep" : "")" />
-                            </mat-field>
-                        </div>
-
-                        <div class="mat-stack" data-show-if="#target-proxy" data-show-value="proxy">
-                            <mat-field label="Host header to the upstream" asp-for="UpstreamHost" hint="Sent instead of the visitor's host; for an https:// upstream also the TLS server name.">
-                                <input asp-for="UpstreamHost" class="mat-input mat-mono" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="app.example.com" />
-                            </mat-field>
-
-                            <div class="mat-field">
-                                <span class="mat-label">Headers to the upstream</span>
-                                <div class="mat-table-wrap">
-                                    <table class="mat-table" id="upstream-headers">
-                                        <caption class="mat-sr-only">Headers sent to the upstream</caption>
-                                        <thead><tr><th scope="col">Name</th><th scope="col">Value</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
-                                        <tbody>
-                                            @foreach (var row in Model.HeaderRows)
-                                            {
-                                                <tr>
-                                                    <td data-label="Name"><input name="HeaderNames" value="@row.Name" class="mat-input mat-mono" aria-label="Header name" autocapitalize="none" autocomplete="off" spellcheck="false" /></td>
-                                                    <td data-label="Value"><input name="HeaderValues" type="password" class="mat-input mat-mono" placeholder="@(row.ValueSet ? "Set - leave empty to keep" : "")" aria-label="Header value" autocomplete="new-password" /></td>
-                                                    <td class="mat-table__cell-actions"><div class="mat-table__actions"><button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-remove-row aria-label="Remove the header @row.Name" data-tip="Remove">@Ui.Icon("trash")</button></div></td>
-                                                </tr>
-                                            }
-                                        </tbody>
-                                    </table>
-                                </div>
-                                <span class="mat-hint">They replace a header of the same name from the visitor. Values are never shown again; empty keeps the saved one.</span>
-                            </div>
-                            <div class="mat-actions">
-                                <button type="button" class="mat-btn mat-btn--secondary mat-btn--sm" data-add-row="#upstream-headers tbody" data-template="header-row-template">@Ui.Icon("plus")<span>Add a header</span></button>
-                            </div>
-                            <template id="header-row-template">
-                                <tr>
-                                    <td data-label="Name"><input name="HeaderNames" class="mat-input mat-mono" aria-label="Header name" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="X-Edge-Secret" /></td>
-                                    <td data-label="Value"><input name="HeaderValues" type="password" class="mat-input mat-mono" aria-label="Header value" autocomplete="new-password" /></td>
-                                    <td class="mat-table__cell-actions"><div class="mat-table__actions"><button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-remove-row aria-label="Remove the header" data-tip="Remove">@Ui.Icon("trash")</button></div></td>
-                                </tr>
-                            </template>
-                        </div>
+                        <p class="mat-hint" data-show-if="#target-proxy" data-show-value="passthrough">HTTPS of a passthrough route is never logged: Caddy hands it on unopened. The switch is for its plain HTTP.</p>
                     </div>
-                </details>
-            </div>
-        </section>
+                </section>
 
-        <mat-form-buttons>
-            <button type="submit" class="mat-btn mat-btn--primary">@Ui.Icon("save")<span>Save</span></button>
-            <a class="mat-btn mat-btn--secondary" asp-page="Index">@Ui.Icon("back")<span>Back</span></a>
-            @if (!Model.IsNew)
-            {
-                <span class="mat-btn-row__spacer"></span>
-                <button type="submit" class="mat-btn mat-btn--danger" asp-page-handler="Delete" formnovalidate data-confirm="Delete the route @Model.Host? This cannot be undone." data-confirm-ok="Delete">
-                    @Ui.Icon("trash")<span>Delete</span>
-                </button>
-            }
-        </mat-form-buttons>
+                <mat-form-buttons class="mat-btn-row--sticky">
+                    <button type="submit" class="mat-btn mat-btn--primary">@Ui.Icon("save")<span>Save</span></button>
+                    <a class="mat-btn mat-btn--secondary" asp-page="Index">@Ui.Icon("back")<span>Back</span></a>
+                    @if (!Model.IsNew)
+                    {
+                        <span class="mat-btn-row__spacer"></span>
+                        <button type="submit" class="mat-btn mat-btn--danger" asp-page-handler="Delete" formnovalidate data-confirm="Delete the route @Model.Host? This cannot be undone." data-confirm-ok="Delete">
+                            @Ui.Icon("trash")<span>Delete</span>
+                        </button>
+                    }
+                </mat-form-buttons>
+            </div>
+
+            <aside class="mat-toc-aside">
+                <nav class="mat-toc" aria-label="On this page" data-scrollspy>
+                    <p class="mat-toc__title">On this page</p>
+                    @{ Index(); }
+                </nav>
+            </aside>
+        </div>
+
+        @* Below 1100 px the index is not beside the form: the button in the top bar opens it here (full screen on a phone). Inside the form, so the
+           sections a target does not have are left out of it as well. *@
+        <dialog class="mat-dialog mat-dialog--sm" id="route-index" aria-labelledby="route-index-title">
+            <div class="mat-dialog__form">
+                <div class="mat-dialog__head">
+                    @Ui.Icon("list")
+                    <h2 class="mat-dialog__title" id="route-index-title">On this page</h2>
+                    <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-dialog__close" data-dialog-close aria-label="Close">@Ui.Icon("x")</button>
+                </div>
+                <div class="mat-dialog__body">
+                    <nav class="mat-toc" aria-label="On this page" data-scrollspy>
+                        @{ Index(); }
+                    </nav>
+                </div>
+            </div>
+        </dialog>
     </form>
+}
+
+@section TopbarActions {
+    @if (Model.PortBinding is null)
+    {
+        <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-topbar__index" data-dialog-open="route-index" data-tip="On this page" aria-label="On this page, jump to a section" aria-haspopup="dialog">@Ui.Icon("list")</button>
+    }
 }
 
 @section Scripts {

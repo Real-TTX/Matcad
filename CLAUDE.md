@@ -186,8 +186,8 @@ must not reach another service). Paths: plain segments only - no `*` (wildcard),
 a code or a class, 2 = 2xx). Caddy's admin API does not say which upstream it considers healthy, so `UpstreamHealthService` asks the same
 path itself (named HTTP clients, no redirects followed; the insecure one only when the route skips TLS verification) and the routes list
 shows "n/m healthy" - from Matcad's container, which is the right view when it shares the network with Caddy.
-`NoLog` (route page: "Log the requests of this route" in the Access card; `ApplyPassthrough` keeps it for the plain-HTTP side, the page keeps
-it for a passthrough route) is `{"handler": "vars", "log_skip": true}` put in FRONT of the handlers, outside `BuildHandlers` (the guard stays
+`NoLog` (route page: "Log the requests of this route" in the Logging section, for a passthrough route too, where it is about the plain-HTTP
+side; `ApplyPassthrough` keeps it when the caller does not carry it) is `{"handler": "vars", "log_skip": true}` put in FRONT of the handlers, outside `BuildHandlers` (the guard stays
 that chain's first handler): in `BuildRoute`, the `/auth/*` route of the host, the port server and `PassthroughHttpHandlers` - refusals of its
 guard are not logged either. HTTPS of a passthrough route is never logged (Caddy does not see it).
 
@@ -325,6 +325,18 @@ from Docker, "Get started" instead of the bars. The live log is the partial `_Li
 page on `/Logs`) with `js/live-log.js` (it uses `window.matcadConnection` of `matcad.js`): a status pill, Pause/Resume (`aria-pressed`, the newest
 500 lines collected meanwhile), All/Errors, on /Logs a text filter and the DB-IP credit once a country shows. While the live log is off there is no
 `#log-stream` (no stream is opened); a stream the server ended or refused is not tried again.
+
+**Routes list and route editor (UI):** the list is one grouped table: a group per domain, then the port bindings as a group of their own
+(`data-group=":ports"`, no add row); "No routes yet" (`mat-empty--first`) only when there is no route at all. The name cell (`_RouteName`) shows
+as visible tags what is not a column: wildcard, passthrough, source, `Ui.ManagedBy`, "Guarded", the country rule (`_RegionPill`:
+`RouteUi.CountryTag`, a warning pill while the GeoIP database is missing), "Not logged". The toolbar filters by status and by protection
+(`guard=auth|guard|geo`). The editor is the long form of the toolkit: `mat-with-toc` with one `mat-card mat-anchor` per section (Host, Target,
+Upstream, Paths, Access, Response, Logging; a section the target does not have is hidden, with its entry of the index), the index beside it
+(`mat-toc[data-scrollspy]`) and, under 1100 px, the `mat-topbar__index` button (layout section `TopbarActions`) with the same index in a dialog,
+the button row sticky. No tabs: a field in a hidden tab could not take the focus of the validation. A refused save returns the page with what was
+typed: `RouteFormErrors.FieldOf` puts the message of a rule at its field (the rules name it first: "Allowed IPs: ..."), the
+`data-validation-summary` alert links to it (a row of a table by its id `LocationPaths_1`), and the index marks the section with a count.
+The countries are a multiple select picker (`data-picker="select"`, value "AT, CH, DE", which `SplitCountries` reads), names from `Countries.cs`.
 
 **PWA:** `sw.js` caches static files only (the toolkit included) and serves `offline.html`, which uses the toolkit too; it never
 stores pages or queues requests (signed-in views of a live system). It is registered as `/sw.js?v=<app version>`. `/healthz` is the

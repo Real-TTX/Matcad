@@ -192,7 +192,7 @@ public sealed class ResponseHeaderPageTests(MatcadFactory factory) : IClassFixtu
         Assert.Equal("", route.ResponseHeaders[1].Value); // a removed header keeps no value
         var (_, html) = await browser.GetAsync($"/Routes/Edit?id={route.Id}");
         Assert.Contains("value=\"nosniff\"", html);
-        Assert.Matches(@"<details class=""mat-collapse"" open=""open"" id=""route-response""|<details class=""mat-collapse"" open id=""route-response""", html);
+        Assert.Contains("id=\"ResponseNames_0\"", html); // the rows stand in the Response section (no fold), the first with an id for the summary of a refused save
     }
 
     [Fact]

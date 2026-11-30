@@ -97,14 +97,46 @@ public class EditModel : PageModel
     public List<HeaderRow> HeaderRows { get; private set; } = new();
     /// <summary>Whether the required header has a saved value (the field then says "set" instead of staying blank).</summary>
     public bool RequireSet { get; private set; }
-    /// <summary>The section is folded away unless something in it is set, or the last save was refused.</summary>
-    public bool AccessOpen => Error != null
-        || !string.IsNullOrWhiteSpace(UpstreamHost) || HeaderRows.Count > 0
-        || !string.IsNullOrWhiteSpace(RequireName) || !string.IsNullOrWhiteSpace(AllowedIpsText) || !string.IsNullOrWhiteSpace(BlockedIpsText)
-        || (RegionMode ?? "default") != "default";
+    /// <summary>The block of the extra upstreams and the health check is folded away unless something in it is set or refused.</summary>
+    public bool BalancingOpen => !string.IsNullOrWhiteSpace(ExtraUpstreamsText) || !string.IsNullOrWhiteSpace(HealthPath)
+        || new[] { nameof(ExtraUpstreamsText), nameof(LoadBalancing), nameof(HealthPath), nameof(HealthIntervalSeconds), nameof(HealthStatus) }.Any(f => ErrorFor(f) != null);
+
+    /// <summary>Whether the default country rule of the settings is a rule (then "Default" needs the GeoIP database too).</summary>
+    public bool DefaultHasRegion { get; private set; }
+    /// <summary>The GeoIP database is not there (or Caddy refused it): a route with a country rule answers 503.</summary>
+    public bool GeoIpMissing => _geo.CaddyPath == null;
 
     public bool IsNew => Id is null or 0;
+    /// <summary>The message of a refused save (also at its field and in <see cref="Problems"/>).</summary>
     public string? Error { get; private set; }
+
+    /// <summary>A refused save: the field (a bound property, "" for the form as a whole), the id of the control the summary links to, the message.</summary>
+    public sealed record Problem(string Field, string? Anchor, string Message);
+    /// <summary>The errors of a refused save, for the summary at the top of the form (FORM-03).</summary>
+    public List<Problem> Problems { get; } = new();
+    /// <summary>The row of an editable table that an error is about (its index on the page), or -1.</summary>
+    public int ProblemRow(string field) => Problems.FirstOrDefault(p => p.Field == field)?.Anchor is { } a && a.StartsWith(field + "_", StringComparison.Ordinal)
+        && int.TryParse(a[(field.Length + 1)..], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var i) ? i : -1;
+    /// <summary>The error of a field, for the fields that are not a <c>mat-field</c> of their own (the tables).</summary>
+    public string? ErrorFor(string field) => ModelState.TryGetValue(field, out var entry) && entry.Errors.Count > 0 ? entry.Errors[0].ErrorMessage : null;
+    /// <summary>How many errors of a refused save are in a section of the page (its id), for the mark in the index.</summary>
+    public int ProblemsIn(string section) => Problems.Count(p => SectionOf(p.Field) == section);
+
+    /// <summary>The section of the page (the id of its card) that holds a field.</summary>
+    public static string? SectionOf(string field) => field switch
+    {
+        nameof(Host) or nameof(Name) or nameof(RouteType) or nameof(ProviderId) or nameof(AcmeEmail) or nameof(Enabled) => "route-host",
+        nameof(Target) or nameof(Upstream) or nameof(FallbackUrl) or nameof(RedirectCode) or nameof(RedirectKeepPath)
+            or nameof(PassthroughUpstream) or nameof(PassthroughHttpUpstream) or nameof(PassthroughCatchAll) => "route-target",
+        nameof(ExtraUpstreamsText) or nameof(LoadBalancing) or nameof(HealthPath) or nameof(HealthIntervalSeconds) or nameof(HealthStatus)
+            or nameof(InsecureSkipVerify) or nameof(UpstreamHost) or nameof(HeaderNames) => "route-upstream",
+        nameof(LocationPaths) => "route-paths",
+        nameof(AuthenticationId) or nameof(RegionMode) or nameof(RegionCountriesText) or nameof(AllowedIpsText) or nameof(BlockedIpsText)
+            or nameof(RequireName) or nameof(RequireValue) or nameof(BlockExploits) => "route-access",
+        nameof(ResponseNames) or nameof(Hsts) or nameof(Compress) or nameof(AllowEmbedding) => "route-response",
+        nameof(LogRequests) => "route-logging",
+        _ => null,
+    };
     /// <summary>The port of a port-bound route. Those are managed through the API; here they can only be deleted.</summary>
     public int? PortBinding { get; private set; }
 
@@ -134,7 +166,8 @@ public class EditModel : PageModel
             Hsts = r.Hsts; Compress = r.Compress; BlockExploits = r.BlockExploits; LogRequests = !r.NoLog;
             BlockedIpsText = string.Join('\n', r.BlockedIps);
             RegionMode = RouteGuards.InheritsRegion(r) ? "default" : r.Region!.Mode;
-            RegionCountriesText = string.Join(' ', r.Region?.Countries ?? []);
+            // The codes as the picker of the page holds them (joined by its separator); SplitCountries reads that as well as spaces.
+            RegionCountriesText = string.Join(", ", r.Region?.Countries ?? []);
             RegionAllowPrivate = r.Region?.AllowPrivate ?? true;
             // A route with a redirect target and no upstream is a redirect.
             Target = string.IsNullOrWhiteSpace(r.Upstream) && !string.IsNullOrWhiteSpace(r.FallbackUrl)
@@ -176,8 +209,8 @@ public class EditModel : PageModel
         // A route that another tool (Mattiverse) writes keeps its mark when it is edited by hand, and so does the route of a binding (web.route).
         var route = new RouteConfig { Id = existing?.Id ?? 0, ManagedBy = existing?.ManagedBy, Binding = existing?.Binding };
         var passthrough = Target == RouteEditor.PassthroughTarget;
-        // The switch is in a card the page hides for a passthrough route: it keeps what it has (for its plain-HTTP side).
-        if (passthrough) { route.NoLog = existing?.NoLog ?? false; return await SavePassthroughAsync(route); }
+        // The switch of the Logging section holds for the plain-HTTP side of a passthrough route (Caddy never sees its HTTPS).
+        if (passthrough) { route.NoLog = !LogRequests; return await SavePassthroughAsync(route); }
         var (access, accessError) = ReadAccess(existing);
         if (accessError != null) return Fail(accessError);
         var healthStatus = RouteBalancing.ParseStatus(HealthStatus);
@@ -262,6 +295,7 @@ public class EditModel : PageModel
     private bool IsMatcadHost(string? host) =>
         !string.IsNullOrWhiteSpace(host) && string.Equals(host.Trim(), _store.Settings.MatcadHost?.Trim(), StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Shows the form again with what was typed and the message at its field (and in the summary at the top).</summary>
     private IActionResult Fail(string message, int? portBinding = null)
     {
         Error = message;
@@ -270,7 +304,33 @@ public class EditModel : PageModel
         ResponseRows = ReadResponseHeaders();
         LocationRows = PostedLocationRows();
         BuildOptions();
+        var field = portBinding is null ? RouteFormErrors.FieldOf(message) : "";
+        ModelState.AddModelError(field, message);
+        Problems.Add(new Problem(field, AnchorOf(field, message), message));
         return Page();
+    }
+
+    /// <summary>The id of the control the summary links to: the field itself, the first input of the row of a table that the message names,
+    /// or the button the picker draws for its hidden input.</summary>
+    private string? AnchorOf(string field, string message)
+    {
+        int Row(IEnumerable<string> names)
+        {
+            var quoted = RouteFormErrors.QuotedName(message);
+            var index = quoted == null ? -1 : names.ToList().FindIndex(n => n.Equals(quoted, StringComparison.OrdinalIgnoreCase));
+            return Math.Max(index, 0);
+        }
+
+        return field switch
+        {
+            "" => null,
+            nameof(HeaderNames) => HeaderRows.Count > 0 ? $"{field}_{Row(HeaderRows.Select(h => h.Name))}" : "add-upstream-header",
+            nameof(ResponseNames) => ResponseRows.Count > 0 ? $"{field}_{Row(ResponseRows.Select(h => h.Name))}" : "add-response-header",
+            nameof(LocationPaths) => LocationRows.Count > 0 ? $"{field}_{Row(LocationRows.Select(l => l.Path))}" : "add-location",
+            nameof(RegionCountriesText) => field + "-trigger",
+            nameof(RegionMode) => "region-mode-" + (RegionMode is "off" or "allow" or "block" ? RegionMode : "default"),
+            _ => field,
+        };
     }
 
     /// <summary>The header rows and the required header the form posted. A row without a value keeps the saved one (matched by name);
@@ -395,6 +455,7 @@ public class EditModel : PageModel
             AuthOptions.Add((a.Id.ToString(), $"{a.Name} ({a.Type})"));
 
         DefaultRegionText = Countries.Describe(_store.Settings.DefaultRegion);
+        DefaultHasRegion = RouteGuards.EffectiveRegion(new RouteConfig(), _store.Settings) != null;
 
         ProviderOptions.Add(("", "- none -"));
         foreach (var p in _store.Providers.OrderBy(p => p.Name))
