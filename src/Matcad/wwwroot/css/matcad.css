@@ -8,15 +8,12 @@
 .mc-off td:not(.mat-table__cell-actions) { color: var(--mat-text-muted); }
 .mc-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--mat-space-1); }
 
-/* ---- Statistics: requests over time, and the status codes ---- */
+/* ---- Bars of a chart (statistics, dashboard): the height of a bar comes from data-mc-value (matcad.js) ---- */
 .mc-bars { display: flex; align-items: flex-end; gap: 2px; height: 11rem; }
 .mc-bars__bar { flex: 1 1 0; min-width: 2px; height: 100%; display: flex; align-items: flex-end; }
 .mc-bars__fill { width: 100%; height: var(--mc-value, 0%); background: var(--mat-accent); border-radius: var(--mat-radius-xs) var(--mat-radius-xs) 0 0; }
 .mc-bars__bar:hover .mc-bars__fill { background: var(--mat-accent-hover); }
 .mc-bars__axis { display: flex; justify-content: space-between; margin-top: var(--mat-space-2); color: var(--mat-text-muted); font-size: var(--mat-fs-xs); font-family: var(--mat-mono); }
-.mc-status { display: grid; grid-template-columns: 3rem minmax(0, 1fr) 5rem; gap: var(--mat-space-3); align-items: center; }
-.mc-status__name { font-weight: 600; }
-.mc-status__count { text-align: right; }
 
 /* ---- The login page of an authentication: its logo and title, and the preview in the editor ---- */
 .mc-brand { display: flex; align-items: center; justify-content: center; gap: var(--mat-space-3); flex-wrap: wrap; }
@@ -105,6 +102,57 @@
 
 /* ==== ui:statistics ==== */
 /* The statistics page. */
+
+/* The errors of a bar (data-mc-err: their share of it, --mc-err from matcad.js), stacked at its foot - in any .mc-bars. */
+.mc-bars__fill { display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
+.mc-bars__fill::after { content: ""; flex: none; height: var(--mc-err, 0%); background: var(--mat-danger); }
+.mc-bars__fill[data-mc-err]::after { min-height: 1px; }
+
+/* Requests over time: a bar per minute, hour or day (.mc-bars, its height in % of the busiest bar). The dashed line is the busiest bar, its
+   number above it. A bar tells nothing on hover: the numbers are in the caption and the table under it. */
+.mc-chart { display: flex; flex-direction: column; gap: var(--mat-space-1); min-width: 0; margin: 0; }
+.mc-chart__scale { color: var(--mat-text-muted); font-size: var(--mat-fs-xs); line-height: var(--mat-lh-tight); }
+.mc-chart__plot { overflow-x: auto; border-top: 1px dashed var(--mat-border-strong); border-bottom: 1px solid var(--mat-border-strong); }
+.mc-chart .mc-bars__bar:hover .mc-bars__fill { background: var(--mat-accent); }
+.mc-chart .mc-bars--tight { gap: 1px; }
+.mc-chart .mc-bars--dense { gap: 0; }
+.mc-chart .mc-bars--dense > .mc-bars__bar { min-width: 1px; }
+.mc-chart .mc-bars__axis { gap: var(--mat-space-2); }
+.mc-chart__caption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--mat-space-2) var(--mat-space-6); margin-top: var(--mat-space-2); color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
+.mc-chart__caption strong { color: var(--mat-text); }
+.mc-chart__facts, .mc-chart__keys { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-1) var(--mat-space-4); }
+.mc-chart__key { display: inline-flex; align-items: center; gap: var(--mat-space-2); }
+.mc-dot--requests { --mat-swatch: var(--mat-accent); }
+.mc-dot--errors { --mat-swatch: var(--mat-danger); }
+@media (max-width: 600px) { .mc-chart .mc-bars { height: 8rem; } }
+
+/* The status classes under their stacked meter: one tile per class (a link that filters by it) with its share of all requests in words and numbers. */
+.mc-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: var(--mat-space-2); margin: 0; padding: 0; list-style: none; }
+.mc-legend__item {
+  display: flex; flex-direction: column; gap: var(--mat-space-1); height: 100%; padding: var(--mat-space-2) var(--mat-space-3);
+  border: 1px solid transparent; border-radius: var(--mat-radius); color: var(--mat-text); text-decoration: none;
+}
+a.mc-legend__item:hover { background: var(--mat-surface-2); text-decoration: none; }
+.mc-legend__item[aria-current] { background: var(--mat-accent-soft); border-color: var(--mat-accent); }
+.mc-legend__head { display: flex; align-items: center; gap: var(--mat-space-2); min-width: 0; }
+.mc-legend__words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--mat-fs-sm); }
+.mc-legend__nums { display: flex; align-items: baseline; gap: var(--mat-space-3); }
+.mc-legend__count { font-weight: 600; }
+.mc-legend__share { color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
+/* on a phone one class per line: the name at the start, the numbers at the end */
+@media (max-width: 600px) {
+  .mc-legend { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .mc-legend__item { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--mat-space-3); min-height: var(--mat-control-h); padding-block: var(--mat-space-1); }
+}
+
+/* The share of a top host, path, client or country: a small meter and the number. */
+.mc-share { display: flex; align-items: center; justify-content: flex-end; gap: var(--mat-space-2); }
+.mc-share > .mat-meter { flex: none; width: 5rem; }
+.mc-share__pct { min-width: 4.25rem; text-align: right; }
+@media (max-width: 720px) { .mc-share__pct { min-width: 0; } }
+
+/* The ways out of "Nothing matches", side by side under its text. */
+.mc-empty__actions { justify-content: center; }
 /* (end of ui:statistics) */
 
 

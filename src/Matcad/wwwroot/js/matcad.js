@@ -20,11 +20,15 @@
   root.addEventListener('mat:theme', syncBarColor);
   if (window.matchMedia) { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncBarColor); }
 
-  // ------------------------------------------------------------------ bars of a chart: <div data-mc-value="40"> is 40 % high
+  // ------------------------------------------------------------------ bars of a chart: <span data-mc-value="40" data-mc-err="25"> is 40 % high,
+  // and the lower 25 % of it are the errors (--mc-value and --mc-err, in percent, for the CSS)
 
-  $$('[data-mc-value]').forEach(function (bar) {
-    var value = Math.max(0, Math.min(100, parseFloat(bar.getAttribute('data-mc-value')) || 0));
-    bar.style.setProperty('--mc-value', value + '%');
+  $$('[data-mc-value], [data-mc-err]').forEach(function (bar) {
+    [['data-mc-value', '--mc-value'], ['data-mc-err', '--mc-err']].forEach(function (pair) {
+      if (!bar.hasAttribute(pair[0])) { return; }
+      var value = Math.max(0, Math.min(100, parseFloat(bar.getAttribute(pair[0])) || 0));
+      bar.style.setProperty(pair[1], value + '%');
+    });
   });
 
   // ------------------------------------------------------------------ times in the browser's time zone: <time data-local datetime="...Z">

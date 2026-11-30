@@ -7,11 +7,13 @@ namespace Matcad.Services;
 /// <summary>The numbers of the dashboard. <see cref="LastAccessByHost"/> is keyed by the host of a route (a wildcard route by its <c>*.zone</c>), in UTC.</summary>
 public sealed record DashboardTraffic(int Total, int Last24h, int ClientErrors24h, int ServerErrors24h, IReadOnlyDictionary<string, DateTime> LastAccessByHost);
 
-/// <summary>What the statistics page filters by. Range: 1h, 24h, 7d, 30d or all; Status: the first digit of the status code; Country: an ISO code.</summary>
-public sealed record TrafficFilter(string Range, string? Host, string? Status, string? Method, string? PathContains, string? Country = null);
+/// <summary>What the statistics page filters by. Range: 1h, 24h, 7d, 30d or all; Status: the first digit of the status code; Country: an ISO code;
+/// Client: one client address, exactly as it is stored.</summary>
+public sealed record TrafficFilter(string Range, string? Host, string? Status, string? Method, string? PathContains, string? Country = null, string? Client = null);
 
-/// <summary>A bar of the series: <see cref="At"/> is the UTC instant it starts (the page can show it in local time), <see cref="Label"/> that instant in UTC.</summary>
-public sealed record TrafficBucket(DateTime At, string Label, int Count);
+/// <summary>A bar of the series: <see cref="At"/> is the UTC instant it starts (the page can show it in local time), <see cref="Label"/> that instant in UTC;
+/// <see cref="Errors"/> of its <see cref="Count"/> were answered with 4xx or 5xx.</summary>
+public sealed record TrafficBucket(DateTime At, string Label, int Count, int Errors = 0);
 public sealed record TrafficCount(string Key, int Value);
 public sealed record TrafficRequest(DateTime At, string Host, string Method, string Path, int Status, double DurationMs, string RemoteIp, string? Country = null);
 
@@ -152,6 +154,11 @@ public sealed class RequestLogQueries
             var country = filter.Country.Trim().ToUpperInvariant();
             q = q.Where(r => r.Country == country);
         }
+        if (!string.IsNullOrWhiteSpace(filter.Client))
+        {
+            var client = filter.Client.Trim();
+            q = q.Where(r => r.RemoteIp == client);
+        }
         q = filter.Status switch
         {
             "2" => q.Where(r => r.Status >= 200 && r.Status < 300),
@@ -216,15 +223,16 @@ public sealed class RequestLogQueries
             : span <= 2 * Day ? (Hour, "hour", "HH:mm")
             : (Day, "day", "MM-dd");
         var counts = await q.GroupBy(r => r.Timestamp / size)
-            .Select(g => new { g.Key, C = g.Count() })
-            .ToDictionaryAsync(x => x.Key, x => x.C, ct);
+            .Select(g => new { g.Key, C = g.Count(), E = g.Count(r => r.Status >= 400) })
+            .ToDictionaryAsync(x => x.Key, x => (x.C, x.E), ct);
 
         var list = new List<TrafficBucket>();
         var last = end / size;
         for (var b = Math.Max(start / size, last - 399); b <= last; b++)
         {
             var at = Utc(b * size);
-            list.Add(new TrafficBucket(at, at.ToString(format, CultureInfo.InvariantCulture), counts.GetValueOrDefault(b)));
+            var (count, errors) = counts.GetValueOrDefault(b);
+            list.Add(new TrafficBucket(at, at.ToString(format, CultureInfo.InvariantCulture), count, errors));
         }
         return (list, unit);
     }
