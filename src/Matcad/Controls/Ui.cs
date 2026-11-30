@@ -75,6 +75,6 @@ public static partial class Ui
         public const string Tagline = "Caddy with automatic HTTPS";
 
         /// <summary>The accent as the toolkit registry has it; it colours the bar of the browser. A unit test compares it with <c>matui.css</c>.</summary>
-        public const string Accent = "#2f6feb";
+        public const string Accent = "#9a3412";
     }
 }

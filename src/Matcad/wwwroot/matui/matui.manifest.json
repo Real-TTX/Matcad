@@ -1,21 +1,21 @@
 {
   "name": "MatUi",
   "version": "0.12.0",
-  "build": "local-20261116",
-  "hash": "0d2362c61e",
+  "build": "local-20261130",
+  "hash": "1d7dba7eda",
   "changelog": "CHANGELOG.md",
   "files": [
     {
       "name": "matui.css",
       "url": "matui.css",
-      "bytes": 316852,
-      "sha256": "86276435ad8595896f080c5da1c12baa0fca17c9b081ea1eb93e72e610b8de3b"
+      "bytes": 316483,
+      "sha256": "1357b0bcd456fd0190da9195ad8ea5b036dd58c58dec7d6831aeac2eb8920044"
     },
     {
       "name": "matui.js",
       "url": "matui.js",
-      "bytes": 494884,
-      "sha256": "085b2cd5e974ba6daf09da9850067c41820c9ca852010c0cbb4fa2745156797e"
+      "bytes": 499897,
+      "sha256": "cca53e118c05d351ef5fa792cea6a83046ca56ce70dedb32877b9ab44824f243"
     },
     {
       "name": "matui.boot.js",
@@ -62,8 +62,8 @@
     {
       "name": "css/matui.pickers.css",
       "url": "css/matui.pickers.css",
-      "bytes": 40043,
-      "sha256": "737efe59fe2757c8f84395822bdf8bfa9f396a02ca511eb08bb7cf90d148ee50"
+      "bytes": 39562,
+      "sha256": "45d96589106f02897dd683646a51267be21c1cda2db5cfd19b97a980b04b5330"
     },
     {
       "name": "css/matui.lists.css",
@@ -86,14 +86,14 @@
     {
       "name": "css/matui.apps.css",
       "url": "css/matui.apps.css",
-      "bytes": 4103,
-      "sha256": "14d5225536c7ca13f80e4d27b9ca65198c3703fb7550c32038d3f31d69cbe143"
+      "bytes": 4215,
+      "sha256": "972bac87321ea5498e06d568f29ca1c4462e71aaf446be48d6726d8307f4bb05"
     },
     {
       "name": "CHANGELOG.md",
       "url": "CHANGELOG.md",
-      "bytes": 49976,
-      "sha256": "f53b33ac7b4f945cf23fc70ca2f76c18a97cda64f0ddf9b3f7f70c416c94984f"
+      "bytes": 52796,
+      "sha256": "d85b747e87340755db63f6a6d3006ce96385805f4fbe9c2c96f171fcadca218a"
     }
   ]
 }
