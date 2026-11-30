@@ -296,6 +296,13 @@ app.MapGet("/logs/stream", async (HttpContext ctx, LogBroadcaster broadcaster, C
         await ctx.Response.Body.FlushAsync(ct);
     }
 
+    // The session ended while the stream ran: the page loads again (and lands on the sign-in) instead of reconnecting into a redirect.
+    async Task SendSignedOut()
+    {
+        await ctx.Response.WriteAsync("event: signedout\ndata: signedout\n\n", ct);
+        await ctx.Response.Body.FlushAsync(ct);
+    }
+
     // The sign-in was checked once, when the stream began: it is asked again now and then, so the stream ends with the session
     // (signed out, password changed, user deleted). AuthService keeps the answer for a few seconds.
     var session = ctx.Request.GetSessionToken();
@@ -339,7 +346,7 @@ app.MapGet("/logs/stream", async (HttpContext ctx, LogBroadcaster broadcaster, C
                 if (idle || DateTime.UtcNow >= nextCheck)
                 {
                     if (!store.Settings.LiveLogEnabled) { await SendOff(); break; }
-                    if (!await SignedIn()) break;
+                    if (!await SignedIn()) { await SendSignedOut(); break; }
                     nextCheck = DateTime.UtcNow + checkEvery;
                 }
                 if (idle)

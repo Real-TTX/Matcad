@@ -68,6 +68,7 @@ public partial class EditModel : PageModel
         if (!Enum.IsDefined(Type)) return Fail(previous, nameof(Type), "Choose Basic Auth or Matcad login.");
 
         var users = new List<BasicAuthUser>();
+        var skipped = new List<string>();
         for (var i = 0; i < Usernames.Count; i++)
         {
             var name = Usernames[i]?.Trim();
@@ -79,7 +80,7 @@ public partial class EditModel : PageModel
             string hash;
             if (!string.IsNullOrEmpty(password)) hash = PasswordHashing.HashOrKeep(password, previous.GetValueOrDefault(name));
             else if (previous.TryGetValue(name, out var old)) hash = old;
-            else continue; // a new user without a password is skipped
+            else { skipped.Add(name); continue; } // a new user without a password is skipped (the warning below says so)
             users.Add(new BasicAuthUser { Username = name, PasswordHash = hash });
         }
 
@@ -92,8 +93,30 @@ public partial class EditModel : PageModel
         }
 
         _store.UpsertAuthentication(auth, User.GetUserId());
+        var warning = SaveWarning(auth, skipped);
+        if (warning != null) TempData["FlashWarn"] = warning;
         await ApplyAndFlash($"Authentication '{auth.Name}' saved.");
         return RedirectToPage("Index");
+    }
+
+    /// <summary>What the save did that nobody would guess: a new user without a password was left out, and a Basic Auth without users closes
+    /// every route that uses it (they answer 503, fail closed: CaddyConfigGenerator). Null when there is nothing to say.</summary>
+    private string? SaveWarning(AuthenticationConfig auth, List<string> skipped)
+    {
+        var parts = new List<string>();
+        if (skipped.Count > 0)
+            parts.Add(skipped.Count == 1
+                ? $"The new user '{skipped[0]}' has no password, so it was not saved."
+                : $"The new users {string.Join(", ", skipped.Select(s => $"'{s}'"))} have no password, so they were not saved.");
+        if (auth.Type == AuthType.BasicAuth && auth.Users.Count == 0)
+        {
+            var routes = _routes.All().Count(r => r.Enabled && r.AuthenticationId == auth.Id);
+            if (routes > 0)
+                parts.Add(routes == 1
+                    ? $"'{auth.Name}' has no users: the route that uses it answers 503 until it has one."
+                    : $"'{auth.Name}' has no users: the {routes} routes that use it answer 503 until it has one.");
+        }
+        return parts.Count == 0 ? null : string.Join(" ", parts);
     }
 
     /// <summary>The key of an error about the users table as a whole (a name listed twice).</summary>

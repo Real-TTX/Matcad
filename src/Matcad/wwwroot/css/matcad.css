@@ -171,6 +171,10 @@ a.mc-legend__item:hover { background: var(--mat-surface-2); text-decoration: non
 .mc-rows:has(tbody > tr) > .mc-rows__empty { display: none; }
 /* The row a refused save is about: its first field in the colour of the error (the message stands under the table) */
 .mc-rows .mat-input[aria-invalid="true"] { border-color: var(--mat-danger); }
+
+/* ---- A route Matcad closes (fail closed, 503): the pill in a word, why under it in full ---- */
+.mc-route__closed { display: flex; flex-direction: column; align-items: flex-start; gap: var(--mat-space-1); min-width: min(12rem, 100%); }
+.mc-route__why { color: var(--mat-text-muted); font-size: var(--mat-fs-sm); overflow-wrap: break-word; }
 /* (end of ui:routes) */
 
 
@@ -187,6 +191,9 @@ a.mc-legend__item:hover { background: var(--mat-surface-2); text-decoration: non
 
 /* The state of a certificate: the pill says it in a word, the error of the check stands under it in full. */
 .mc-cert-state { display: flex; flex-direction: column; align-items: flex-start; gap: var(--mat-space-1); min-width: min(14rem, 100%); }
+/* The hosts a certificate covers: the column keeps room for a usual name (24 characters of the mono font) next to a long subject, and a longer
+   name breaks only after a dot (the <wbr> of HostText.Breakable); break-word is the last resort for one label longer than the cell. */
+.mc-hosts > li { min-width: 24ch; overflow-wrap: break-word; }
 
 /* "or" between the local sign-in and the one through MatIdentity: a line on each side. */
 .mc-or { display: flex; align-items: center; gap: var(--mat-space-3); color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }

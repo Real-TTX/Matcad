@@ -51,10 +51,7 @@
                         var users = a.Users.Count;
                         <tr>
                             <td data-label="Name" class="mat-table__primary"><div class="mat-table__name mat-row"><a asp-page="Edit" asp-route-id="@a.Id">@a.Name</a>@Ui.ManagedBy(a.ManagedBy)</div></td>
-                            <td data-label="Type">
-                                @if (a.Type == Matcad.Config.AuthType.BasicAuth) { <span class="mat-tag">Basic Auth</span> }
-                                else { <span class="mat-tag">Matcad login</span> }
-                            </td>
+                            <td data-label="Type"><span class="mat-tag">@AuthTypes.DisplayName(a.Type)</span></td>
                             <td data-label="Users">
                                 @if (users == 0)
                                 {

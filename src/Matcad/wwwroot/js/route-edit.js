@@ -39,7 +39,15 @@
 
   function applyRouteType() {
     if (target() === 'passthrough') {
-      // A passthrough zone: every name below the domain, at any depth. No certificate, so no type and no nudge.
+      // A passthrough zone: every name below the domain, at any depth. No certificate, so no type and no nudge. The Type radios are only
+      // hidden with their fieldset, not unchecked: a Wildcard chosen before would keep the DNS provider and the ACME e-mail (they follow the
+      // checked radio) on the page and in the validation. Back to Single, and the change tells the toolkit to hide them.
+      var single = $('route-type-single');
+      if (routeType() === 'wildcard' && single) {
+        single.checked = true;
+        single.dispatchEvent(new Event('change', { bubbles: true }));
+        return; // the change runs this again, now with the single type
+      }
       var z = host.value.trim();
       if (z && z.indexOf('*.') !== 0) { host.value = '*.' + z.replace(/^[*.]+/, ''); }
       host.placeholder = '*.my.example.com';

@@ -34,16 +34,17 @@ public class IndexModel : PageModel
     public List<Row> Rows { get; private set; } = new();
     public List<string> Internal { get; private set; } = new();
     public DateTimeOffset? CheckedAt => _monitor.CertificatesCheckedAt;
+    /// <summary>The certificates (all of them, not only the shown ones) that the last check did not include: planned after it ran.</summary>
+    public int UncheckedCount { get; private set; }
     /// <summary>A check runs, or was just asked for on this page (the monitor starts it a moment later).</summary>
     public bool Checking => _monitor.CheckingCertificates || _requested;
     private bool _requested;
     public ToolbarModel Toolbar { get; private set; } = null!;
 
-    public void OnGet()
+    /// <summary>Every certificate of the plan with what the last check found for it (null: the check did not include it). The dashboard
+    /// counts the same rows, so the two pages never disagree about what was checked.</summary>
+    public static List<Row> RowsOf(CertificatePlanner.CertPlan plan, IReadOnlyList<CertificateCheck> checks)
     {
-        _requested = TempData[CheckRequested] as string == "1";
-        var plan = CertificatePlanner.Plan(_routes.All(), _store.Providers);
-        var checks = _monitor.Certificates;
         var all = new List<Row>();
         foreach (var w in plan.Wildcards)
         {
@@ -55,6 +56,15 @@ public class IndexModel : PageModel
         }
         foreach (var host in plan.Individual)
             all.Add(new Row(host, false, null, [], checks.FirstOrDefault(c => c.Host.Equals(host, StringComparison.OrdinalIgnoreCase))));
+        return all;
+    }
+
+    public void OnGet()
+    {
+        _requested = TempData[CheckRequested] as string == "1";
+        var plan = CertificatePlanner.Plan(_routes.All(), _store.Providers);
+        var all = RowsOf(plan, _monitor.Certificates);
+        UncheckedCount = all.Count(r => r.Check == null);
         Internal = plan.Internal;
 
         IEnumerable<Row> shown = all;

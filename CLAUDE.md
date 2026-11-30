@@ -206,7 +206,7 @@ rows) works with the history off and is null ("Request log off" on the platform 
 too: batches of 20 000 (`RequestLogMaintenance`), then `wal_checkpoint(TRUNCATE)`, `incremental_vacuum` when the free pages are over a tenth,
 `optimize`. `/logs/stream`: 204 when the live log is off (EventSource gives up), `event: off` and the end when it is switched off, and on every
 keep-alive (15 s; `Matcad:LiveLogCheckSeconds` for the tests) the session is asked again (`AuthService.GetUserBySession`, cached): signed out,
-password changed or user deleted ends the stream. `RequestLogQueries`: unix-ms timestamps, integer-division buckets (UTC; `TrafficBucket.At`
+password changed or user deleted ends the stream with `event: signedout` (the page reloads to the sign-in). `RequestLogQueries`: unix-ms timestamps, integer-division buckets (UTC; `TrafficBucket.At`
 is the instant), one `GroupBy(_ => 1)` pass for the totals, the average without status 101, the hosts and their last access by a recursive CTE
 that jumps along `IxRequestLogHostTimestamp`, a wildcard route's last access from its one-label names without a route of their own.
 
@@ -331,17 +331,21 @@ Settings. The frame reads memory only (`Controls/ShellUi.cs` `ShellStatus`; neve
 failed; its name says which; a link to `/Settings?tab=caddy` for admins, a plain state for users), placed before a page's own `TopbarActions`.
 The dashboard: an alert (Caddy unreachable, else a failed push; the layout already shows config files that could not be read), a `mat-stats` strip
 of `a.mat-stat` (`ProxyStatusService.GetAsync`), the bars of the last 24 hours (`RequestLogQueries.Last24HoursAsync`: 24 one-hour buckets counted
-back from now, each with its 5xx; `.mc-bars--spark`, heights through `data-mc-value`), "Needs attention" (failing health checks, certificates,
-country rules without a usable GeoIP database, hosts with 502/504; never a repeat of the alert) and, while there is no route of the user's own or
+back from now, each with its 5xx; `.mc-bars--spark`, heights through `data-mc-value`), "Needs attention" (failing health checks, routes that fail
+closed (`FailClosed`, one entry), certificates, country rules without a usable GeoIP database, hosts with 502/504; never a repeat of the alert) and, while there is no route of the user's own or
 from Docker, "Get started" instead of the bars. The live log is the partial `_LiveLog` (`LiveLogModel(Full)`: compact on the dashboard, the whole
 page on `/Logs`) with `js/live-log.js` (it uses `window.matcadConnection` of `matcad.js`): a status pill, Pause/Resume (`aria-pressed`, the newest
 500 lines collected meanwhile), All/Errors, on /Logs a text filter and the DB-IP credit once a country shows. While the live log is off there is no
-`#log-stream` (no stream is opened); a stream the server ended or refused is not tried again.
+`#log-stream` (no stream is opened). "Off" only for the server's `off` event or its 204; `signedout` reloads the page; any other stream the browser
+gives up on is asked once more without following redirects (204 = Off, a redirect = reload, else "Disconnected", tried again with a backoff once
+`/healthz` answers, never a reload loop). A tab hidden for 5 s closes its stream and opens it again when shown (six HTTP/1.1 connections per host).
 
 **Routes list and route editor (UI):** the list is one grouped table: a group per domain, then the port bindings as a group of their own
 (`data-group=":ports"`, no add row); "No routes yet" (`mat-empty--first`) only when there is no route at all. The name cell (`_RouteName`) shows
 as visible tags what is not a column: wildcard, passthrough, source, `Ui.ManagedBy`, "Guarded", the country rule (`_RegionPill`:
-`RouteUi.CountryTag`, a warning pill while the GeoIP database is missing), "Not logged". The toolbar filters by status and by protection
+`RouteUi.CountryTag`, a warning pill while the GeoIP database is missing), "Not logged". An active route that fails closed shows "Answers 503"
+with the reason beside it (`Controls/FailClosed.cs`: the conditions and order of `CaddyConfigGenerator.BuildHandlers` - change both together; a
+test builds the config for each case and compares). The toolbar filters by status (`status=closed` too) and by protection
 (`guard=auth|guard|geo`). The editor is the long form of the toolkit: `mat-with-toc` with one `mat-card mat-anchor` per section (Host, Target,
 Upstream, Paths, Access, Response, Logging; a section the target does not have is hidden, with its entry of the index), the index beside it
 (`mat-toc[data-scrollspy]`) and, under 1100 px, the `mat-topbar__index` button (layout section `TopbarActions`) with the same index in a dialog,

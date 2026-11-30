@@ -443,7 +443,15 @@ else
                                 @Ui.Icon("alert")
                                 <div class="mat-alert__body">
                                     <strong>No GeoIP database.</strong> A route with a country rule answers 503 until the database is loaded.
-                                    <div class="mat-alert__actions"><a class="mat-btn mat-btn--secondary mat-btn--sm" href="/Settings?tab=region">@Ui.Icon("globe")<span>Settings, Region</span></a></div>
+                                    @* The settings are an administrator's: a user gets the words, not a button that is refused. *@
+                                    @if (User.IsInRole("Admin"))
+                                    {
+                                        <div class="mat-alert__actions"><a class="mat-btn mat-btn--secondary mat-btn--sm" href="/Settings?tab=region">@Ui.Icon("globe")<span>Settings, Region</span></a></div>
+                                    }
+                                    else
+                                    {
+                                        <text>An administrator loads it under Settings, Region.</text>
+                                    }
                                 </div>
                             </div>
                         }

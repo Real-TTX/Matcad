@@ -51,7 +51,7 @@
                         <tr>
                             <td data-label="Certificate" class="mat-table__primary">
                                 <div class="mat-table__name mat-row">
-                                    <span class="mat-mono mat-text-break">@r.Subject</span>
+                                    <span class="mat-mono mc-wrap">@HostText.Breakable(r.Subject)</span>
                                     @if (r.Wildcard) { <span class="mat-tag">Wildcard</span> }
                                 </div>
                             </td>
@@ -84,8 +84,9 @@
                                 else if (r.Covers.Count == 0) { <span class="mat-muted">no subdomain routes yet</span> }
                                 else
                                 {
-                                    <ul class="mc-list">
-                                        @foreach (var h in r.Covers) { <li class="mat-mono mat-text-break">@h</li> }
+                                    @* A name breaks only after a dot, and the column keeps room for one (mc-hosts): never "example.c / om". *@
+                                    <ul class="mc-list mc-hosts">
+                                        @foreach (var h in r.Covers) { <li class="mat-mono">@HostText.Breakable(h)</li> }
                                     </ul>
                                 }
                             </td>
@@ -107,7 +108,13 @@
         {
             <button type="submit" class="mat-btn mat-btn--primary">@Ui.Icon("refresh")<span>Check now</span></button>
             <span class="mat-muted" role="status">
-                @if (Model.CheckedAt is { } at) { <text>Last checked </text>@Ui.LocalTime(at.UtcDateTime, "short")<text>. Caddy is asked again every six hours.</text> }
+                @if (Model.CheckedAt is { } at && Model.UncheckedCount > 0)
+                {
+                    @* Rows planned after the last check say "Not checked yet": the time of that check is not theirs. *@
+                    var n = Model.UncheckedCount;
+                    <text>Last checked </text>@Ui.LocalTime(at.UtcDateTime, "short")<text>; @(n == 1 ? "1 certificate is" : $"{n} certificates are") not part of that check yet. Check now includes @(n == 1 ? "it" : "them"), else Caddy is asked again within six hours.</text>
+                }
+                else if (Model.CheckedAt is { } at2) { <text>Last checked </text>@Ui.LocalTime(at2.UtcDateTime, "short")<text>. Caddy is asked again every six hours.</text> }
                 else { <text>Not checked yet.</text> }
             </span>
         }
