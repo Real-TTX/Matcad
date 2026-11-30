@@ -341,7 +341,11 @@ free, else a warning; a failure never blocks the start): an older image empties 
 the rule ids such as SHELL-08 are in `MatDesign/src/MatDesign.Core/RuleBook.cs`). `wwwroot/matui/` is a *copy* of one toolkit version
 (`matui.css`, `matui.js`, `matui.boot.js`, `matui-icons.svg`, with its `matui.manifest.json` and `CHANGELOG.md`); `scripts/update-matui.ps1`
 fetches a newer one (all six files) from a running MatDesign, then look at every page.
-The only colour Matcad chooses is the accent: `data-app="matcad"` on `<html>` (`#2f6feb`, set in `matui.css`, kept in `Ui.App.Accent`).
+The only colour Matcad chooses is the accent: `data-app="matcad"` on `<html>` (rust `#9a3412`, registered in MatDesign's `AppRegistry` and set in
+`matui.css`, kept in `Ui.App.Accent`; the blue `#2f6feb` before 0.15.1 was too close to MatCMS, Matstat and MatFile, IDENT-04). The logo
+(`img/logo.svg`, the same as `favicon.svg` and `docs/images/logo.svg`) is a tile in that accent (IDENT-03): a shield with a route in the open ring
+of the family, its nuances only white or the accent at lower opacity (no gradient); the PWA icons are rendered from it (192 and 512 with clear
+corners, the maskable 512 and the 180 Apple icon full bleed, the motif inside the 80 % safe zone).
 The menu shows `Ui.App.Tagline` ("Caddy with automatic HTTPS") on one line: it has to fit the compact menu (157 px at 12 px). The kinds of
 authentication have one name on every page, `Controls/AuthTypes` ("Basic Auth", "Matcad login"), never the enum names.
 Pages use only toolkit classes (`mat-*`): flat surfaces, a breadcrumb above every page (`ViewData["Crumbs"] = Crumbs.Of(...)`), a title

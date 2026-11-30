@@ -34,7 +34,7 @@ public sealed class PlatformDefinitionTests
 
         Assert.Empty(MatPlatformValidator.Validate(definition, Sprite));
         Assert.Equal("matcad", definition.App.Id);
-        Assert.Equal("#2f6feb", definition.App.Accent);
+        Assert.Equal("#9a3412", definition.App.Accent);
         Assert.InRange(definition.Configure.Count, 1, 10);
         Assert.Equal(["admin", "user"], definition.Roles!.Select(r => r.Key));
         Assert.Equal(["overview", "settings"], definition.Pages.Select(p => p.Id));
