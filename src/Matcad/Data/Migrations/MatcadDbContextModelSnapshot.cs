@@ -70,51 +70,48 @@ namespace Matcad.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
-                    b.Property<DateTime>("CreateDate")
-                        .HasColumnType("TEXT");
-
-                    b.Property<long?>("CreateUserId")
-                        .HasColumnType("INTEGER");
+                    b.Property<string>("Country")
+                        .HasMaxLength(2)
+                        .HasColumnType("TEXT")
+                        .IsFixedLength();
 
                     b.Property<double>("DurationMs")
                         .HasColumnType("REAL");
 
                     b.Property<string>("Host")
                         .IsRequired()
+                        .HasMaxLength(255)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Method")
                         .IsRequired()
+                        .HasMaxLength(16)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Path")
                         .IsRequired()
+                        .HasMaxLength(512)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("RemoteIp")
                         .IsRequired()
+                        .HasMaxLength(45)
                         .HasColumnType("TEXT");
 
                     b.Property<int>("Status")
                         .HasColumnType("INTEGER");
 
-                    b.Property<DateTime>("Timestamp")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime?>("UpdateDate")
-                        .HasColumnType("TEXT");
-
-                    b.Property<long?>("UpdateUserId")
+                    b.Property<long>("Timestamp")
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id")
                         .HasName("PkRequestLog");
 
-                    b.HasIndex("Timestamp")
-                        .HasDatabaseName("IxRequestLogTimestamp");
-
                     b.HasIndex("Host", "Timestamp")
                         .HasDatabaseName("IxRequestLogHostTimestamp");
+
+                    b.HasIndex("Timestamp", "Status")
+                        .HasDatabaseName("IxRequestLogTimestampStatus");
 
                     b.ToTable("RequestLog", (string)null);
                 });

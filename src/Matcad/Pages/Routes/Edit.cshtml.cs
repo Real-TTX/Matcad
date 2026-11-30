@@ -45,6 +45,8 @@ public class EditModel : PageModel
     [BindProperty] public bool Hsts { get; set; }
     [BindProperty] public bool Compress { get; set; }
     [BindProperty] public bool BlockExploits { get; set; }
+    /// <summary>The switch "Log the requests of this route" (the stored <see cref="RouteConfig.NoLog"/> turned round). A form without it logs.</summary>
+    [BindProperty] public bool LogRequests { get; set; } = true;
     [BindProperty] public long? AuthenticationId { get; set; }
     [BindProperty] public long? ProviderId { get; set; }
     [BindProperty] public string? AcmeEmail { get; set; }
@@ -119,7 +121,7 @@ public class EditModel : PageModel
             HealthIntervalSeconds = r.HealthIntervalSeconds; HealthStatus = RouteBalancing.FormatStatus(r.HealthStatus);
             Upstream = r.Upstream; InsecureSkipVerify = r.InsecureSkipVerify; AllowEmbedding = r.AllowEmbedding;
             FallbackUrl = r.FallbackUrl; RedirectCode = r.RedirectStatus; RedirectKeepPath = r.RedirectKeepPath;
-            Hsts = r.Hsts; Compress = r.Compress; BlockExploits = r.BlockExploits;
+            Hsts = r.Hsts; Compress = r.Compress; BlockExploits = r.BlockExploits; LogRequests = !r.NoLog;
             BlockedIpsText = string.Join('\n', r.BlockedIps);
             // A route with a redirect target and no upstream is a redirect.
             Target = string.IsNullOrWhiteSpace(r.Upstream) && !string.IsNullOrWhiteSpace(r.FallbackUrl)
@@ -160,7 +162,8 @@ public class EditModel : PageModel
         // A route that another tool (Mattiverse) writes keeps its mark when it is edited by hand, and so does the route of a binding (web.route).
         var route = new RouteConfig { Id = existing?.Id ?? 0, ManagedBy = existing?.ManagedBy, Binding = existing?.Binding };
         var passthrough = Target == RouteEditor.PassthroughTarget;
-        if (passthrough) return await SavePassthroughAsync(route);
+        // The switch is in a card the page hides for a passthrough route: it keeps what it has (for its plain-HTTP side).
+        if (passthrough) { route.NoLog = existing?.NoLog ?? false; return await SavePassthroughAsync(route); }
         var (access, accessError) = ReadAccess(existing);
         if (accessError != null) return Fail(accessError);
         var healthStatus = RouteBalancing.ParseStatus(HealthStatus);
@@ -177,7 +180,8 @@ public class EditModel : PageModel
             // What is said to the upstream belongs to a reverse proxy; the fields are still on the page when the type is switched to a redirect.
             UpstreamHost: Target == "redirect" ? null : UpstreamHost, UpstreamHeaders: Target == "redirect" ? null : access.UpstreamHeaders,
             RequireHeader: access.RequireHeader, AllowedIps: RouteGuards.SplitIps(AllowedIpsText),
-            Options: new RouteExtras(RedirectKeepPath, Hsts, Compress, BlockExploits, RouteGuards.SplitIps(BlockedIpsText), keepMethod, ReadResponseHeaders(), locations, balancing));
+            Options: new RouteExtras(RedirectKeepPath, Hsts, Compress, BlockExploits, RouteGuards.SplitIps(BlockedIpsText), keepMethod, ReadResponseHeaders(), locations, balancing,
+                NoLog: !LogRequests));
         var error = RouteEditor.Apply(form, route);
         if (error != null) return Fail(error);
         if (!_store.TryUpsertRoute(route, User.GetUserId(), updateSameTarget: false))

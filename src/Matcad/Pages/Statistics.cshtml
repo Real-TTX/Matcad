@@ -16,6 +16,20 @@
     string StatusTone(int status) => (status / 100) switch { 2 => "ok", 3 => "info", 4 => "warn", _ => "error" };
 }
 
+@if (Model.RequestLogOff)
+{
+    <div class="mat-alert mat-alert--info">
+        @Ui.Icon("info")
+        <div class="mat-alert__body">
+            The request history is off: these are the requests stored before. New requests are not stored.
+            @if (User.IsInRole("Admin"))
+            {
+                <div class="mat-alert__actions"><a class="mat-btn mat-btn--secondary mat-btn--sm" href="/Settings?tab=general">@Ui.Icon("settings")<span>Open the settings</span></a></div>
+            }
+        </div>
+    </div>
+}
+
 <div class="mat-list">
     <partial name="_Toolbar" model="Model.Toolbar" />
 </div>

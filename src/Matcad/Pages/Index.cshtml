@@ -20,10 +20,17 @@
 }
 
 <div class="mat-cols">
-    <div class="mat-card mat-col-6 mat-col-lg-3"><div class="mat-card__body mat-stat"><span class="mat-stat__label">Requests (24 h)</span><span class="mat-stat__value">@Model.Requests24h.ToString("N0")</span><span class="mat-stat__delta">@Model.TotalRequests.ToString("N0") in the log</span></div></div>
+    @if (Model.RequestLogOn)
+    {
+        <div class="mat-card mat-col-6 mat-col-lg-3"><div class="mat-card__body mat-stat"><span class="mat-stat__label">Requests (24 h)</span><span class="mat-stat__value">@Model.Requests24h.ToString("N0")</span><span class="mat-stat__delta">@Model.TotalRequests.ToString("N0") in the log</span></div></div>
+    }
+    else
+    {
+        <div class="mat-card mat-col-6 mat-col-lg-3"><div class="mat-card__body mat-stat"><span class="mat-stat__label">Requests (24 h)</span><span class="mat-stat__value">Off</span><span class="mat-stat__delta">The request history is off</span></div></div>
+    }
     <div class="mat-card mat-col-6 mat-col-lg-3"><div class="mat-card__body mat-stat"><span class="mat-stat__label">Active routes</span><span class="mat-stat__value">@Model.ActiveRoutes.ToString("N0")</span><span class="mat-stat__delta">@(Model.InactiveRoutes == 0 ? "none switched off" : $"{Model.InactiveRoutes:N0} switched off")</span></div></div>
-    <div class="mat-card mat-col-6 mat-col-lg-3"><div class="mat-card__body mat-stat"><span class="mat-stat__label">Client errors (4xx)</span><span class="mat-stat__value">@Model.ClientErrors24h.ToString("N0")</span><span class="mat-stat__delta">in the last 24 h</span></div></div>
-    <div class="mat-card mat-col-6 mat-col-lg-3"><div class="mat-card__body mat-stat"><span class="mat-stat__label">Server errors (5xx)</span><span class="mat-stat__value">@Model.ServerErrors24h.ToString("N0")</span><span class="mat-stat__delta">in the last 24 h</span></div></div>
+    <div class="mat-card mat-col-6 mat-col-lg-3"><div class="mat-card__body mat-stat"><span class="mat-stat__label">Client errors (4xx)</span><span class="mat-stat__value">@(Model.RequestLogOn ? Model.ClientErrors24h.ToString("N0") : "Off")</span><span class="mat-stat__delta">in the last 24 h</span></div></div>
+    <div class="mat-card mat-col-6 mat-col-lg-3"><div class="mat-card__body mat-stat"><span class="mat-stat__label">Server errors (5xx)</span><span class="mat-stat__value">@(Model.RequestLogOn ? Model.ServerErrors24h.ToString("N0") : "Off")</span><span class="mat-stat__delta">in the last 24 h</span></div></div>
 </div>
 
 <section class="mat-card" aria-labelledby="routes-title">
@@ -121,11 +128,34 @@
 <section class="mat-card" aria-labelledby="log-title">
     <div class="mat-card__head">
         @Ui.Icon("clock")<h2 class="mat-card__title" id="log-title">Recent requests</h2>
-        <span class="mat-pill mc-log__status" id="log-status">Connecting</span>
+        @if (Model.LiveLogOn)
+        {
+            <span class="mat-pill mc-log__status" id="log-status">Connecting</span>
+        }
+        else
+        {
+            <span class="mat-pill">Off</span>
+        }
     </div>
     <div class="mat-card__body">
-        <div class="mc-log" id="log-stream" role="log" aria-live="off" aria-label="Recent requests">
-            <div class="mat-muted mc-log__empty">Waiting for requests...</div>
-        </div>
+        @if (Model.LiveLogOn)
+        {
+            <div class="mc-log" id="log-stream" role="log" aria-live="off" aria-label="Recent requests">
+                <div class="mat-muted mc-log__empty">Waiting for requests...</div>
+            </div>
+        }
+        else
+        {
+            @* No #log-stream: matcad.js opens no stream then. *@
+            <div class="mat-empty">
+                <span class="mat-empty__icon">@Ui.Icon("clock")</span>
+                <div class="mat-empty__title">The live log is off</div>
+                <p>Requests are not shown as they arrive.</p>
+                @if (User.IsInRole("Admin"))
+                {
+                    <a class="mat-btn mat-btn--secondary" href="/Settings?tab=general">@Ui.Icon("settings")<span>Open the settings</span></a>
+                }
+            </div>
+        }
     </div>
 </section>

@@ -49,6 +49,16 @@ public static class DatabaseBootstrapper
         // Step 2: copy the data over. Runs again after a crash between the steps (the legacy tables are still there).
         if (await TableExistsAsync(db, "LegacyUsers", ct))
             await CopyLegacyDataAsync(db, logger, ct);
+
+        // Incremental auto-vacuum lets the retention of the request log give freed pages back to the disk (RequestLogMaintenance). A new database
+        // gets it at once; an existing file is rebuilt once, which needs free disk space of its size and takes a moment on a large request log.
+        var autoVacuum = await db.Database.SqlQueryRaw<long>("SELECT auto_vacuum AS Value FROM pragma_auto_vacuum()").SingleAsync(ct);
+        if (autoVacuum != 2)
+        {
+            logger.LogInformation("Switching the database to incremental auto-vacuum (one VACUUM of the file).");
+            // One command, so both run on the same connection: the new mode is only remembered by the connection until its VACUUM.
+            await db.Database.ExecuteSqlRawAsync("PRAGMA auto_vacuum=INCREMENTAL; VACUUM;", ct);
+        }
     }
 
     private static async Task CopyLegacyDataAsync(MatcadDbContext db, ILogger logger, CancellationToken ct)
@@ -86,10 +96,15 @@ public static class DatabaseBootstrapper
             INSERT INTO UserSession (Id, Token, UserId, ExpiryDate, CreateDate, CreateUserId, UpdateDate, UpdateUserId)
             SELECT Id, Token, UserId, ExpiryDate, CreateDate, CreateUserId, UpdateDate, UpdateUserId FROM LegacyUserSessions
             """, ct);
+        // Into the lean table of the migration LeanRequestLog (this runs after all migrations), converted the same way: the TEXT time to UTC
+        // unix milliseconds, the host in lower case, the path without its query string.
         await db.Database.ExecuteSqlRawAsync(
             """
-            INSERT INTO RequestLog (Id, Host, Path, Method, Status, RemoteIp, DurationMs, Timestamp, CreateDate, CreateUserId, UpdateDate, UpdateUserId)
-            SELECT Id, Host, Path, Method, Status, RemoteIp, DurationMs, Timestamp, CreateDate, CreateUserId, UpdateDate, UpdateUserId FROM LegacyRequestLogs
+            INSERT INTO RequestLog (Id, Timestamp, Host, Method, Path, Status, DurationMs, RemoteIp)
+            SELECT Id, CAST(ROUND((julianday(Timestamp) - 2440587.5) * 86400000) AS INTEGER), lower(substr(Host, 1, 255)), substr(Method, 1, 16),
+                   substr(CASE WHEN instr(Path, '?') > 0 THEN substr(Path, 1, instr(Path, '?') - 1) ELSE Path END, 1, 512),
+                   Status, DurationMs, substr(RemoteIp, 1, 45)
+            FROM LegacyRequestLogs WHERE julianday(Timestamp) IS NOT NULL
             """, ct);
 
         // A build with the sign-in through MatIdentity from before the migrations added these two columns to the old tables.

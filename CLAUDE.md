@@ -42,7 +42,7 @@ src/Matcad
   MatPlatform/          the platform contract of the Mat apps: a COPY of MatPlatform 2.2 from MatDesign (tools/matplatform-copy.js) - never edit
   Platform/             MatcadPlatform (the MatApiDefinition: tiles, settings, actions, provides web.route, consumes identity.oidc (optional); de+en via o.T), MatcadIdentityUsers (MatIdentity -> local user),
                         MatcadRouteBindings (IMatBindingHandler of web.route over RouteBindings, pushes to Caddy; a refusal is MatPlatform's MatBindingRefusedException -> 400/409 at /api/bindings, the message in the Connections area)
-  Services/             Caddy config generator + admin client, login throttle, forward-auth tokens, Docker discovery, log ingest,
+  Services/             Caddy config generator + admin client, login throttle, forward-auth tokens, Docker discovery, log ingest (+ RecentTraffic, RequestLogMaintenance),
                         ProxyMonitor / ProxyStatusService (Caddy reachability every 10 s - a Caddy that runs the bootstrap Caddyfile again (restarted, its
                         container recreated) gets the config pushed again -, certificate checks, upstream errors for the platform tiles),
                         RequestLogQueries (dashboard + statistics: pages never hold the DbContext), AuditLog (who changed what),
@@ -118,8 +118,9 @@ page and the API alike, built in `CaddyConfigGenerator`): `UpstreamHost` (Host h
   `[{name, valueSet}]` and `requireHeader` as `{name, valueSet}` (also in `GET /routes`, `/routes/manual`, `/routes/{id}` and the POST answer);
   the editor sends no value back (password inputs, "Set - leave empty to keep"; a blank value keeps the saved one by header name, an empty
   required-header name removes the guard); error messages name field and reason, never a value; `SecretRedaction` replaces them in the config
-  shown on Settings -> Caddy; the access-log encoder (`filter`, `delete` on `request>headers>Name`) cuts the required header out of Caddy's
-  `access.log` (Matcad's own ingest stores only host/path/method/status/ip/duration). A backup file does contain them (like provider
+  shown on Settings -> Caddy; the access-log encoder (`filter`, `delete` on `request>headers`, `request>tls`, `resp_headers`) keeps every header
+  out of Caddy's `access.log`, and the default logger (stderr) excludes the access lines (see "Request log and live log"; Matcad's own ingest
+  stores only host/path without query/method/status/ip/duration/country). A backup file does contain them (like provider
   credentials and password hashes): treat it as a secret.
 - **REST semantics of the four fields** (`Api/RouteAccessFields.cs`): missing = keep what the route being replaced has (so matOS, which does not
   know them, cannot wipe a guard), `null` = remove, a value = replace. The old fields keep "the call describes the whole route". A header entry
@@ -132,7 +133,7 @@ page and the API alike, built in `CaddyConfigGenerator`): `UpstreamHost` (Host h
   (`CaddyAdminUrl` in `settings.json`), echo servers merged in through `RawCaddyJson` (`static_response` bodies with `{http.request.host}`,
   `{http.request.header.X-Up}`), routes created through the REST API, then curl.
 
-**Route options** (`BlockedIps`, `BlockExploits`, `Hsts`, `Compress`, `RedirectKeepPath`, `RedirectKeepMethod` = 307/308 with `RedirectPermanent`, `ResponseHeaders`, `Locations`, `ExtraUpstreams` / `LoadBalancing` / `Health*`): set on the route page only (`RouteExtras` in
+**Route options** (`BlockedIps`, `BlockExploits`, `NoLog`, `Hsts`, `Compress`, `RedirectKeepPath`, `RedirectKeepMethod` = 307/308 with `RedirectPermanent`, `ResponseHeaders`, `Locations`, `ExtraUpstreams` / `LoadBalancing` / `Health*`): set on the route page only (`RouteExtras` in
 `RouteForm`; null = keep what the route has), so `POST /api/v1/routes` keeps them and the API answers keep their shape - except `ResponseHeaders`,
 which the API also takes and shows (`responseHeaders: [{name, value}]`, empty value = remove; missing = keep, null = clear;
 `RouteAccessFields.ResolveResponseHeaders`, then the same `RouteGuards` checks; added for MatOS, capability `responseHeaders`). Blocked IPs are part of
@@ -153,6 +154,28 @@ must not reach another service). Paths: plain segments only - no `*` (wildcard),
 a code or a class, 2 = 2xx). Caddy's admin API does not say which upstream it considers healthy, so `UpstreamHealthService` asks the same
 path itself (named HTTP clients, no redirects followed; the insecure one only when the route skips TLS verification) and the routes list
 shows "n/m healthy" - from Matcad's container, which is the right view when it shares the network with Caddy.
+`NoLog` (route page: "Log the requests of this route" in the Access card; `ApplyPassthrough` keeps it for the plain-HTTP side, the page keeps
+it for a passthrough route) is `{"handler": "vars", "log_skip": true}` put in FRONT of the handlers, outside `BuildHandlers` (the guard stays
+that chain's first handler): in `BuildRoute`, the `/auth/*` route of the host, the port server and `PassthroughHttpHandlers` - refusals of its
+guard are not logged either. HTTPS of a passthrough route is never logged (Caddy does not see it).
+
+**Request log and live log** (`MatcadSettings.RequestLogEnabled` = store the requests, `LiveLogEnabled` = the live stream; both default true,
+missing keys = true; Settings -> General only, `/api/v1/settings` keeps its shape). `CaddyConfigGenerator`: `logging.logs.default` ALWAYS
+excludes `admin.api` and `http.log.access.matcad` (else Caddy's stderr repeats every access line unfiltered, secrets included, and the admin poll
+of every 10 s); only when one log is on: the `access` logger (`roll_keep` 1, the header-dropping filter encoder, keys sorted) and
+`logs.default_logger_name` on `matcad` AND every `port_<n>` server; with both off no server names a logger. The system route has a non-terminal
+`{host, path: /logs/stream}` log_skip route in front (the live stream lasts for hours). `LogIngestService` reads the settings every round: both
+off = skip to the end of the file, poll every 10 s; history off = no insert; live off = `LogBroadcaster.Disable()` (ring cleared, streams
+completed). 1 MB chunks cut at the last line break, one prepared INSERT per chunk in one transaction; path cut at `?` and to 512, host lower case
+(255), method 16, IP 45; country from an optional `ICountryLookup` (DI fills it when something registers one). `RecentTraffic` (memory, bounded)
+keeps the last access per host and the 502/504 hosts whenever Caddy logs, so `ProxyStatusService.CountUpstreamErrorHostsAsync` (memory + stored
+rows) works with the history off and is null ("Request log off" on the platform tile) when both are off. Retention runs with the history off
+too: batches of 20 000 (`RequestLogMaintenance`), then `wal_checkpoint(TRUNCATE)`, `incremental_vacuum` when the free pages are over a tenth,
+`optimize`. `/logs/stream`: 204 when the live log is off (EventSource gives up), `event: off` and the end when it is switched off, and on every
+keep-alive (15 s; `Matcad:LiveLogCheckSeconds` for the tests) the session is asked again (`AuthService.GetUserBySession`, cached): signed out,
+password changed or user deleted ends the stream. `RequestLogQueries`: unix-ms timestamps, integer-division buckets (UTC; `TrafficBucket.At`
+is the instant), one `GroupBy(_ => 1)` pass for the totals, the average without status 101, the hosts and their last access by a recursive CTE
+that jumps along `IxRequestLogHostTimestamp`, a wildcard route's last access from its one-label names without a route of their own.
 
 **HTTP -> HTTPS:** the main server listens on :80 and :443; Caddy inserts its automatic redirects after the last route with a host matcher,
 which never got a request because the host routes match both schemes. So `Build` puts a first route `{host: [all hosts], protocol: "http"}`
@@ -194,6 +217,12 @@ database, so a row found then is always stale.
 **Database:** SQLite for logic, JSON for config. Tables PascalCase and singular, key `Id` (64 bit), audit columns, index and
 constraint names PascalCase without underscores. Schema changes are migrations:
 `dotnet ef migrations add <Name> --project src/Matcad --output-dir Data/Migrations` (tool in `dotnet-tools.json`).
+`RequestLog` is a high-volume log table WITHOUT audit columns (`Timestamp` is the time, UTC unix ms as INTEGER; rows are never edited); indexes
+`IxRequestLogTimestampStatus` and `IxRequestLogHostTimestamp`. A migration that changes a column type is written by hand (`LeanRequestLog`:
+new table, `INSERT ... SELECT` with the conversion, drop, rename, indexes): EF's SQLite rebuild would copy TEXT dates into an INTEGER column
+unchanged. `DatabaseBootstrapper.CopyLegacyDataAsync` (pre-0.6, runs after all migrations) converts the same way. Every connection gets
+`synchronous=NORMAL` and `journal_size_limit` 64 MB (`Data/SqlitePragmas`, an interceptor); the bootstrapper switches a file to
+`auto_vacuum=INCREMENTAL` once (with a VACUUM, in one command: the mode lives on the connection until then).
 
 **UI:** the design system of the Mat apps, **MatUi** (the toolkit of the MatDesign project; rules and live examples are on its site,
 the rule ids such as SHELL-08 are in `MatDesign/src/MatDesign.Core/RuleBook.cs`). `wwwroot/matui/` is a *copy* (`matui.css`, `matui.js`,

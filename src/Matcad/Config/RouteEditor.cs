@@ -19,7 +19,7 @@ public record RouteForm(
 /// the route has them.</summary>
 public record RouteExtras(bool RedirectKeepPath, bool Hsts, bool Compress, bool BlockExploits, IReadOnlyList<string> BlockedIps,
     bool RedirectKeepMethod = false, IReadOnlyList<ResponseHeader>? ResponseHeaders = null,
-    IReadOnlyList<RouteLocation>? Locations = null, RouteBalancingForm? Balancing = null);
+    IReadOnlyList<RouteLocation>? Locations = null, RouteBalancingForm? Balancing = null, bool NoLog = false);
 
 /// <summary>Several upstreams of a route: the extra ones, the policy and the active health check (null path = none).</summary>
 public record RouteBalancingForm(IReadOnlyList<string> ExtraUpstreams, string LoadBalancing, string? HealthPath, int HealthIntervalSeconds, int HealthStatus);
@@ -171,6 +171,7 @@ public static partial class RouteEditor
         route.Hsts = options.Hsts;
         route.Compress = !redirect && options.Compress;
         route.BlockExploits = options.BlockExploits;
+        route.NoLog = options.NoLog;
         route.ResponseHeaders = responseHeaders;
         route.Locations = locations;
         route.ExtraUpstreams = probe.ExtraUpstreams;
@@ -237,6 +238,8 @@ public static partial class RouteEditor
         route.Hsts = false;
         route.Compress = false;
         route.BlockExploits = false;
+        // Caddy logs the plain-HTTP side of the zone like any other request, so "do not log" still means something there.
+        route.NoLog = (form.Options ?? OptionsOf(route)).NoLog;
         route.ResponseHeaders = new();
         route.Locations = new();
         route.ExtraUpstreams = new();
@@ -259,7 +262,7 @@ public static partial class RouteEditor
 
     /// <summary>The options a route has now.</summary>
     public static RouteExtras OptionsOf(RouteConfig route) =>
-        new(route.RedirectKeepPath, route.Hsts, route.Compress, route.BlockExploits, route.BlockedIps, route.RedirectKeepMethod, route.ResponseHeaders, route.Locations, BalancingOf(route));
+        new(route.RedirectKeepPath, route.Hsts, route.Compress, route.BlockExploits, route.BlockedIps, route.RedirectKeepMethod, route.ResponseHeaders, route.Locations, BalancingOf(route), route.NoLog);
 
     /// <summary>The balancing settings a route has now.</summary>
     public static RouteBalancingForm BalancingOf(RouteConfig route) =>

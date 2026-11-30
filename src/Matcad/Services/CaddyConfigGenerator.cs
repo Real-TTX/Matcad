@@ -68,6 +68,9 @@ public class CaddyConfigGenerator
             // unprotected) so the login never leaves the host.
             if (serveAuthLocally && UsesMatcadAuth(r))
                 httpRoutes.Add(BuildAuthPathRoute(r));
+            // Matcad's own live log is one request that lasts as long as the dashboard is open: logged, it would only skew the durations.
+            if (r.Source == "system")
+                httpRoutes.Add(BuildLogSkipRoute(r.Host, LiveLogPath));
             httpRoutes.Add(BuildRoute(r));
         }
         // Plain HTTP for the names of a passthrough zone: after the host routes (a host route of a name below the zone keeps its own), before
@@ -75,13 +78,15 @@ public class CaddyConfigGenerator
         foreach (var p in passthrough.Where(p => !string.IsNullOrWhiteSpace(p.Upstream)))
             httpRoutes.Add(BuildPassthroughHttpRoute(p));
 
+        // With both logs switched off Caddy writes no access log at all: no server names a logger, and the logger itself is left out.
+        var logOn = settings.RequestLogEnabled || settings.LiveLogEnabled;
         var main = new Dictionary<string, object?>
         {
             ["listen"] = new[] { ":80", ":443" },
-            ["routes"] = httpRoutes,
-            // Route this server's access logs to the "matcad" logger so the file log captures them.
-            ["logs"] = new Dictionary<string, object?> { ["default_logger_name"] = "matcad" }
+            ["routes"] = httpRoutes
         };
+        // Route this server's access logs to the "matcad" logger so the file log captures them.
+        if (logOn) main["logs"] = ServerLogs();
         // Only with a passthrough route: without one the server stays exactly as it always was.
         if (passthrough.Count > 0)
             main["listener_wrappers"] = new object[]
@@ -96,38 +101,45 @@ public class CaddyConfigGenerator
         // hostname/IP where a wildcard app domain can't resolve.
         foreach (var pr in portRoutes)
         {
-            servers[$"port_{pr.ListenPort}"] = new Dictionary<string, object?>
+            var port = new Dictionary<string, object?>
             {
                 ["listen"] = new[] { $":{pr.ListenPort}" },
                 ["routes"] = new object[]
                 {
-                    new Dictionary<string, object?> { ["handle"] = BuildHandlers(pr) }
+                    new Dictionary<string, object?> { ["handle"] = WithLogSkip(pr, BuildHandlers(pr)) }
                 }
             };
+            // A server without a logger writes nothing: the port routes are logged like the host routes.
+            if (logOn) port["logs"] = ServerLogs();
+            servers[$"port_{pr.ListenPort}"] = port;
         }
+
+        // Caddy's default logger (stderr, the container log) would write every access line a second time, unfiltered, and every
+        // request to the admin API (Matcad asks it every 10 s): both are left out of it.
+        var logs = new Dictionary<string, object?>
+        {
+            ["default"] = new Dictionary<string, object?> { ["exclude"] = new[] { "admin.api", AccessLoggerName } }
+        };
+        if (logOn)
+            logs["access"] = new Dictionary<string, object?>
+            {
+                ["writer"] = new Dictionary<string, object?>
+                {
+                    ["output"] = "file",
+                    ["filename"] = AccessLogPath,
+                    ["roll"] = true,
+                    ["roll_size_mb"] = 10,
+                    // Matcad reads only the current file: one rolled file is enough to bridge a restart.
+                    ["roll_keep"] = 1
+                },
+                ["encoder"] = BuildAccessEncoder(),
+                ["include"] = new[] { AccessLoggerName }
+            };
 
         var config = new Dictionary<string, object?>
         {
             ["admin"] = new Dictionary<string, object?> { ["listen"] = "0.0.0.0:2019" },
-            ["logging"] = new Dictionary<string, object?>
-            {
-                ["logs"] = new Dictionary<string, object?>
-                {
-                    ["access"] = new Dictionary<string, object?>
-                    {
-                        ["writer"] = new Dictionary<string, object?>
-                        {
-                            ["output"] = "file",
-                            ["filename"] = AccessLogPath,
-                            ["roll"] = true,
-                            ["roll_size_mb"] = 10,
-                            ["roll_keep"] = 5
-                        },
-                        ["encoder"] = BuildAccessEncoder(enabled),
-                        ["include"] = new[] { "http.log.access.matcad" }
-                    }
-                }
-            },
+            ["logging"] = new Dictionary<string, object?> { ["logs"] = logs },
             ["apps"] = new Dictionary<string, object?>
             {
                 ["http"] = new Dictionary<string, object?>
@@ -270,7 +282,7 @@ public class CaddyConfigGenerator
         ["terminal"] = true
     };
 
-    private static object[] PassthroughHttpHandlers(RouteConfig route) =>
+    private static List<object> PassthroughHttpHandlers(RouteConfig route) => WithLogSkip(route,
     [
         // Caddy announces HTTP/3 on :443 in every answer; for these names that is the upstream's business (Caddy's QUIC has no certificate for them).
         new Dictionary<string, object?>
@@ -279,7 +291,7 @@ public class CaddyConfigGenerator
             ["response"] = new Dictionary<string, object?> { ["deferred"] = true, ["delete"] = new[] { "Alt-Svc" } }
         },
         BuildProxy(route, route.Upstream!, toRouteUpstream: true)
-    ];
+    ]);
 
     /// <summary>The page of the "notfound" mode for unknown hosts. Fixed text: Caddy fills placeholders into a body, so nothing from outside goes in.</summary>
     internal const string NotFoundPage =
@@ -362,7 +374,7 @@ public class CaddyConfigGenerator
                     ["path"] = new[] { "/auth/*" }
                 }
             },
-            ["handle"] = handlers,
+            ["handle"] = WithLogSkip(route, handlers),
             ["terminal"] = true
         };
     }
@@ -370,8 +382,32 @@ public class CaddyConfigGenerator
     private Dictionary<string, object?> BuildRoute(RouteConfig route) => new()
     {
         ["match"] = new[] { new Dictionary<string, object?> { ["host"] = new[] { route.Host } } },
-        ["handle"] = BuildHandlers(route),
+        ["handle"] = WithLogSkip(route, BuildHandlers(route)),
         ["terminal"] = true
+    };
+
+    /// <summary>The logger every server names when a log is on; the file logger takes only its lines.</summary>
+    internal const string AccessLoggerName = "http.log.access.matcad";
+
+    /// <summary>The path of Matcad's live log (Server-Sent Events, see Program.cs).</summary>
+    internal const string LiveLogPath = "/logs/stream";
+
+    private static Dictionary<string, object?> ServerLogs() => new() { ["default_logger_name"] = "matcad" };
+
+    /// <summary>Tells Caddy not to write the access-log line of this request.</summary>
+    private static Dictionary<string, object?> LogSkip() => new() { ["handler"] = "vars", ["log_skip"] = true };
+
+    /// <summary>
+    /// The handlers of a route that is not logged (<see cref="RouteConfig.NoLog"/>) start with <see cref="LogSkip"/>. It sits in front of the
+    /// chain, outside <see cref="BuildHandlers"/>, so the guard stays that chain's first handler; a refusal of the guard is not logged either.
+    /// </summary>
+    private static List<object> WithLogSkip(RouteConfig route, List<object> handlers) => route.NoLog ? [LogSkip(), .. handlers] : handlers;
+
+    /// <summary>A route that only marks the requests of one path of a host as not logged and lets them go on to the host's own route.</summary>
+    private static Dictionary<string, object?> BuildLogSkipRoute(string host, string path) => new()
+    {
+        ["match"] = new[] { new Dictionary<string, object?> { ["host"] = new[] { host }, ["path"] = new[] { path } } },
+        ["handle"] = new[] { LogSkip() }
     };
 
     private const string GuardInvalid = "Matcad: the access guard of this route is invalid, so the route is not served.";
@@ -461,24 +497,21 @@ public class CaddyConfigGenerator
         }
     };
 
-    /// <summary>The encoder of the access log. The log is a file on a shared volume, and Caddy writes the request headers
-    /// into it: the value of a required header is a secret, so it is cut out (Matcad's own ingest only reads host, path,
-    /// method, status, client address and duration into its database).</summary>
-    private static Dictionary<string, object?> BuildAccessEncoder(IEnumerable<RouteConfig> enabled)
+    /// <summary>The encoder of the access log. The log is a file on a shared volume, and Caddy would write every request and response
+    /// header into it: cookies, authorization, the secret of a required header whatever its name. All of them are cut out, and so is the
+    /// TLS detail: Matcad's ingest reads only host, path, method, status, client address and duration, and the lines stay short.
+    /// The keys are sorted, so the JSON is the same for the same settings.</summary>
+    private static Dictionary<string, object?> BuildAccessEncoder() => new()
     {
-        var json = new Dictionary<string, object?> { ["format"] = "json" };
-        var names = enabled.Where(r => r.RequireHeader is { Name.Length: > 0 })
-            .Select(r => RouteGuards.CanonicalName(r.RequireHeader!.Name)).Distinct().OrderBy(n => n, StringComparer.Ordinal).ToList();
-        if (names.Count == 0) return json;
-        return new Dictionary<string, object?>
+        ["format"] = "filter",
+        ["wrap"] = new Dictionary<string, object?> { ["format"] = "json" },
+        ["fields"] = new Dictionary<string, object?>
         {
-            ["format"] = "filter",
-            ["wrap"] = json,
-            ["fields"] = names.ToDictionary(
-                n => $"request>headers>{n}",
-                n => (object?)new Dictionary<string, object?> { ["filter"] = "delete" })
-        };
-    }
+            ["request>headers"] = new Dictionary<string, object?> { ["filter"] = "delete" },
+            ["request>tls"] = new Dictionary<string, object?> { ["filter"] = "delete" },
+            ["resp_headers"] = new Dictionary<string, object?> { ["filter"] = "delete" }
+        }
+    };
 
     /// <summary>The handler chain for a route (guard → framing-header strip → auth → reverse_proxy/redirect).
     /// Shared by host-matched routes and port-bound listener servers, so a guard holds wherever the chain is used.</summary>
