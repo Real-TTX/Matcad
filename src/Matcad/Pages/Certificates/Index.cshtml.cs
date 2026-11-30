@@ -34,24 +34,32 @@ public class IndexModel : PageModel
     public List<Row> Rows { get; private set; } = new();
     public List<string> Internal { get; private set; } = new();
     public DateTimeOffset? CheckedAt => _monitor.CertificatesCheckedAt;
-    public bool Checking => _monitor.CheckingCertificates;
+    /// <summary>The certificates (all of them, not only the shown ones) that the last check did not include: planned after it ran.</summary>
+    public int UncheckedCount { get; private set; }
+    /// <summary>A check runs, or was just asked for on this page (the monitor starts it a moment later).</summary>
+    public bool Checking => _monitor.CheckingCertificates || _requested;
+    private bool _requested;
     public ToolbarModel Toolbar { get; private set; } = null!;
+
+    /// <summary>Every certificate of the plan with what the last check found for it (null: the check did not include it), as the monitor
+    /// keeps it per certificate (<see cref="ProxyMonitor.CheckOf"/>: it knows which name it asked for a wildcard, the apex too). The dashboard
+    /// counts the same rows, so the two pages never disagree about what was checked.</summary>
+    public static List<Row> RowsOf(CertificatePlanner.CertPlan plan, Func<string, CertificateCheck?> checkOf)
+    {
+        var all = new List<Row>();
+        foreach (var w in plan.Wildcards)
+            all.Add(new Row(w.Subjects, true, w.Provider, w.CoveredHosts, checkOf(w.WildcardHost)));
+        foreach (var host in plan.Individual)
+            all.Add(new Row(host, false, null, [], checkOf(host)));
+        return all;
+    }
 
     public void OnGet()
     {
+        _requested = TempData[CheckRequested] as string == "1";
         var plan = CertificatePlanner.Plan(_routes.All(), _store.Providers);
-        var checks = _monitor.Certificates;
-        var all = new List<Row>();
-        foreach (var w in plan.Wildcards)
-        {
-            var domain = w.WildcardHost[2..];
-            // The monitor asks for one name below the wildcard (a covered route, else a made-up one).
-            var check = checks.FirstOrDefault(c => c.Host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase)
-                                                   && !c.Host[..^(domain.Length + 1)].Contains('.'));
-            all.Add(new Row(w.Subjects, true, w.Provider, w.CoveredHosts, check));
-        }
-        foreach (var host in plan.Individual)
-            all.Add(new Row(host, false, null, [], checks.FirstOrDefault(c => c.Host.Equals(host, StringComparison.OrdinalIgnoreCase))));
+        var all = RowsOf(plan, _monitor.CheckOf);
+        UncheckedCount = all.Count(r => r.Check == null);
         Internal = plan.Internal;
 
         IEnumerable<Row> shown = all;
@@ -75,11 +83,14 @@ public class IndexModel : PageModel
         };
     }
 
+    /// <summary>Starts a check. The page that follows shows it as running even before the monitor has picked it up (it starts in the
+    /// background), and loads itself again until the check is done (certificates.js).</summary>
     public IActionResult OnPostCheck()
     {
-        TempData["Flash"] = _monitor.RequestCertificateCheck()
-            ? "The check is running. Reload the page in a moment."
-            : "A check is running already.";
+        _monitor.RequestCertificateCheck(); // false: one is running already, which the page shows the same way
+        TempData[CheckRequested] = "1";
         return RedirectToPage();
     }
+
+    private const string CheckRequested = "CertificateCheckRequested";
 }

@@ -20,6 +20,7 @@ public static class BackupRestore
         var users = new List<RestoredUser>();
         foreach (var u in backupUsers)
         {
+            if (u == null) return (users, "The backup contains an empty user entry.");
             var subject = string.IsNullOrWhiteSpace(u.ExternalSubject) ? null : u.ExternalSubject.Trim();
             // A user that MatIdentity created has no password; every other user needs one.
             var noPassword = string.IsNullOrEmpty(u.PasswordHash) && subject != null;
@@ -47,6 +48,63 @@ public static class BackupRestore
         if (users.All(u => u.Role != UserRole.Admin))
             return (users, "The backup contains no administrator. Restoring it would lock everyone out.");
         return (users, null);
+    }
+
+    /// <summary>
+    /// What in the settings of a backup has no safe fallback: an invalid default country rule cannot become "no rule" (that would open every
+    /// route that inherits it), so such a backup is refused. A valid one is stored normalised. Null when the settings can be restored.
+    /// </summary>
+    public static string? CheckSettings(MatcadSettings settings)
+    {
+        var (region, error) = RouteGuards.NormalizeRegion(settings.DefaultRegion);
+        if (error != null) return $"The backup cannot be restored, its default country rule is invalid. {error}";
+        settings.DefaultRegion = region;
+        return null;
+    }
+
+    /// <summary>
+    /// Checks the configuration of a backup; null when it can be restored. Refused: an empty (null) entry or two entries with one id in a list (every page
+    /// and the generator would break on them, references would be ambiguous), an authentication of a type this version does not know (its routes would
+    /// have no login) or without its list of users, a DNS provider whose type or credential keys could not be a Caddy module. Names what is wrong, never a value.
+    /// </summary>
+    public static string? CheckConfig(BackupData backup)
+    {
+        ArgumentNullException.ThrowIfNull(backup);
+        var listError = CheckList(backup.Providers, "DNS providers") ?? CheckList(backup.Routes, "routes") ?? CheckList(backup.Authentications, "authentications");
+        if (listError != null) return listError;
+        foreach (var a in backup.Authentications)
+        {
+            if (!Enum.IsDefined(a.Type))
+                return $"The authentication '{a.Name}' has a type this version of Matcad does not know (BasicAuth or Matcad).";
+            if (a.Users == null || a.Users.Any(u => u == null))
+                return $"The authentication '{a.Name}' has no valid list of users.";
+        }
+        foreach (var p in backup.Providers)
+        {
+            if (p.Credentials == null)
+                return $"The DNS provider '{p.Name}' has no credentials.";
+            if (ProviderRules.Check(p.Type, p.Credentials.Keys) is { } providerError)
+                return $"The DNS provider '{p.Name}': {providerError}";
+        }
+        return null;
+    }
+
+    private static string? CheckList<T>(List<T> items, string what) where T : ConfigEntity
+    {
+        if (items.Any(x => x == null)) return $"The backup has an empty entry in its {what}.";
+        var twice = items.GroupBy(x => x.Id).FirstOrDefault(g => g.Count() > 1);
+        return twice == null ? null : $"The backup has two {what} with the id {twice.Key}.";
+    }
+
+    /// <summary>
+    /// What belongs to this installation and not to the backup: the address of Caddy's admin API. A restored foreign address would receive every
+    /// push - the whole config with its secrets - so the current one stays.
+    /// </summary>
+    public static void KeepLocal(MatcadSettings restored, MatcadSettings current)
+    {
+        ArgumentNullException.ThrowIfNull(restored);
+        ArgumentNullException.ThrowIfNull(current);
+        restored.CaddyAdminUrl = current.CaddyAdminUrl;
     }
 
     /// <summary>Settings from a file may hold values the UI would never save; fall back to safe ones.</summary>

@@ -1,0 +1,73 @@
+@model Matcad.Pages.Settings.IndexModel
+
+<form method="post" class="mat-form" novalidate>
+    <partial name="_SettingsErrors" />
+
+    <section class="mat-card" aria-label="General settings">
+        <div class="mat-card__body">
+            <div class="mat-form__section">
+                <div class="mat-form__section-head">
+                    <h2 class="mat-fs-lg">Domains and access</h2>
+                    <p>Where your sites and this interface live.</p>
+                </div>
+                <div class="mat-stack">
+                    <div class="mat-form__grid">
+                        <mat-field label="Base domain" asp-for="BaseDomain" hint="The parent domain of protected routes: one Matcad sign-in counts on all its subdomains.">
+                            <input asp-for="BaseDomain" class="mat-input" placeholder="example.com" autocapitalize="none" spellcheck="false" />
+                        </mat-field>
+                        <mat-field label="Matcad host" asp-for="MatcadHost" hint="Serves this interface through Caddy under this name.">
+                            <input asp-for="MatcadHost" class="mat-input" placeholder="matcad.example.com" autocapitalize="none" spellcheck="false" />
+                        </mat-field>
+                    </div>
+                    <div class="mat-setting">
+                        <label class="mat-setting__text" for="SystemRouteEnabled"><strong>System route</strong><small>This interface under the Matcad host. Off: reachable on port 4433 only.</small></label>
+                        <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="SystemRouteEnabled" /><span class="mat-switch__track"></span><span class="mat-sr-only">System route</span></label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mat-form__section">
+                <div class="mat-form__section-head">
+                    <h2 class="mat-fs-lg">Login portal</h2>
+                    <p>What a visitor of a route with a Matcad login sees first.</p>
+                </div>
+                <div class="mat-form__grid">
+                    <mat-field label="Login behaviour" asp-for="PortalMode" hint="Inline shows the login on the site the visitor asked for, Redirect on the Matcad host; Unauthorized answers 401 without a form." class="mat-field--full">
+                        <select asp-for="PortalMode" class="mat-select">
+                            <option value="inline">Inline: on the protected site</option>
+                            <option value="redirect">Redirect: to the Matcad host</option>
+                            <option value="unauthorized">Unauthorized: a plain 401</option>
+                        </select>
+                    </mat-field>
+                    <mat-field label="Login portal address" asp-for="AuthPortalUrl" hint="Empty uses the Matcad host." data-show-if="#PortalMode" data-show-value="redirect">
+                        <input asp-for="AuthPortalUrl" type="url" class="mat-input" placeholder="https://login.example.com" autocapitalize="none" spellcheck="false" data-msg-type="Please enter an address like https://login.example.com." />
+                    </mat-field>
+                </div>
+            </div>
+
+            <div class="mat-form__section">
+                <div class="mat-form__section-head">
+                    <h2 class="mat-fs-lg">Unknown hosts</h2>
+                    <p>A name that points to Caddy but has no route. Plain HTTP only: over HTTPS such a name fails at the certificate.</p>
+                </div>
+                <div class="mat-form__grid">
+                    <mat-field label="Answer for a host without a route" asp-for="UnknownHost">
+                        <select asp-for="UnknownHost" class="mat-select">
+                            <option value="">Caddy's default: send to HTTPS</option>
+                            <option value="notfound">A small "not found" page (404)</option>
+                            <option value="redirect">Redirect to an address</option>
+                            <option value="drop">Close the connection</option>
+                        </select>
+                    </mat-field>
+                    <mat-field label="Redirect to" asp-for="UnknownHostRedirect" hint="An http(s) address, without { or }. Temporary (302)." data-show-if="#UnknownHost" data-show-value="redirect">
+                        <input asp-for="UnknownHostRedirect" type="url" class="mat-input" placeholder="https://www.example.com" autocapitalize="none" spellcheck="false" data-msg-type="Please enter an address like https://www.example.com." />
+                    </mat-field>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <mat-form-buttons>
+        <button type="submit" class="mat-btn mat-btn--primary">@Ui.Icon("save")<span>Save</span></button>
+    </mat-form-buttons>
+</form>

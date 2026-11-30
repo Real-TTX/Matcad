@@ -60,7 +60,10 @@ public sealed class UpstreamHealthService : BackgroundService
     public async Task CheckDueAsync(CancellationToken ct)
     {
         var now = _time.GetUtcNow();
-        var routes = _store.Routes.Where(r => r.Enabled && r.HealthPath != null && r.AllUpstreams.Count > 0 && RouteBalancing.Check(r) == null).ToList();
+        // A stored route to Caddy's admin port is not served (the generator answers 503): Matcad does not ask that port either.
+        var adminPorts = CaddyAdminAddress.Ports(_store.Settings.RawCaddyJson);
+        var routes = _store.Routes.Where(r => r.Enabled && r.HealthPath != null && r.AllUpstreams.Count > 0 && RouteBalancing.Check(r) == null
+                                              && CaddyAdminAddress.FirstAdminUpstream(r, adminPorts) == null).ToList();
         foreach (var id in _results.Keys.Except(routes.Select(r => r.Id)).ToList())
         {
             _results.TryRemove(id, out _);

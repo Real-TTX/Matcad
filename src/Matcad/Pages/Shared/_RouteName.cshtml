@@ -1,35 +1,48 @@
 @model RouteNameModel
 @*
-    The host cell of a route row: the host (a link to the edit page, rule LIST-09), tags for where the route comes from and, when the page passes the
-    certificate, a warning for a host that would get a certificate of its own.
+    The name cell of a route row: the host (a link to the edit page, rule LIST-09) or, for a port route, its port, then visible tags for what the
+    route is and how it is protected (never only in a tooltip, MOBILE-04): where it comes from, who manages it, its guard, its country rule, that it
+    is not logged and, when the page passes the certificate, a warning for a host that would get a certificate of its own.
 *@
 @{
     var r = Model.Route;
+    var isPort = r.ListenPort > 0 && string.IsNullOrWhiteSpace(r.Host);
     // Under its domain a host shows what is its own (app) and, muted, what the heading already says (.example.org); the domain itself and a host that
     // does not fit under a domain show whole.
     var own = Model.Label == "@" ? Model.BaseDomain : Model.Label;
-    var rest = Model.Label == "@" ? null : "." + Model.BaseDomain;
+    var rest = Model.Label == "@" || string.IsNullOrEmpty(Model.BaseDomain) ? null : "." + Model.BaseDomain;
     // What the guard asks for, never the values.
     var guardTitle = string.Join(" ", new[]
     {
         r.RequireHeader != null ? $"Refuses requests without the header {r.RequireHeader.Name}." : null,
-        r.AllowedIps.Count > 0 ? "Only the listed IP addresses may connect." : null
+        r.AllowedIps.Count > 0 ? "Only the listed IP addresses may connect." : null,
+        r.BlockedIps.Count > 0 ? "The listed IP addresses are refused." : null,
     }.Where(t => t != null));
 }
 <div class="mat-table__name mat-row">
-    <span>
-        @if (r.IsDerived) {<span>@own</span>} else {<a asp-page="/Routes/Edit" asp-route-id="@r.Id">@own</a>}@if (rest != null) {<span class="mat-muted">@rest</span>}
-    </span>
+    @if (isPort)
+    {
+        <span class="mat-mono">@if (r.Binding?.PublicHost is { Length: > 0 } machine) {<span class="mat-muted">@machine</span>}@if (r.IsDerived) {<span>:@r.ListenPort</span>} else {<a asp-page="/Routes/Edit" asp-route-id="@r.Id">:@r.ListenPort</a>}</span>
+    }
+    else
+    {
+        <span>
+            @if (r.IsDerived) {<span>@own</span>} else {<a asp-page="/Routes/Edit" asp-route-id="@r.Id">@own</a>}@if (rest != null) {<span class="mat-muted">@rest</span>}
+        </span>
+    }
     @if (r.Wildcard) { <span class="mat-tag">Wildcard</span> }
     @if (r.IsPassthrough) { <span class="mat-tag" title="Every name below the domain, at any depth: HTTPS is handed on unopened">Passthrough</span> }
     @if (r.IsPassthrough && r.PassthroughCatchAll) { <span class="mat-tag" title="Also takes every name no other route serves">Catch-all</span> }
-    @if (r.Source == "system") { <span class="mat-tag" title="Matcad self-exposure">System</span> }
-    else if (r.Source == "docker") { <span class="mat-tag" title="From Docker container @r.SourceDetail">Docker</span> }
+    @if (r.Source == "system") { <span class="mat-tag" title="Matcad's own sign-in and pages">System</span> }
+    else if (r.Source == "docker") { <span class="mat-tag" title="From a Docker container">Docker@(string.IsNullOrEmpty(r.SourceDetail) ? "" : ": " + r.SourceDetail)</span> }
     @Ui.ManagedBy(r.ManagedBy)
     @if (r.HasGuards)
     {
-        <span class="mat-pill mat-pill--info" title="@guardTitle">@Ui.Icon("shield")Guarded</span>
+        <span class="mat-tag" title="@guardTitle">@Ui.Icon("shield")Guarded</span>
     }
+    <partial name="_RegionPill" model="r" />
+    @if (r.NoLog) { <span class="mat-tag" title="Caddy writes no log line for its requests">@Ui.Icon("eye-off")Not logged</span> }
+    @if (isPort && r.AllowEmbedding) { <span class="mat-tag" title="X-Frame-Options and CSP frame-ancestors are removed">Can be embedded</span> }
     @if (Model.Cert is { Kind: CertificatePlanner.CertKind.Individual })
     {
         <span class="mat-pill mat-pill--warn" title="Would request its own individual certificate">@Ui.Icon("alert")Individual certificate</span>

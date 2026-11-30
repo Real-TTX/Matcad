@@ -5,35 +5,57 @@
     ViewData["PageSub"] = "The credentials Caddy needs to answer the DNS challenge of a wildcard certificate.";
     ViewData["Crumbs"] = Crumbs.Of(("DNS providers", "/Providers"), (Model.IsNew ? "New DNS provider" : "Edit DNS provider", null));
     ViewData["Width"] = "narrow";
+
+    var errors = ErrorSummaryItem.From(ViewData.ModelState, (nameof(Model.Name), "Name", "Name"));
+    foreach (var (id, message) in Model.Fields.Errors)
+        errors.Add(new ErrorSummaryItem(id, id == Model.Fields.TypeFieldName ? "Type" : id == ProviderFieldsModel.CustomModuleId ? "Caddy DNS module" : "Credentials", message));
 }
 
 <form method="post" class="mat-form" novalidate>
     <input type="hidden" asp-for="Id" />
 
-    @if (Model.Error != null)
-    {
-        <div class="mat-alert mat-alert--danger" role="alert">@Ui.Icon("x-circle")<div class="mat-alert__body">@Model.Error</div></div>
-    }
+    <partial name="_ErrorSummary" model="errors" />
+
     @if (Model.TestResult is { } test)
     {
         var tone = test.Ok == true ? "success" : test.Ok == false ? "danger" : "info";
-        <div class="mat-alert mat-alert--@tone" role="status">@Ui.Icon(test.Ok == true ? "check-circle" : test.Ok == false ? "x-circle" : "info")<div class="mat-alert__body">@test.Message</div></div>
+        var heading = test.Ok == true ? "The credentials work" : test.Ok == false ? "The credentials do not work" : "No test for this type";
+        <div class="mat-alert mat-alert--@tone" role="status" id="provider-test">
+            @Ui.Icon(test.Ok == true ? "check-circle" : test.Ok == false ? "x-circle" : "info")
+            <div class="mat-alert__body"><span class="mat-alert__title">@heading</span><span>@test.Message</span></div>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(Model.ManagedBy))
+    {
+        <div class="mat-alert mat-alert--info" role="note">
+            @Ui.Icon("info")
+            <div class="mat-alert__body">@Ui.ManagedBy(Model.ManagedBy) <span>Another tool keeps this provider: what you change here may be overwritten.</span></div>
+        </div>
     }
 
     <section class="mat-card" aria-labelledby="provider-title">
         <div class="mat-card__head">@Ui.Icon("cloud")<h2 class="mat-card__title" id="provider-title">Provider</h2></div>
         <div class="mat-card__body mat-stack">
-            <mat-field label="Name" asp-for="Name" required>
-                <input asp-for="Name" class="mat-input" autofocus required data-msg-required="Please give the provider a name." />
+            <mat-field label="Name" asp-for="Name" hint="Shown where a wildcard route chooses its provider." required>
+                <input asp-for="Name" class="mat-input" autofocus="@(errors.Count == 0)" required data-msg-required="Please give the provider a name." />
             </mat-field>
 
-            <partial name="Controls/_ProviderFields" model="Model.Fields" />
+            <partial name="Controls/_ProviderType" model="Model.Fields" />
+        </div>
+    </section>
+
+    <section class="mat-card" aria-labelledby="credentials-title">
+        <div class="mat-card__head">@Ui.Icon("key")<h2 class="mat-card__title" id="credentials-title">Credentials</h2></div>
+        <div class="mat-card__body mat-stack">
+            <p class="mat-muted">What Caddy signs in to the DNS service with. A secret is never shown again. Test the credentials asks the service, where it can tell, before you save.</p>
+            <partial name="Controls/_ProviderCredentials" model="Model.Fields" />
         </div>
     </section>
 
     <mat-form-buttons>
         <button type="submit" class="mat-btn mat-btn--primary">@Ui.Icon("save")<span>Save</span></button>
-        <button type="submit" class="mat-btn mat-btn--secondary" asp-page-handler="Test" formnovalidate>@Ui.Icon("check-circle")<span>Test credentials</span></button>
+        <button type="submit" class="mat-btn mat-btn--secondary" asp-page-handler="Test" formnovalidate>@Ui.Icon("check-circle")<span>Test the credentials</span></button>
         <a class="mat-btn mat-btn--secondary" asp-page="Index">@Ui.Icon("back")<span>Back</span></a>
         @if (!Model.IsNew)
         {

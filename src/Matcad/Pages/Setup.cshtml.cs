@@ -25,6 +25,8 @@ public class SetupModel : PageModel
     // --- account ---
     [BindProperty] public string NewUsername { get; set; } = "";
     [BindProperty] public string? NewEmail { get; set; }
+    /// <summary>Needed for a new password unless the password has to be changed anyway (as on the account page): a session alone must not be able to take the account over.</summary>
+    [BindProperty] public string? CurrentPassword { get; set; }
     [BindProperty] public string? NewPassword { get; set; }
     [BindProperty] public string? ConfirmPassword { get; set; }
     // --- domains ---
@@ -76,7 +78,27 @@ public class SetupModel : PageModel
     private Task<Data.User?> CurrentUser() =>
         User.GetUserId() is { } id ? _auth.GetUser(id) : Task.FromResult<Data.User?>(null);
 
-    private IActionResult Stay(string step, string error) { Error = error; Step = step; return Page(); }
+    private IActionResult Stay(string step, string error) { ModelState.Clear(); Error = error; Step = step; return Page(); }
+
+    /// <summary>
+    /// The step again with the reason at its field (FORM-03); what was typed stays. The binder's own notes are dropped first: the handlers
+    /// check what they need, and a non-nullable string counts as required for the binder although empty is a value here.
+    /// </summary>
+    private IActionResult StayAt(string step, string field, string error)
+    {
+        ModelState.Clear();
+        ModelState.AddModelError(field, error);
+        Step = step;
+        return Page();
+    }
+
+    /// <summary>Which field an error of <see cref="AuthService.ValidatePasswordChange"/> belongs to.</summary>
+    private static string PasswordField(string error) => error switch
+    {
+        "The current password is not correct." => nameof(CurrentPassword),
+        "The passwords do not match." => nameof(ConfirmPassword),
+        _ => nameof(NewPassword),
+    };
 
     public async Task<IActionResult> OnPostAccountAsync()
     {
@@ -85,13 +107,13 @@ public class SetupModel : PageModel
 
         var changePassword = MustChange || !string.IsNullOrEmpty(NewPassword);
         if (changePassword &&
-            AuthService.ValidatePasswordChange(user, requireCurrent: false, null, NewPassword, ConfirmPassword) is { } passwordError)
-            return Stay("account", passwordError);
+            AuthService.ValidatePasswordChange(user, requireCurrent: !MustChange, CurrentPassword, NewPassword, ConfirmPassword) is { } passwordError)
+            return StayAt("account", PasswordField(passwordError), passwordError);
 
         var username = string.IsNullOrWhiteSpace(NewUsername) ? user.Username : NewUsername.Trim();
         var email = AuthService.NormalizeEmail(NewEmail);
         if (await _auth.ValidateIdentity(username, email, user.Id) is { } identityError)
-            return Stay("account", identityError);
+            return StayAt("account", identityError.StartsWith("Please enter a valid e-mail", StringComparison.Ordinal) ? nameof(NewEmail) : nameof(NewUsername), identityError);
 
         user.Username = username;
         user.Email = email;
@@ -103,10 +125,12 @@ public class SetupModel : PageModel
     {
         var baseDomain = BaseDomain?.Trim().ToLowerInvariant() ?? "";
         var matcadHost = MatcadHost?.Trim().ToLowerInvariant() ?? "";
-        if ((baseDomain.Length > 0 && !RouteEditor.IsHostName(baseDomain)) || (matcadHost.Length > 0 && !RouteEditor.IsHostName(matcadHost)))
-            return Stay("domains", "Domains must be plain names like example.com (no http://, path or port).");
+        if (baseDomain.Length > 0 && !RouteEditor.IsHostName(baseDomain))
+            return StayAt("domains", nameof(BaseDomain), "A plain name like example.com: no http://, path or port.");
+        if (matcadHost.Length > 0 && !RouteEditor.IsHostName(matcadHost))
+            return StayAt("domains", nameof(MatcadHost), "A plain name like matcad.example.com: no http://, path or port.");
 
-        var s = _store.Settings;
+        var s = _store.Settings.Clone();
         s.BaseDomain = baseDomain;
         s.MatcadHost = matcadHost;
         s.SystemRouteEnabled = SystemRouteEnabled;
@@ -129,6 +153,7 @@ public class SetupModel : PageModel
     public async Task<IActionResult> OnPostProviderTestAsync()
     {
         Step = "provider";
+        ModelState.Clear(); // the test checks the credentials only, not the name
         var (module, creds, error) = ReadProvider();
         if (error != null) { Error = error; return Page(); }
         TestResult = await _tester.TestAsync(module, creds);
@@ -138,13 +163,13 @@ public class SetupModel : PageModel
     public async Task<IActionResult> OnPostProviderSaveAsync()
     {
         var (module, creds, error) = ReadProvider();
-        if (string.IsNullOrWhiteSpace(ProviderName)) error ??= "Please give the provider a name.";
         if (error != null) return Stay("provider", error);
+        if (string.IsNullOrWhiteSpace(ProviderName)) return StayAt("provider", nameof(ProviderName), "Please give the provider a name.");
 
         _store.UpsertProvider(new ProviderConfig { Name = ProviderName.Trim(), Type = module, Credentials = creds }, User.GetUserId());
 
         // Persist the DNS-01 propagation tuning (recommended for slow providers).
-        var s = _store.Settings;
+        var s = _store.Settings.Clone();
         s.AcmePropagationDelaySeconds = PropagationDelay < 0 ? 0 : PropagationDelay;
         s.AcmePropagationTimeoutSeconds = PropagationTimeout < 0 ? -1 : PropagationTimeout;
         _store.SaveSettings(s);
@@ -178,7 +203,7 @@ public class SetupModel : PageModel
     /// push the current config to Caddy. Idempotent.</summary>
     private async Task MarkComplete()
     {
-        var s = _store.Settings;
+        var s = _store.Settings.Clone();
         if (!s.SetupCompleted) { s.SetupCompleted = true; _store.SaveSettings(s); }
         await _caddy.ApplyAsync();
     }

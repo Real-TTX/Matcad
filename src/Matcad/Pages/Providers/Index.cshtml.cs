@@ -18,6 +18,9 @@ public class IndexModel : PageModel
     public ToolbarModel Toolbar { get; private set; } = null!;
     public IReadOnlyList<ProviderConfig> Items { get; private set; } = [];
 
+    /// <summary>The routes whose wildcard certificate this provider answers the DNS challenge for.</summary>
+    public int RouteCount(ProviderConfig p) => _store.Routes.Count(r => r.ProviderId == p.Id);
+
     public void OnGet()
     {
         var items = _store.Providers.AsEnumerable();

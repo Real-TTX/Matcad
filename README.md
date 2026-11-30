@@ -12,7 +12,7 @@ no config files to hand-edit. Installable as an app on your phone and desktop.
 
 </div>
 
-![The dashboard: requests, errors and active routes of the last 24 hours above the route tree](docs/images/dashboard.png)
+![The Matcad dashboard: Caddy's state, the traffic of the last 24 hours, what needs attention and the live requests](docs/images/dashboard.png)
 
 ---
 
@@ -45,15 +45,24 @@ lose the YAML-in-your-head part.
   path - or a redirect; the most specific path wins, guards, login and headers of the route hold for every path (route page only)
 - **Several upstreams** per route with **load balancing** (round robin, least connections, first available) and an **active health
   check** (path, interval, expected status such as `200` or `2xx`); an upstream that fails is left out until it answers again, and the
-  routes list shows how many upstreams are healthy (as Matcad sees them from its container; route page only)
+  routes list shows how many upstreams are healthy (as Matcad sees them from its container; route page only). The routes list also
+  says when each route last got a request, and shows "Answers 503" with the reason for a route Matcad keeps closed (a login without
+  users, a country rule without its GeoIP database, an invalid guard)
 - Plain HTTP to a known host is **redirected to HTTPS** (308, path and query kept)
-- **Unknown hosts** (Settings): a host without a route gets Caddy's default (plain HTTP to HTTPS), a small 404 page, a redirect
+- **Unknown hosts** (*Settings -> General*): a host without a route gets Caddy's default (plain HTTP to HTTPS), a small 404 page, a redirect
   or a closed connection
 - **Skip TLS verification** per route for HTTPS backends with self-signed certs
 - Add a subdomain to an existing domain with one click
-- **Guards and upstream headers** (optional, under *Guards and upstream* in the route editor): refuse every request that lacks a
-  secret header or does not come from an allowed IP address, send another `Host` header (and TLS server name) to the upstream and set
-  your own headers on the request to it - the building blocks for a chain of two proxies, see below
+- **Guards and upstream headers** (optional; in the route editor the guards are under *Access*, the Host header and the headers to the
+  upstream under *Upstream*): refuse every request that lacks a secret header or does not come from an allowed IP address, send another
+  `Host` header (and TLS server name) to the upstream and set your own headers on the request to it - the building blocks for a chain of
+  two proxies, see below
+- **Country rules** (region block): a route lets in only the listed countries, or all but them (403 for the rest), with a default
+  for every route under *Settings -> Region*; the GeoIP database (DB-IP Country Lite) is fetched by itself as soon as a rule needs it,
+  then once a month. See below
+- **One route editor** for all of it: one page with the sections Host, Target, Upstream, Paths, Access, Response and Logging and an
+  index beside them (on a narrow screen behind a button in the top bar); a section the chosen target does not have is hidden, and a
+  refused save keeps what you typed and shows each error at its field
 
 **Certificates (automatic HTTPS)**
 - **Wildcard certificates** via the ACME DNS-01 challenge
@@ -62,15 +71,32 @@ lose the YAML-in-your-head part.
 - A clear **warning** when a host would get its own individual certificate
 - **Propagation delay / timeout** tuning for slow DNS providers (e.g. netcup)
 - A **Certificates** page: every certificate with what it covers, its expiry and the state of the last
-  TLS check (every six hours, or *Check now*)
+  TLS check (every six hours, or *Check now*); a new certificate is checked by itself 30 seconds after the routes
+  stop changing (until then it says *Not checked yet*, here and on the dashboard), and one with a problem again after
+  2, 10 and 30 minutes
 
 **Authentication**
-- **Basic Auth** (browser dialog), managed user list with bcrypt hashes
+- Two kinds of authentication, named the same on every page: **Basic Auth** and **Matcad login**
+- **Basic Auth** (browser dialog), managed user list with bcrypt hashes; saving one without users
+  warns when routes use it (they answer 503 until it has one)
 - **Accounts** sign in with a username or an e-mail address; administrators manage
   everything, users work with routes and authentications (not settings, users or
   DNS provider credentials)
-- A **Matcad login portal** (Caddy `forward_auth`) with its own users and
-  **per-domain branding** (title, colour, logo, welcome text, logo position)
+- A **Matcad login**: a login portal (Caddy `forward_auth`) with its own users and
+  **per-domain branding** (title, colour, logo, welcome text, logo position); a signed-in
+  visitor sees who is signed in and signs out on the same page (`/auth/portal?auth=<id>`).
+  The sign-in cookie is never passed on to a site behind Caddy: while a Matcad login exists,
+  every proxy Matcad generates removes it from the request (whatever login the route has
+  itself); only Matcad's own pages get it
+- **Password guessing is slowed down** per account and per client, on the Matcad sign-in
+  and the login portal alike (a held-back attempt answers `429` and the page says to wait,
+  not that the password was wrong); an IPv6 client counts by its `/64` network, and a limit
+  that tripped holds even while a flood of attempts from many addresses fills the counters.
+  A browser that signed in to the account before (it keeps a cookie for 90 days) still gets
+  in, so nobody can lock you out by guessing your name
+- **Users** (*System -> Users*, administrators): every account with its role and how it signs
+  in (password, MatIdentity), with search, filters and sorting; the last administrator cannot be
+  deleted
 - Choose how unauthenticated visitors see it: **inline** on the site, a **redirect**
   to a login host, or a plain **401**
 
@@ -81,17 +107,37 @@ lose the YAML-in-your-head part.
   reconnect on their own, and nothing you typed is thrown away
 
 **Insight**
-- A **live dashboard** with the route tree, last access and a real-time request log
-- **Statistics** with filters (time range, host, status class, method, path) and
-  charts for traffic over time, status codes and **top hosts, paths and client IPs**;
-  the routes list opens the requests of a host
-- An **audit log** (Settings): who changed which route, provider, authentication, setting or user
+- A **dashboard** with Caddy's state, the requests and server errors of the last 24 hours (one bar an hour), what
+  **needs attention** (failing health checks, routes that answer 503 because Matcad keeps them closed, certificates that
+  fail or run out soon, country rules without their GeoIP database, hosts whose upstream answered 502/504) and the live
+  requests; a fresh install shows its first steps in place of the traffic
+- A **live log** (*Live log* in the menu): every request as Caddy answers it, newest first, with pause, errors only, a text
+  filter and the client's country. It says *Off* only when the live log is switched off; after a sign-out the page goes to
+  the sign-in, a lost connection shows *Disconnected* and comes back by itself, and a tab in the background gives its
+  connection back until it is shown again
+- In the top bar: the state of Caddy (a dot when it cannot be reached or refused the last config), and a badge on
+  *Certificates* while one failed or runs out within 14 days
+- **Logs you control** (*Settings -> Logs*): store the requests for the statistics, show them live, both or neither
+  (then Caddy writes no access log at all), how long and how many to keep, and a button that deletes the stored requests;
+  a route can be left out of the log (*Logging* in the route editor). Headers are never written; the stored requests and the
+  live log keep the path without its query string (Caddy's own `access.log` on the `caddy-logs` volume - the current file and
+  one rolled file of 10 MB - still has the whole address until it rolls over)
+- **Statistics** with filters (time range, host, status class, method, path, country, client): key figures, traffic over
+  time with its errors (the hours in your browser's time zone, with a table of the numbers), status codes as shares of all requests and
+  **top hosts, paths, clients and countries**, each of which filters the page; the routes list opens the requests of a host.
+  Countries need *Countries in the log* (*Settings -> Region*)
+- An **audit log** (*System -> Audit log*): who changed which route, provider, authentication, setting or user, who deleted
+  the stored requests, and which accounts had their sign-in held back
 
 **Getting your config in**
 - **Caddyfile import**: paste a Caddyfile, preview what maps to routes / providers /
-  auth, and keep anything unmappable as raw passthrough
+  auth - every route with what becomes of it (new, skipped, or refused with the reason) -
+  and keep anything unmappable as raw passthrough (the running Caddy reads the
+  Caddyfile, so it has to be reachable; routes are checked like on the route page)
 - **Docker discovery**: turn running containers into routes via labels
-- **Backup / restore** in Matcad's own format, plus a raw Caddy-JSON escape hatch
+- **Backup / restore** (*Settings -> Backup*) in Matcad's own format, plus a raw Caddy-JSON escape hatch
+  (*Settings -> Caddy*); a backup is checked before it replaces anything, and the Caddy admin address of
+  this installation stays
 
 **DNS providers**
 - netcup, Cloudflare, DigitalOcean, Hetzner, Route53, Gandi, deSEC and OVH baked in,
@@ -102,48 +148,67 @@ lose the YAML-in-your-head part.
 - A **Test credentials** button that checks the provider's API before you rely on it (netcup, Cloudflare)
 - Stored credentials are never shown again (an empty field keeps them)
 
+**Settings** (administrators): one tab each, and a tab loads only what it shows
+- *General*: base domain, Matcad host and the system route, the login portal, unknown hosts
+- *Caddy*: whether Caddy answers and how the last push went (with *Push the config again*), the admin address,
+  the ACME e-mail address and the DNS propagation times, the extra JSON, and the config Matcad generates next to
+  the one Caddy runs (secrets hidden)
+- *Logs*: the two log switches, retention, what is stored, *Delete the stored requests*
+- *Region*: the GeoIP database (state, *Update now*), the default country rule, *Countries in the log*
+- *Docker*: discovery and the containers it sees
+- *Backup*: export, restore, the Caddyfile import, example data and *Run the setup again*
+- A refused form keeps what you typed and shows each error at its field; nothing is saved
+
 ## Screenshots
 
 All screenshots show a demo installation with invented domains, upstreams and traffic.
 
 ### Routes and the certificate picture
 
-![The routes list grouped by domain with certificate badges, guards and upstream health](docs/images/routes.png)
+![The routes list grouped by domain with certificate badges, guards, upstream health, the last request and a route that answers 503](docs/images/routes.png)
 
-Routes are grouped by domain. Each one shows its target (a redirect with its code, more upstreams as "+1" with
-"2/2 healthy" from the health check), the authentication, a "Guarded" tag when IP lists or a required header are set,
-and at a glance whether its certificate is a wildcard, covered by one, individual, or Caddy-internal.
+Routes are grouped by domain, the port bindings of the REST API in a group of their own. Each one shows its target (a
+redirect with its code, more upstreams as "+1" with "2/2 healthy" from the health check), the authentication, a "Guarded"
+tag when IP lists or a required header are set, its country rule, "Not logged" when it is left out of the log, when it
+last got a request, and at a glance whether its certificate is a wildcard, covered by one, individual, or Caddy-internal.
+A route Matcad keeps closed says "Answers 503" with the reason (a Basic Auth without users, a country rule without its
+GeoIP database, a guard that cannot be built). The list filters by status (active, inactive, answers 503) and by
+protection (login, guarded, country rule).
 
 ### Certificates
 
-![The certificates page: wildcard and individual certificates with expiry and state](docs/images/certificates.png)
+![The certificates page: wildcard and individual certificates with what they cover and their challenge, not checked yet](docs/images/certificates.png)
 
 Every certificate Caddy manages for the active routes: the wildcard ones with the hosts they cover and their DNS
 provider, the individual ones with the HTTP challenge. Matcad asks Caddy for each one every six hours (or on *Check now*)
-and shows when it expires; one that runs out within 14 days or has a problem comes first.
+and shows when it expires; one that runs out within 14 days or has a problem comes first. A certificate added since the
+last check says *Not checked yet* until Matcad checks it by itself, 30 seconds after the routes stop changing. (The demo
+has no Caddy that serves the certificates, so all of them say so there.)
 
 ### Creating a route
 
-![The route editor: single domain or wildcard, host, name and DNS provider](docs/images/route-edit.png)
+![The route editor with its index: a wildcard host, its name and its DNS provider](docs/images/route-edit.png)
 
-Single host or wildcard, reverse proxy or redirect. Pick "Wildcard" and the host
+Single host or wildcard; reverse proxy, redirect or TLS passthrough. Pick "Wildcard" and the host
 becomes `*.your-domain` with the DNS provider for its certificate; enter a bare domain that no wildcard covers and Matcad
-warns you it would get its own certificate.
+warns you it would get its own certificate. The editor is one page of sections (Host, Target, Upstream, Paths, Access,
+Response, Logging) with an index; the buttons stay in reach while you scroll.
 
 ### Route options: load balancing, health checks and locations
 
-![The target of a route with a second upstream, round robin, a health check, compression and two locations](docs/images/route-options.png)
+![The Upstream and Paths sections of a route: a second upstream, round robin, a health check and two locations](docs/images/route-options.png)
 
-More upstreams with round robin, least connections or first available, an active health check (path, interval, expected
-status), compression, embedding in a frame, and locations: paths such as `/api` with their own upstream (optionally
-stripping the path) or a redirect. A redirect route can keep the path and answers 301, 302, 307 or 308.
+Under *Upstream* more upstreams with round robin, least connections or first available and an active health check (path,
+interval, expected status); under *Paths* locations: paths such as `/api` with their own upstream (optionally stripping the
+path) or a redirect; under *Response* compression and embedding in a frame. A redirect route can keep the path and answers
+301, 302, 307 or 308.
 
 ### Access, response headers and guards
 
-![Access, response headers and guards of a route: basic auth, exploit filter, HSTS, Cache-Control, IP lists, a required header and headers to the upstream](docs/images/route-access.png)
+![The Access and Response sections of a route: Basic Auth, the country rule, IP lists, a required header, the exploit filter, HSTS and response headers](docs/images/route-access.png)
 
-An authentication per route, a filter for common exploits, HSTS, response headers to set or remove (over what the
-upstream sends), and the guards described below.
+Under *Access* an authentication per route, the guards described below, blocked IP addresses, the country rule and a
+filter for common exploits; under *Response* HSTS and response headers to set or remove (over what the upstream sends).
 
 ### Guards and upstream headers in detail
 
@@ -157,8 +222,8 @@ system address of a site on another server, whose Matcad only takes requests fro
 | Host header to the upstream | Sent instead of the visitor's host. For an `https://` upstream it is also the TLS server name (SNI and certificate check). |
 | Headers to the upstream | Set on every request to the upstream, replacing a header of the same name the visitor sent. Not `Host` (own field), `Content-Length`, `Transfer-Encoding`, `Connection`. |
 
-The values of the secret headers are never shown again (not by the pages, the REST API, or the config view on the Settings page, and
-Matcad has Caddy leave the required header out of its access log). A guard that cannot be built (for example from a damaged backup)
+The values of the secret headers are never shown again (not by the pages, the REST API, or the config view on *Settings -> Caddy*, and
+Matcad has Caddy leave every header out of its access log). A guard that cannot be built (for example from a damaged backup)
 answers 503 instead of serving the route open. A backup file contains the values: keep it safe.
 
 REST (`X-Api-Key`): `POST /api/v1/routes` takes the optional fields `upstreamHost` (string), `upstreamHeaders`
@@ -168,6 +233,31 @@ whole route"). Invalid values answer 400 with the field and the reason, and noth
 as they are and the headers as `{"name": "X-Edge", "valueSet": true}` - never the value. `GET /api/v1/status` lists
 `"capabilities": ["routeGuards", "responseHeaders", "passthrough", "passthroughCatchAll"]`; a client that sets a guard has to check for it, because an older Matcad ignores fields it does not
 know and would leave the route open. `GET /api/v1/routes/{id}` returns one editable route.
+
+### Country rules (region block)
+
+Under *Access* in the route editor a route gets a rule by country: **only these countries** or **all but these** (picked by
+name, stored as two-letter codes such as `DE AT CH`); every other request gets **403**. *Default* takes the rule of
+*Settings -> Region*, which holds for every route without one of its own (Docker and port routes too) - but not for the
+Matcad host itself, so a default cannot lock you out, and not for TLS passthrough routes (Caddy does not see their requests). Private networks (LAN, VPN, Docker) pass unless you switch that off. The country is the one of
+the address Caddy sees: behind another proxy or a NAT that is the proxy's, so put the rule on the proxy in front.
+
+The rule needs the GeoIP database: Matcad downloads [DB-IP Country Lite](https://db-ip.com) (CC BY 4.0, *IP geolocation by DB-IP*) once a
+month while a rule or the countries in the log need it (and not at all otherwise), into `/caddy-logs/geoip` (the volume it shares with
+Caddy), and *Settings -> Region* shows its state with an *Update now* button. The first change that needs it (on the route page, in the
+settings, through the REST API or a restored backup) starts the download at once; a restore that needs it says so with a warning, since a
+backup does not carry the database. A download that has not finished after five minutes is stopped and tried again at the next check (every
+six hours, or *Update now*). Until it is there, a route with a rule answers **503** instead
+of being served open; so does it when the Caddy image is too old to know the GeoIP module (every other change still reaches Caddy). The
+dashboard and `/api/health` (`geoip`) say so. Without internet access set `Matcad__GeoIpUrl=""` and put the file there yourself as
+`country-YYYY-MM.mmdb`; `Matcad__GeoIpUrl` can also name another source (`{yyyy-MM}` stands for the month). The rule is set on the route
+page only; the REST API keeps it as the route has it.
+
+*Countries in the log* (*Settings -> Region*, off by default) adds the country of each client to the live log and the statistics (top
+countries, a country filter). The live log page, the statistics, *Settings -> Region* and the route editor carry the credit
+*IP geolocation by DB-IP* that the licence of the database asks for.
+
+![Settings -> Region: the state of the GeoIP database, the default country rule and the countries in the log](docs/images/settings-region.png)
 
 ### Response headers and TLS passthrough through the REST API
 
@@ -206,7 +296,8 @@ shows them the same way: `"responseHeaders": [{"name": "X-Frame-Options", "value
 - On **80** plain HTTP for those names goes to `upstream` (optional; without it they get the unknown-host answer). No redirect to HTTPS, and
   Caddy never asks for a certificate for them (they are matched by a regexp, never by a host matcher).
 - Nothing that works on a request applies (Caddy does not see them on HTTPS): `authenticationId`, the guards and the upstream headers are
-  refused (400; send `null` to drop what a route had), `responseHeaders` too; the page options are dropped.
+  refused (400; send `null` to drop what a route had), `responseHeaders` too; the page options are dropped, except *Log the requests of
+  this route*, which keeps applying to the plain HTTP of the domain (Caddy never sees the HTTPS requests, so they are never logged).
 - The answers carry `"target": "passthrough"`, `"passthroughUpstream": "matos-services:8443"`, `"upstream"` (the HTTP one) and, in
   `GET /routes`, `"certKind": "Passthrough"`. Other routes answer `"target": "proxy"` or `"redirect"` and `"passthroughUpstream": null`.
   `managedBy` works as for every route (missing keeps it).
@@ -250,23 +341,33 @@ and, after the routes of the extra JSON and before the unknown-host answer, `{ "
 
 ### Statistics
 
-![The statistics page: requests, error rate, duration, traffic per hour, status codes and the top hosts, paths and clients](docs/images/statistics.png)
+![The statistics of the last 7 days: requests, error rate, duration, clients, traffic per day, status codes and the top hosts, paths, clients and countries](docs/images/statistics.png)
 
-Filter by time range, host, status class, method or path, then read traffic over
-time, the status-code split and the top hosts, paths and client IPs.
+Filter by time range, host, status class, method, path, country or client address, then read the key figures (requests,
+error rate, server errors, duration, clients), traffic over time with its errors, the status codes as shares of all
+requests and the top hosts, paths, clients and countries - a host, client, country or status class filters the page.
+The latest 100 matching requests are listed below. While the request history is off the page shows what was stored
+before and says so.
+
+### Live log
+
+![The live log: every request as Caddy answers it, newest first, with its status, duration, client and country](docs/images/live-log.png)
+
+Every request as Caddy answers it, newest first: pause to read, show only the errors, or filter by host, path or address.
 
 ### The login portal, branded per authentication
 
 ![The login page of an authentication: title, welcome text, accent colour and logo with a live preview](docs/images/auth-branding.png)
 
-A Matcad authentication shows a real login page you brand per domain: title,
+A *Matcad login* shows a real login page you brand per domain: title,
 accent colour, logo, welcome text and logo placement, with a live preview.
 
 ### Audit log
 
-![The audit log: who created or changed which route, authentication or DNS provider](docs/images/audit-log.png)
+![The audit log: who created or changed which route, authentication, setting or user](docs/images/audit-log.png)
 
-Who changed what, on the pages or through the API: names only, never a secret, kept for a year.
+Who changed what, on the pages or through the API: names only, never a secret, kept for a year. Long lists are paged,
+and the search stays in every link.
 
 ### First-run setup
 
@@ -274,14 +375,15 @@ Who changed what, on the pages or through the API: names only, never a secret, k
 |---|---|
 | ![The setup wizard at the step for domains and login](docs/images/setup-wizard.png) | ![The DNS providers list](docs/images/providers.png) |
 
-A fresh install starts empty and walks you through account, domains, an optional
-DNS provider and done. You can skip it and set things up later.
+A fresh install starts empty and walks you through account, domains and login, an optional
+DNS provider and done - one page per step, with each error at its field. You can skip it and set things up later,
+or run it again under *Settings -> Backup*. Until the first route exists the dashboard lists the first steps.
 
 ### On your phone
 
 | Dashboard | Menu | Editing a route |
 |---|---|---|
-| ![The dashboard on a phone: figures as tiles, the routes as cards](docs/images/mobile-dashboard.png) | ![The menu as a drawer on a phone](docs/images/mobile-menu.png) | ![The route editor on a phone](docs/images/mobile-route-edit.png) |
+| ![The dashboard on a phone](docs/images/mobile-dashboard.png) | ![The menu as a drawer on a phone](docs/images/mobile-menu.png) | ![The route editor on a phone](docs/images/mobile-route-edit.png) |
 
 The same interface scales down to a phone: a drawer menu, table rows
 become cards, and the app respects the notch and the home indicator once installed.
@@ -340,16 +442,18 @@ docker compose up -d
 Caddy serves ports **80/443**; the Matcad UI is on **4433**. Open
 **http://localhost:4433** and sign in with **`admin` / `admin`** - Matcad makes you
 choose your own password (and, if you like, an e-mail address you can sign in with)
-before anything else. Updating is just `docker compose pull && docker compose up -d`.
+before anything else. Updating is just `docker compose pull && docker compose up -d`
+(it pulls both images; see [Updating](#updating) for what the first start of a new version does).
 
 > Keep the UI (port 4433) off the public internet - put it behind Caddy with a
-> Matcad login, or on your VPN. Repeated wrong passwords block a login for a few
-> minutes (per account and per client address).
+> Matcad login, or on your VPN. Repeated wrong passwords hold a login back for a few
+> minutes (per account and per client address), except in a browser that signed in
+> to that account before.
 
 ### Install it as an app
 
 Matcad is a Progressive Web App. Open the UI over **HTTPS** (for example through
-Caddy: set *Matcad host* under *Settings*) or on `localhost`, then:
+Caddy: set *Matcad host* under *Settings -> General*) or on `localhost`, then:
 
 - **iOS (Safari):** Share, *Add to Home Screen*
 - **Android / desktop (Chrome, Edge):** the install button in the address bar or menu
@@ -366,7 +470,7 @@ For a `*.domain` wildcard certificate, add a DNS provider under *Providers*
 it at that provider. Single hosts use Caddy's HTTP challenge and need no provider.
 The bundled Caddy ships these `caddy-dns` modules: netcup, cloudflare,
 digitalocean, hetzner, route53, gandi, desec, ovh, acmedns. To use others, build the
-images yourself (see below) with an extended `CADDY_DNS_MODULES`.
+Caddy image yourself (see below) with an extended `CADDY_DNS_MODULES`.
 
 ### Optional: Docker discovery
 
@@ -381,6 +485,9 @@ Docker socket read-only into the `matcad` service:
       - /var/run/docker.sock:/var/run/docker.sock:ro
 ```
 
+The endpoint (*Settings -> Docker*) is `unix:///var/run/docker.sock` by default; `tcp://host:2375`
+reaches a Docker socket proxy instead (Matcad only lists containers: `CONTAINERS=1`).
+
 ## Ports and volumes
 
 | | |
@@ -389,24 +496,73 @@ Docker socket read-only into the `matcad` service:
 | `4433` | Matcad UI (`/healthz` answers `ok`; the image has a Docker health check) |
 | `matcad-data` -> `/data` | SQLite database, JSON config, DataProtection keys |
 | `caddy-data` -> `/data` | TLS certificates |
-| `caddy-logs` (shared) | access logs Caddy writes and Matcad reads |
+| `caddy-logs` (shared) | access logs Caddy writes and Matcad reads, and the GeoIP database (`geoip/`) Matcad downloads and Caddy reads; mounted at `/caddy-logs` in both containers, since Caddy is told the file's path as Matcad sees it |
 
 The images carry sensible defaults, so no environment variables are required.
 Everything else is configured in the UI under *Settings* and stored on the data
 volume; an update keeps all of it, including databases from older versions: the
 schema is upgraded on start (an old `admin` / `admin` account has to pick a new
 password then). `Matcad__ApiKey` enables the REST API, `Matcad__Port` changes
-the UI port.
+the UI port, `Matcad__Caddy__AdminUrl` names Caddy's admin API (default
+`http://caddy:2019`; the *Caddy admin address* of the settings wins when it is filled in),
+`Matcad__GeoIpUrl` changes where the GeoIP database comes from (empty: no downloads; see
+*Country rules*).
+No route can lead to Caddy's admin port (`2019`): it would publish the whole proxy config.
+
+A config file on the volume that cannot be read (broken JSON) is never written over: Matcad
+keeps a copy (`<name>.corrupt-<time>`), shows administrators which file it is, sends nothing
+to Caddy and refuses changes to it until the file is fixed and Matcad restarted, or a backup
+is restored. A refused change answers `409` with `{"error": "..."}` under `/api` (a `503` of
+`/api/v1` keeps meaning "no API key"), and removing an app's route through `/api/bindings` is refused too
+while `routes.json` cannot be read. Only `sequences.json` (the id counters) is milder: new
+routes, DNS providers and authentications are refused, but the config still reaches Caddy.
 
 ## The `/data` volume
 
 ```
 /data
-├─ matcad.db        SQLite database (users, sessions, request logs)
+├─ matcad.db        SQLite database (users, sessions, audit log, request log)
+├─ matcad.db.pre-LeanRequestLog
+│                   the database as it was before the update converted the request log (see Updating)
+├─ logingest.offset how far Matcad has read Caddy's access log
 ├─ config/          JSON configuration (providers, routes with their app bindings, authentications, settings)
-├─ matplatform/     the store of MatPlatform's Connections area (made only when it keeps something)
-└─ keys/            DataProtection keys (sessions and portal cookies survive restarts)
+├─ matplatform/     MatPlatform's store (made only when it keeps something): the Connections area, and
+│                   people.json - the role, permissions and quotas MatIdentity sent for each person at
+│                   their last sign-in (a person's entry goes when their user is deleted)
+└─ keys/            DataProtection keys (sessions, portal and known-device cookies survive restarts)
 ```
+
+## Updating
+
+`docker compose pull && docker compose up -d` brings both images. When you come from a version before the reworked
+interface (the one with the live log and the settings tabs):
+
+- **Update the Caddy image too.** Country rules need `matcad-caddy` with the GeoIP module. With an older Caddy
+  image every route with a country rule answers **503** (everything else is served and every change still
+  reaches Caddy) until the new `matcad-caddy` runs.
+- **The first start converts the request log** to a leaner table (the time as a number, no bookkeeping columns). Every
+  stored request is kept; on a large log the start takes a while. Before the conversion Matcad keeps a copy of the database
+  as `/data/matcad.db.pre-LeanRequestLog` (about as large as the database, without its free pages; also for a database of
+  Matcad 0.5.0 or earlier). The copy needs free disk space of about three times the used size of the database (the copy and
+  the conversion after it); without that, or when the copy fails, Matcad starts all the same and its log says so - the way
+  back then needs a copy of the data volume from before the update.
+- **Then it rebuilds the database file once** (an SQLite `VACUUM`, so the retention can give freed space back to the
+  disk from then on). It needs free disk space of about twice the used size of the database. When there is not that much,
+  or the rebuild fails, Matcad skips it with a warning in its log and starts normally; the retention still deletes old
+  requests, the file just does not shrink. Every later start tries again, and so does *Delete the stored requests* under
+  *Settings -> Logs* (which leaves little to rebuild): free some space, then restart or delete the stored requests.
+
+**Going back to an older image** needs that copy: an older Matcad started on the converted database deletes its whole
+request log and stops recording requests. To go back, stop the `matcad` container, move `matcad.db` (and
+`matcad.db-wal` / `matcad.db-shm` if they are there) aside, rename `matcad.db.pre-LeanRequestLog` to `matcad.db` and
+start the older image. What changed in the database since the update (users, sessions, audit entries, requests) is
+lost; the configuration (JSON) stays, but an older version ignores what it does not know - routes with a country rule
+are then served without it. The Matcad image has no shell; use a small container on the volume for the files, for
+example `docker run --rm -it -v matcad_matcad-data:/data busybox sh` (the volume is `<project>_matcad-data`). Once you
+stay on the new version you can delete the copy.
+
+The Matcad image itself is smaller now: it runs on the chiseled .NET image without a shell (so `docker exec ... sh`
+into it no longer works) and carries no Caddy of its own - the Caddyfile import asks the running Caddy.
 
 ## Provisioning (for Mattiverse)
 
@@ -448,28 +604,32 @@ docker run -d -p 4433:4433 -v matcad-data:/data \
 ### Platform API and sign-in through MatIdentity
 
 Matcad speaks the platform contract of the Mat apps (MatDesign `docs/PLATFORM.md`,
-shared code in `src/Matcad/MatPlatform/`, a copy of MatPlatform 2.2.0, contract 2), next to the
+shared code in `src/Matcad/MatPlatform/`, a copy of MatPlatform 2.4.0, contract 2), next to the
 engine API above, which does not change:
 
 | Endpoint | Access | What |
 |---|---|---|
 | `GET /api` | anonymous | the description: pages, tiles, settings, buttons, roles (`admin`, `user`), what Matcad provides (`web.route`) and uses (`identity.oidc`, optional) |
-| `GET /api/health` | anonymous | `ok` / `degraded` / `down` with the checks `database`, `caddy`, `administrators`; `503` only for `down` |
+| `GET /api/health` | anonymous | `ok` / `degraded` / `down` with the checks `database`, `caddy` (degraded while Caddy does not answer or refused the last config), `config` (only when a config file could not be read: degraded, nothing is pushed to Caddy unless it is only `sequences.json`), `administrators` (only when there is none: degraded) and `geoip` (only while a country rule is in effect: degraded while the GeoIP database is missing or Caddy refused the rules); `503` only for `down` |
 | `GET /api/state[/{key}]` | key or token | the values of the tiles |
 | `GET`/`PUT /api/configure` | key or token | the few settings |
 | `POST /api/actions/{id}` | key or token | the buttons |
 | `GET /api/bindings`, `PUT`/`DELETE /api/bindings/web.route/{app}` | key only | the routes that make apps reachable (see below) |
 | `GET /api/connections` | key or token | what the Connections page shows, as JSON |
+| `GET /api/widgets/{id}` | key or token | the rows of a list widget (Matcad has none: `404`) |
+| `GET /api/quotas/{subject}` | key or machine token | what a person uses of the quotas (Matcad sets none: always `404`; a person's token gets `403`) |
 
 - **Tiles:** active routes (with how many are switched off), hosts whose upstream could
-  not be reached in the last hour (Caddy answered `502`/`504`, from the access log),
+  not be reached in the last hour (Caddy answered `502`/`504`, from the access log; no value,
+  "Request log off", while both logs are switched off),
   certificates Caddy manages, the next certificate expiry (warning under 14 days,
   error under 3), certificate errors, DNS providers and Caddy's state (admin API
   reachable, last config taken). The certificates are checked by a TLS handshake with
-  Caddy for each of them every six hours and on request (`Matcad__Caddy__TlsAddress`,
-  default: the host of the admin API on port 443).
+  Caddy for each of them every six hours, on request, and 30 seconds after a change of the
+  routes brought a new one (`Matcad__Caddy__TlsAddress`, default: the host of the admin API
+  on port 443).
 - **Settings:** base domain, Matcad host, ACME e-mail address, login portal mode (the
-  same values as *Settings -> General*).
+  same values as *Settings -> General*; the ACME e-mail address is under *Settings -> Caddy*).
 - **Buttons:** open Matcad, Routes, Certificates, *Push the config to Caddy again*,
   *Check the certificates now*.
 - **Health check:** the image's `HEALTHCHECK` asks `/api/health` (`dotnet Matcad.dll
@@ -536,7 +696,7 @@ X-Api-Key: <MAT_API_KEY>
 - `GET /api/bindings` lists the bound apps (app, name, `managedBy`, since);
   `DELETE /api/bindings/web.route/matdrive?managedBy=mattiverse` removes the route (and the
   port's server), but only one that `managedBy` manages (`404` otherwise; without
-  `managedBy`, any).
+  `managedBy`, any; `409` while `routes.json` cannot be read).
 - `/api/v1`: a bound route is a route like any other there, and an update of it through
   `/api/v1` or the route page keeps it bound. Its JSON has the added field `binding`: the app
   whose binding it is (`"matdrive"`), `null` for every other route, so a tool that cleans up
@@ -574,14 +734,16 @@ always gets in with its password.
 
 ## How it is built
 
-- **matcad**: ASP.NET Core 10 (Razor Pages), UI on port 4433. Configuration is
+- **matcad**: ASP.NET Core 10 (Razor Pages), UI on port 4433, on the chiseled .NET image (no shell). Configuration is
   stored as **JSON**, its own state (users, sessions, request logs) in **SQLite**
   (EF Core migrations, PascalCase names) - both on the data volume.
-- **caddy**: a custom build (via `xcaddy`) with the DNS modules and caddy-l4 (TLS passthrough) compiled in. Matcad
+- **caddy**: a custom build (via `xcaddy`, Caddy 2.11.9) with the DNS modules, caddy-l4 (TLS passthrough) and
+  caddy-maxmind-geolocation compiled in, at pinned versions. Matcad
   generates the full Caddy JSON config and pushes it through the **admin API** on
   every change and at startup, so Caddy always reflects the UI.
-- Caddy writes JSON access logs to a shared volume; Matcad tails them into SQLite
-  and streams new entries to the dashboard over **Server-Sent Events**.
+- Caddy writes JSON access logs (without headers) to a shared volume; Matcad tails them into a lean SQLite
+  table (time, host, method, path without query, status, duration, client, country) and streams new entries
+  to the dashboard and the live log over **Server-Sent Events** - each only while it is switched on.
 - The interface is server-rendered with a little plain JavaScript - **no build step**.
   It is built on **MatUi**, the toolkit of the Mat apps' design system (MatDesign): flat surfaces, light and dark, a drawer menu on
   phones. The toolkit is copied into `src/Matcad/wwwroot/matui`; `scripts/update-matui.ps1` brings a newer one.
@@ -599,8 +761,11 @@ always gets in with its password.
 - Caddy admin (dev only): <http://localhost:2019/config/>
 - Tests: `dotnet test tests/Matcad.Tests` (unit tests plus the whole app started in memory)
 
-The set of DNS modules compiled into both images lives once in `.env`
-(`CADDY_DNS_MODULES`); add more from <https://github.com/caddy-dns> and rebuild.
+The DNS modules of the Caddy image are listed twice: in `.env` (`CADDY_DNS_MODULES`, for local builds and
+`scripts/deploy.ps1`) and in `.github/workflows/release.yml` (`env.CADDY_DNS_MODULES`, for the published image) -
+add more from <https://github.com/caddy-dns> to both and rebuild.
+The Caddyfile import asks that Caddy (`POST /adapt` of its admin API), so the
+Matcad image needs no Caddy of its own.
 
 ## Branches and versioning
 

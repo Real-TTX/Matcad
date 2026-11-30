@@ -50,7 +50,14 @@ public class MatcadDbContext : DbContext
         {
             e.ToTable("RequestLog");
             e.HasKey(x => x.Id).HasName("PkRequestLog");
-            e.HasIndex(x => x.Timestamp).HasDatabaseName("IxRequestLogTimestamp");
+            // SQLite does not enforce lengths: the ingest cuts the values to them.
+            e.Property(x => x.Host).HasMaxLength(255);
+            e.Property(x => x.Method).HasMaxLength(16);
+            e.Property(x => x.Path).HasMaxLength(512);
+            e.Property(x => x.RemoteIp).HasMaxLength(45);
+            e.Property(x => x.Country).HasMaxLength(2).IsFixedLength();
+            // Time ranges, the 24 h counts by status, the upstream errors of the last hour and the age retention.
+            e.HasIndex(x => new { x.Timestamp, x.Status }).HasDatabaseName("IxRequestLogTimestampStatus");
             // "Latest access per host" and host-filtered statistics.
             e.HasIndex(x => new { x.Host, x.Timestamp }).HasDatabaseName("IxRequestLogHostTimestamp");
         });

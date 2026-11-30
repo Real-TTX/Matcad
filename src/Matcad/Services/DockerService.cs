@@ -1,6 +1,4 @@
 using System.Text.RegularExpressions;
-using Docker.DotNet;
-using Docker.DotNet.Models;
 using Matcad.Config;
 
 namespace Matcad.Services;
@@ -24,14 +22,16 @@ public class DockerService : BackgroundService
     private readonly ConfigStore _store;
     private readonly DockerRouteCache _cache;
     private readonly CaddyService _caddy;
+    private readonly DockerEngineClient _docker;
     private readonly ILogger<DockerService> _log;
     private readonly SemaphoreSlim _refresh = new(0);
 
-    public DockerService(ConfigStore store, DockerRouteCache cache, CaddyService caddy, ILogger<DockerService> log)
+    public DockerService(ConfigStore store, DockerRouteCache cache, CaddyService caddy, DockerEngineClient docker, ILogger<DockerService> log)
     {
         _store = store;
         _cache = cache;
         _caddy = caddy;
+        _docker = docker;
         _log = log;
     }
 
@@ -83,15 +83,13 @@ public class DockerService : BackgroundService
         }
     }
 
-    private async Task<(List<RouteConfig> Routes, List<DockerContainerInfo> Inventory)> Discover(
+    internal async Task<(List<RouteConfig> Routes, List<DockerContainerInfo> Inventory)> Discover(
         DockerSettings settings, CancellationToken ct)
     {
         var baseDomain = string.IsNullOrWhiteSpace(settings.BaseDomain)
             ? _store.Settings.BaseDomain : settings.BaseDomain;
 
-        using var client = new DockerClientConfiguration(new Uri(settings.Endpoint)).CreateClient();
-        var containers = await client.Containers.ListContainersAsync(
-            new ContainersListParameters { All = false }, ct);
+        var containers = await _docker.ListContainersAsync(settings.Endpoint, ct);
 
         var routes = new List<RouteConfig>();
         var inventory = new List<DockerContainerInfo>();
@@ -164,22 +162,22 @@ public class DockerService : BackgroundService
         return (routes, inventory);
     }
 
-    private static string FormatPorts(ContainerListResponse c)
+    private static string FormatPorts(DockerContainer c)
     {
-        var ports = (c.Ports ?? new List<Port>())
+        var ports = (c.Ports ?? [])
             .Where(x => string.Equals(x.Type, "tcp", StringComparison.OrdinalIgnoreCase) && x.PrivatePort > 0)
-            .Select(x => (int)x.PrivatePort).Distinct().OrderBy(x => x).ToList();
+            .Select(x => x.PrivatePort).Distinct().OrderBy(x => x).ToList();
         return ports.Count == 0 ? "-" : string.Join(", ", ports);
     }
 
-    private static int ResolvePort(IDictionary<string, string> labels, ContainerListResponse c)
+    private static int ResolvePort(IDictionary<string, string> labels, DockerContainer c)
     {
         if (labels.TryGetValue(DockerLabels.Port, out var p) && int.TryParse(p, out var explicitPort))
             return explicitPort is > 0 and <= 65535 ? explicitPort : 0;
         // Otherwise the lowest private TCP port the container exposes.
-        var ports = (c.Ports ?? new List<Port>())
+        var ports = (c.Ports ?? [])
             .Where(x => string.Equals(x.Type, "tcp", StringComparison.OrdinalIgnoreCase) && x.PrivatePort > 0)
-            .Select(x => (int)x.PrivatePort)
+            .Select(x => x.PrivatePort)
             .OrderBy(x => x)
             .ToList();
         return ports.FirstOrDefault();

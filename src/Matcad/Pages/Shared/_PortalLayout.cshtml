@@ -2,6 +2,9 @@
 @{
     // The colour of the login page: the accent of its authentication (#rrggbb, checked when it was saved), or the colour of the app.
     var accent = ViewData["BrandAccent"] as string;
+    // The files carry the version of the app (?v=): KeepVersioned (Program.cs) then lets browsers keep them for good, and a new release - a new
+    // toolkit - gets new addresses, so a protected site never mixes new markup with an old matui.css. (asp-append-version cannot see /auth/.)
+    var v = Uri.EscapeDataString(Ui.Version);
 }
 <!DOCTYPE html>
 <html lang="en" data-app="@Ui.App.Id" @(accent is null ? null : Html.Raw($"data-accent=\"custom\" style=\"--mat-custom-accent:{accent};--mat-custom-on-accent:{BrandAccent.OnAccent(accent)}\""))>
@@ -16,9 +19,9 @@
         Matcad), where the static files of the app are not reachable: the toolkit and the styles of the app are served under /auth/ui/ and /auth/css/ for this page. There is no manifest and no
         service worker: a protected site is not a Matcad app.
     *@
-    <script src="/auth/ui/matui.boot.js"></script>
-    <link rel="stylesheet" href="/auth/ui/matui.css" />
-    <link rel="stylesheet" href="/auth/css/matcad.css" />
+    <script src="/auth/ui/matui.boot.js?v=@v"></script>
+    <link rel="stylesheet" href="/auth/ui/matui.css?v=@v" />
+    <link rel="stylesheet" href="/auth/css/matcad.css?v=@v" />
 </head>
 <body>
     <a class="mat-skip" href="#main">Skip to the content</a>
@@ -26,6 +29,6 @@
     <main class="mat-auth" id="main">
         @RenderBody()
     </main>
-    <script src="/auth/ui/matui.js"></script>
+    <script src="/auth/ui/matui.js?v=@v"></script>
 </body>
 </html>

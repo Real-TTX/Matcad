@@ -8,6 +8,7 @@
     var text = !string.IsNullOrWhiteSpace(b?.BrandText) ? b!.BrandText : "Protected area - please sign in";
     // The accent is checked as #rgb or #rrggbb when it is saved; the layout re-colours the page with it.
     ViewData["BrandAccent"] = BrandAccent.Normalize(b?.BrandColor);
+    var throttled = Response.StatusCode == 429; // held back by the throttle: a pause, not a wrong password
 }
 <div class="mat-auth__card">
     <div class="mat-auth__brand">
@@ -25,21 +26,61 @@
         <p class="mat-muted">@text</p>
     </div>
 
-    <form method="post" class="mat-form" novalidate>
-        <input type="hidden" asp-for="Auth" />
-        <input type="hidden" asp-for="Rd" />
-        @if (Model.Error != null)
-        {
-            <div class="mat-alert mat-alert--danger" role="alert">@Ui.Icon("alert")<div class="mat-alert__body">@Model.Error</div></div>
-        }
-        <mat-field label="Username" asp-for="Username">
-            <input asp-for="Username" class="mat-input" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus required data-msg-required="Please enter your username." />
-        </mat-field>
-        <mat-field label="Password" asp-for="Password">
-            <input asp-for="Password" type="password" class="mat-input" autocomplete="current-password" required data-msg-required="Please enter your password." />
-        </mat-field>
-        <div class="mat-btn-row mat-btn-row--plain">
-            <button type="submit" class="mat-btn mat-btn--primary mat-btn--block">@Ui.Icon("login")<span>Sign in</span></button>
-        </div>
-    </form>
+    @if (Model.SignedInAs != null)
+    {
+        @* Signed in already (a protected site can link here to sign out): who, and the way out. Another account can still sign in below. *@
+        <form method="post" asp-page-handler="SignOut" class="mat-stack" id="portal-session">
+            <input type="hidden" name="Auth" value="@Model.Auth" />
+            <div class="mc-session" role="status">
+                <span class="mat-avatar" aria-hidden="true">@Ui.Initials(Model.SignedInAs)</span>
+                <span class="mc-session__text"><span class="mat-muted">Signed in as</span> <strong class="mat-text-break">@Model.SignedInAs</strong></span>
+            </div>
+            <div class="mat-btn-row mat-btn-row--plain">
+                <button type="submit" class="mat-btn mat-btn--primary mat-btn--block">@Ui.Icon("logout")<span>Sign out</span></button>
+            </div>
+        </form>
+        <details class="mat-collapse" open="@(Model.Error != null)">
+            <summary>Sign in as someone else @Ui.Icon("chevron-down", "mat-accordion__chev")</summary>
+            <div class="mat-accordion__body">
+                @{ await SignInForm(); }
+            </div>
+        </details>
+    }
+    else
+    {
+        await SignInForm();
+    }
 </div>
+
+@{
+    async Task SignInForm()
+    {
+        <form method="post" class="mat-form" novalidate id="portal-form">
+            <input type="hidden" asp-for="Auth" />
+            <input type="hidden" asp-for="Rd" />
+            @if (throttled)
+            {
+                <div class="mat-alert mat-alert--warning" role="alert" id="portal-throttled">
+                    @Ui.Icon("clock")
+                    <div class="mat-alert__body"><span class="mat-alert__title">Sign-in paused</span><span>@Model.Error</span></div>
+                </div>
+            }
+            else if (Model.Error != null)
+            {
+                <div class="mat-alert mat-alert--danger" role="alert" id="portal-error">@Ui.Icon("x-circle")<div class="mat-alert__body">@Model.Error</div></div>
+            }
+            <mat-field label="Username" asp-for="Username">
+                <input asp-for="Username" class="mat-input" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus="@(Model.SignedInAs == null)" required data-msg-required="Please enter your username." />
+            </mat-field>
+            <mat-field label="Password" asp-for="Password">
+                <div class="mat-input-icon mat-input-icon--end">
+                    <input asp-for="Password" type="password" class="mat-input" autocomplete="current-password" required data-msg-required="Please enter your password." />
+                    <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm mat-input-icon__btn" data-password-toggle="Password" aria-pressed="false" aria-label="Show the password" data-tip="Show or hide"><icon name="eye" class="mat-toggle-on" /><icon name="eye-off" class="mat-toggle-off" /></button>
+                </div>
+            </mat-field>
+            <div class="mat-btn-row mat-btn-row--plain">
+                <button type="submit" class="mat-btn @(Model.SignedInAs == null ? "mat-btn--primary" : "mat-btn--secondary") mat-btn--block">@Ui.Icon("login")<span>Sign in</span></button>
+            </div>
+        </form>
+    }
+}

@@ -171,12 +171,18 @@ public class RouteConfig : ConfigEntity
     public List<string> AllowedIps { get => _allowedIps; set => _allowedIps = value ?? new(); }
     /// <summary>Guard: a request whose direct peer is in this list of IP addresses or CIDR ranges is answered 403.</summary>
     public List<string> BlockedIps { get => _blockedIps; set => _blockedIps = value ?? new(); }
+    /// <summary>Guard: the countries that may (or may not) connect, by the GeoIP country of the address Caddy sees. Null = the default of
+    /// the settings (<see cref="MatcadSettings.DefaultRegion"/>); mode "off" = no rule, whatever the default says. Rules in <see cref="RouteGuards"/>.</summary>
+    public RegionPolicy? Region { get; set; }
     /// <summary>True when a guard (required header, allowed or blocked IPs) is configured.</summary>
     [JsonIgnore] public bool HasGuards => RequireHeader != null || AllowedIps.Count > 0 || BlockedIps.Count > 0;
 
     // --- Options of the response (off by default; the page sets them, the REST API keeps what the route has).
     /// <summary>Requests that look like common attacks (SQL injection or script in the query, paths such as /.git or /.env) get 403.</summary>
     public bool BlockExploits { get; set; }
+    /// <summary>Caddy writes no access-log line for the requests of this route (refusals of its guard included): they are neither stored
+    /// nor shown live. Older files do not have it and load as false (logged).</summary>
+    public bool NoLog { get; set; }
     /// <summary>Send Strict-Transport-Security, so browsers use HTTPS only for this host for a year.</summary>
     public bool Hsts { get; set; }
     /// <summary>Compress the responses of the upstream (zstd or gzip, whatever the browser takes).</summary>
@@ -259,7 +265,13 @@ public class MatcadSettings
     /// <summary>Hard upper bound on stored request-log rows (0 = unlimited).
     /// Bounds growth under high traffic even within the retention window.</summary>
     public long LogRetentionMaxRows { get; set; } = 1_000_000;
-    public string CaddyAdminUrl { get; set; } = "http://caddy:2019";
+    /// <summary>Store the requests in the database: the numbers of the dashboard and the statistics. Missing in older files = on.</summary>
+    public bool RequestLogEnabled { get; set; } = true;
+    /// <summary>Show the requests as they arrive: the live log of the dashboard (<c>/logs/stream</c>). Missing in older files = on.
+    /// With both logs off Caddy writes no access log at all.</summary>
+    public bool LiveLogEnabled { get; set; } = true;
+    /// <summary>Caddy's admin API. Empty: <c>Matcad:Caddy:AdminUrl</c> of the configuration, else http://caddy:2019 (<see cref="CaddyAdminAddress.Resolve"/>).</summary>
+    public string CaddyAdminUrl { get; set; } = "";
     /// <summary>Email used for ACME/Let's Encrypt registration.</summary>
     public string AcmeEmail { get; set; } = "";
     /// <summary>Seconds to wait after writing the DNS-01 TXT record before asking the
@@ -293,6 +305,38 @@ public class MatcadSettings
         if (SystemRouteEnabled && !string.IsNullOrWhiteSpace(MatcadHost)) return $"https://{MatcadHost.Trim()}";
         return "";
     }
+
+    /// <summary>The country rule of every route that has none of its own (null = no rule). The system route (the Matcad UI) is exempt,
+    /// so a default cannot lock the administrator out. Set on Settings -> Region only.</summary>
+    public RegionPolicy? DefaultRegion { get; set; }
+    /// <summary>Show the country of each request in the log and the statistics (looked up in the GeoIP database).</summary>
+    public bool LogCountries { get; set; }
+
+    /// <summary>A deep copy (through JSON, so a field added later is copied too). Whoever changes settings changes a copy and saves it: the instance
+    /// the store hands out is read by other requests meanwhile, and keeps its values when the save fails.</summary>
+    public MatcadSettings Clone() =>
+        System.Text.Json.JsonSerializer.Deserialize<MatcadSettings>(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(this)) ?? new MatcadSettings();
+}
+
+/// <summary>A country rule (the GeoIP country of the client address): allow only the listed countries, or block them.</summary>
+public class RegionPolicy
+{
+    private List<string> _countries = new();
+
+    /// <summary>One of <see cref="RegionModes"/>.</summary>
+    public string Mode { get; set; } = RegionModes.Off;
+    /// <summary>ISO 3166-1 alpha-2 codes, upper case, sorted (<see cref="Matcad.Config.Countries"/> has the table).</summary>
+    public List<string> Countries { get => _countries; set => _countries = value ?? new(); }
+    /// <summary>Let private, loopback, CGNAT and link-local addresses (LAN, VPN, Docker) through: they have no country.</summary>
+    public bool AllowPrivate { get; set; } = true;
+}
+
+/// <summary>The modes of a <see cref="RegionPolicy"/>.</summary>
+public static class RegionModes
+{
+    public const string Off = "off";
+    public const string Allow = "allow";
+    public const string Block = "block";
 }
 
 /// <summary>

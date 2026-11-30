@@ -10,7 +10,10 @@ namespace Matcad.Pages.Auth;
 /// The Matcad login portal for forward-auth. It is scoped to one authentication
 /// (?auth=&lt;id&gt;): it validates against that authentication's own user list
 /// and renders its branding. On success it issues the per-authentication forward
-/// cookie and redirects back to the originally requested URL.
+/// cookie and redirects back to the originally requested URL. Sign-out deletes
+/// that cookie again (with the Domain and Path it was issued with).
+/// Throttled like the Matcad sign-in (<see cref="LoginAttemptTracker"/>, 429 when held back);
+/// a browser that signed in here before is a known device (<see cref="KnownDevices"/>).
 /// </summary>
 public class PortalModel : PageModel
 {
@@ -20,8 +23,9 @@ public class PortalModel : PageModel
     private readonly ConfigStore _store;
     private readonly ForwardAuthTokens _tokens;
     private readonly LoginAttemptTracker _attempts;
-    public PortalModel(ConfigStore store, ForwardAuthTokens tokens, LoginAttemptTracker attempts)
-    { _store = store; _tokens = tokens; _attempts = attempts; }
+    private readonly KnownDevices _devices;
+    public PortalModel(ConfigStore store, ForwardAuthTokens tokens, LoginAttemptTracker attempts, KnownDevices devices)
+    { _store = store; _tokens = tokens; _attempts = attempts; _devices = devices; }
 
     [BindProperty] public string Username { get; set; } = "";
     [BindProperty] public string Password { get; set; } = "";
@@ -31,10 +35,21 @@ public class PortalModel : PageModel
     public AuthenticationConfig? AuthConfig { get; private set; }
     public string? Error { get; private set; }
 
+    /// <summary>The user this browser is signed in as for the authentication (its cookie is valid); null when it is not. The page then offers the sign-out.</summary>
+    public string? SignedInAs { get; private set; }
+
+    /// <summary>The scope of the throttle and of the known-device cookie: one per authentication.</summary>
+    private string Scope => $"portal{Auth}";
+
     private AuthenticationConfig? Load() =>
         _store.Authentications.FirstOrDefault(a => a.Id == Auth && a.Type == AuthType.Matcad);
 
-    public void OnGet() => AuthConfig = Load();
+    public void OnGet()
+    {
+        AuthConfig = Load();
+        if (AuthConfig != null && Request.Cookies.TryGetValue(ForwardAuthTokens.CookieName(AuthConfig.Id), out var token) && !string.IsNullOrEmpty(token))
+            SignedInAs = _tokens.Validate(token, AuthConfig.Id)?.Username;
+    }
 
     public IActionResult OnPost()
     {
@@ -45,10 +60,15 @@ public class PortalModel : PageModel
             return Page();
         }
 
-        var username = Username?.Trim() ?? "";
-        if (_attempts.Begin($"portal{AuthConfig.Id}", username, HttpContext.ClientIp()) is not { } attempt)
+        // Cut before it is counted: a login longer than any user name is not kept in full by the throttle.
+        var username = Username ?? "";
+        if (username.Length > LoginAttemptTracker.MaxLoginLength) username = username[..LoginAttemptTracker.MaxLoginLength];
+        username = username.Trim();
+        var knownDevice = _devices.AccountOf(HttpContext, Scope) == LoginAttemptTracker.Normalize(username);
+        if (_attempts.Begin(Scope, username, HttpContext.ClientIp(), knownDevice) is not { } attempt)
         {
             Error = "Too many failed attempts. Please wait a few minutes and try again.";
+            Response.StatusCode = StatusCodes.Status429TooManyRequests;
             return Page();
         }
 
@@ -60,12 +80,10 @@ public class PortalModel : PageModel
             return Page();
         }
         _attempts.Succeeded(attempt);
+        // On the protected host only the login pages (/auth/) see it, never the site behind.
+        _devices.Remember(HttpContext, Scope, LoginAttemptTracker.Normalize(user.Username), "/auth/");
 
-        var baseDomain = _store.Settings.BaseDomain?.Trim();
-        // The public host the browser used (Caddy forwards it); host only, no port.
-        var currentHost = (Request.Headers["X-Forwarded-Host"].FirstOrDefault() ?? Request.Host.Value ?? "")
-            .Split(',')[0].Split(':')[0].Trim();
-
+        var (baseDomain, currentHost) = Hosts();
         Response.Cookies.Append(ForwardAuthTokens.CookieName(AuthConfig.Id),
             _tokens.Issue(AuthConfig.Id, user.Username, user.PasswordHash), new CookieOptions
             {
@@ -79,6 +97,36 @@ public class PortalModel : PageModel
 
         return Redirect(SafeRedirect(Rd, baseDomain, currentHost));
     }
+
+    /// <summary>
+    /// Signs out of the authentication: the forward-auth cookie is deleted with the Domain and Path it was issued with. The base domain may have
+    /// changed since, so the host-only cookie is deleted as well. Then the portal again (it shows the sign-in).
+    /// </summary>
+    public IActionResult OnPostSignOut()
+    {
+        var (baseDomain, currentHost) = Hosts();
+        var name = ForwardAuthTokens.CookieName(Auth);
+        var domain = CookieDomain(currentHost, baseDomain);
+        // Host-only first: deleting it would also drop an earlier deletion of the same name and path from the answer, whatever its domain.
+        foreach (var d in domain == null ? new string?[] { null } : [null, domain])
+            Response.Cookies.Delete(name, new CookieOptions
+            {
+                HttpOnly = true,
+                SameSite = SameSiteMode.Lax,
+                Secure = Request.IsHttpsClient(),
+                Path = "/",
+                Domain = d
+            });
+        return Redirect(PortalUrl(Auth));
+    }
+
+    /// <summary>The address of the portal of an authentication (relative: it is served on the host the visitor is on).</summary>
+    public static string PortalUrl(long authId) => $"/auth/portal?auth={authId}";
+
+    /// <summary>The configured base domain and the public host the browser used (Caddy forwards it); host only, no port.</summary>
+    private (string? BaseDomain, string CurrentHost) Hosts() =>
+        (_store.Settings.BaseDomain?.Trim(),
+         (Request.Headers["X-Forwarded-Host"].FirstOrDefault() ?? Request.Host.Value ?? "").Split(',')[0].Split(':')[0].Trim());
 
     /// <summary>Scope the forward-auth cookie so the browser sends it back on the
     /// protected host. Use the configured base domain only when the current host is

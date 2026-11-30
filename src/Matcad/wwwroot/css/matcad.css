@@ -8,32 +8,12 @@
 .mc-off td:not(.mat-table__cell-actions) { color: var(--mat-text-muted); }
 .mc-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--mat-space-1); }
 
-/* ---- The live request log of the dashboard ---- */
-.mc-log { display: flex; flex-direction: column; max-height: 22rem; overflow: auto; font-family: var(--mat-mono); font-size: var(--mat-fs-sm); }
-.mc-log__line { display: grid; grid-template-columns: 5.5rem 3rem 4rem minmax(0, 1fr) auto auto; gap: var(--mat-space-3); align-items: baseline; padding: var(--mat-space-1) 0; border-top: 1px solid var(--mat-border); }
-.mc-log__line:first-child { border-top: 0; }
-.mc-log__line > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mc-log__muted { color: var(--mat-text-muted); }
-.mc-log__st-2 { color: var(--mat-success-text); }
-.mc-log__st-3 { color: var(--mat-info-text); }
-.mc-log__st-4 { color: var(--mat-warning-text); }
-.mc-log__st-5 { color: var(--mat-danger-text); }
-.mc-log__empty { padding: var(--mat-space-3) 0; font-family: var(--mat-font); }
-.mc-log__status { margin-inline-start: auto; }
-@media (max-width: 600px) {
-  .mc-log__line { grid-template-columns: 4.5rem 2.5rem minmax(0, 1fr); }
-  .mc-log__line > :nth-child(3), .mc-log__line > :nth-child(5), .mc-log__line > :nth-child(6) { display: none; }
-}
-
-/* ---- Statistics: requests over time, and the status codes ---- */
+/* ---- Bars of a chart (statistics, dashboard): the height of a bar comes from data-mc-value (matcad.js) ---- */
 .mc-bars { display: flex; align-items: flex-end; gap: 2px; height: 11rem; }
 .mc-bars__bar { flex: 1 1 0; min-width: 2px; height: 100%; display: flex; align-items: flex-end; }
 .mc-bars__fill { width: 100%; height: var(--mc-value, 0%); background: var(--mat-accent); border-radius: var(--mat-radius-xs) var(--mat-radius-xs) 0 0; }
 .mc-bars__bar:hover .mc-bars__fill { background: var(--mat-accent-hover); }
 .mc-bars__axis { display: flex; justify-content: space-between; margin-top: var(--mat-space-2); color: var(--mat-text-muted); font-size: var(--mat-fs-xs); font-family: var(--mat-mono); }
-.mc-status { display: grid; grid-template-columns: 3rem minmax(0, 1fr) 5rem; gap: var(--mat-space-3); align-items: center; }
-.mc-status__name { font-weight: 600; }
-.mc-status__count { text-align: right; }
 
 /* ---- The login page of an authentication: its logo and title, and the preview in the editor ---- */
 .mc-brand { display: flex; align-items: center; justify-content: center; gap: var(--mat-space-3); flex-wrap: wrap; }
@@ -43,7 +23,6 @@
 .mc-brand__img[hidden] { display: none; }
 .mc-preview { padding: var(--mat-space-4); background: var(--mat-bg); border: 1px solid var(--mat-border); border-radius: var(--mat-radius-lg); }
 .mc-preview .mat-auth__card { width: 100%; padding: var(--mat-space-6) var(--mat-space-5); }
-.mat-auth__card.mc-wide { width: min(680px, 100%); }
 
 /* ---- The bar at the bottom while Matcad cannot be reached (matcad.js) ---- */
 .mc-conn { position: fixed; z-index: var(--mat-z-toast); inset-inline: 0; bottom: 0; display: flex; justify-content: center; padding: var(--mat-space-4) var(--mat-space-4) calc(var(--mat-space-4) + var(--mat-safe-bottom)); pointer-events: none; }
@@ -52,8 +31,175 @@
 .mc-conn > .mat-alert--warning { color: var(--mat-warning-text); }
 .mc-conn > .mat-alert--success { color: var(--mat-success-text); }
 
-/* ---- iOS zooms into a field whose type is smaller than 16 px: on a touch screen the fields take that size, so nothing jumps on focus
-   (pinch zoom stays available). The toolkit sets the height of a touch field, not its type. ---- */
-@media (pointer: coarse) {
-  .mat-input, .mat-select, .mat-textarea, .mat-picker__trigger { font-size: max(16px, 1rem); }
+/* ==== ui:shell ==== */
+/* The shell, the dashboard and the live log. */
+
+/* -- The Caddy state in the top bar for a user who may not open the settings: a state, not a button. -- */
+.mc-status-icon { cursor: default; }
+
+/* -- Dashboard: the link at the end of a card head, the empty states inside a card (shorter than a page's), the bars of the last day. -- */
+.mc-dash__more, .mc-livelog__open { margin-inline-start: auto; }
+.mc-dash__empty { padding-block: var(--mat-space-8); }
+.mc-spark { margin: 0; }
+.mc-bars.mc-bars--spark { display: flex; align-items: flex-end; gap: 3px; height: 5.5rem; }
+.mc-bars--spark .mc-bars__bar { display: flex; flex: 1 1 0; align-items: flex-end; min-width: 2px; height: 100%; background: var(--mat-surface-2); border-radius: var(--mat-radius-xs) var(--mat-radius-xs) 0 0; }
+.mc-bars--spark .mc-bars__fill { display: flex; flex-direction: column; width: 100%; height: var(--mc-value, 0%); overflow: hidden; background: var(--mat-accent); border-radius: var(--mat-radius-xs) var(--mat-radius-xs) 0 0; }
+.mc-spark__err { flex: none; width: 100%; height: var(--mc-value, 0%); background: var(--mat-danger); }
+.mc-spark__axis { display: flex; justify-content: space-between; margin-top: var(--mat-space-2); color: var(--mat-text-muted); font-size: var(--mat-fs-xs); }
+.mc-spark__caption { display: flex; flex-wrap: wrap; gap: var(--mat-space-1) var(--mat-space-5); margin-top: var(--mat-space-3); color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
+.mc-spark__caption strong { color: var(--mat-text); font-variant-numeric: tabular-nums; }
+.mc-spark__key { display: inline-flex; align-items: center; gap: var(--mat-space-2); }
+.mc-spark__swatch { width: .7rem; height: .7rem; border-radius: var(--mat-radius-xs); background: var(--mat-danger); }
+
+/* -- The live log (_LiveLog, js/live-log.js): the tools, then the lines in a grid of their own. In a narrow card a line takes two rows
+      (time, status, method, duration, client and country; then host and path), so nothing important is cut at 390 px. -- */
+.mc-livelog__tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-2); margin-bottom: var(--mat-space-3); }
+.mc-livelog__spacer { flex: 1 1 0; }
+.mc-livelog__search { flex: 1 1 14rem; max-width: 26rem; }
+.mc-livelog__credit { margin: var(--mat-space-3) 0 0; }
+
+.mc-log { container: mc-log / inline-size; max-height: 22rem; overflow: auto; overscroll-behavior: contain; font-family: var(--mat-mono); font-size: var(--mat-fs-sm); }
+.mc-log--full { max-height: none; height: clamp(18rem, calc(100dvh - 21rem), 64rem); }
+.mc-log__line { display: grid; grid-template-columns: 5.25rem 3.75rem minmax(0, 1fr) minmax(0, 1.4fr) 2.75rem 4.5rem minmax(0, 9rem); grid-template-areas: "time method host path status dur ip"; column-gap: var(--mat-space-3); align-items: baseline; padding: var(--mat-space-1) 0; border-top: 1px solid var(--mat-border); }
+.mc-log--cc .mc-log__line { grid-template-columns: 5.25rem 3.75rem minmax(0, 1fr) minmax(0, 1.4fr) 2.75rem 4.5rem minmax(0, 9rem) 3.5rem; grid-template-areas: "time method host path status dur ip cc"; }
+.mc-log__lines > .mc-log__line:first-child { border-top: 0; }
+.mc-log__line[hidden] { display: none; }
+.mc-log__line > span, .mc-log__url > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-log__time { grid-area: time; color: var(--mat-text-muted); }
+.mc-log__method { grid-area: method; }
+.mc-log__url { display: contents; }
+.mc-log__host { grid-area: host; }
+.mc-log__path { grid-area: path; }
+.mc-log__status { grid-area: status; font-weight: 600; }
+.mc-log__dur { grid-area: dur; color: var(--mat-text-muted); text-align: end; }
+.mc-log__ip { grid-area: ip; color: var(--mat-text-muted); }
+.mc-log__cc { grid-area: cc; display: none; color: var(--mat-text-muted); }
+.mc-log--cc .mc-log__cc { display: block; }
+.mc-log__st-2 { color: var(--mat-success-text); }
+.mc-log__st-3 { color: var(--mat-info-text); }
+.mc-log__st-4 { color: var(--mat-warning-text); }
+.mc-log__st-5 { color: var(--mat-danger-text); }
+.mc-log__head { position: sticky; top: 0; z-index: 1; padding-block: var(--mat-space-2); background: var(--mat-surface); border-top: 0; border-bottom: 1px solid var(--mat-border-strong); color: var(--mat-text-muted); font-family: var(--mat-font); font-size: var(--mat-fs-xs); font-weight: 600; }
+.mc-log__head > .mc-log__time { color: inherit; }
+.mc-log__head > .mc-log__status { font-weight: inherit; }
+.mc-log__empty { margin: 0; padding: var(--mat-space-3) 0; color: var(--mat-text-muted); font-family: var(--mat-font); }
+.mc-log__empty[hidden] { display: none; }
+
+@container mc-log (max-width: 40rem) {
+  .mc-log__line { grid-template-columns: 8ch 3ch 6ch minmax(0, 1fr); grid-template-areas: "time status method ip" "url url url url"; gap: 2px var(--mat-space-2); padding-block: var(--mat-space-2); }
+  .mc-log--cc .mc-log__line { grid-template-columns: 8ch 3ch 6ch minmax(0, 1fr) 2ch; grid-template-areas: "time status method ip cc" "url url url url url"; }
+  .mc-log__dur { display: none; }
+  .mc-log__url { display: flex; grid-area: url; min-width: 0; }
+  .mc-log__host { flex: 0 1 auto; max-width: 65%; }
+  .mc-log__path { flex: 1 1 0; }
+  .mc-log__ip { text-align: end; }
+  .mc-log__head { display: none; }
+  .mc-log__lines > .mc-log__line:first-child { padding-top: 0; }
 }
+/* (end of ui:shell) */
+
+
+/* ==== ui:statistics ==== */
+/* The statistics page. */
+
+/* The errors of a bar (data-mc-err: their share of it, --mc-err from matcad.js), stacked at its foot - in any .mc-bars. */
+.mc-bars__fill { display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
+.mc-bars__fill::after { content: ""; flex: none; height: var(--mc-err, 0%); background: var(--mat-danger); }
+.mc-bars__fill[data-mc-err]::after { min-height: 1px; }
+
+/* Requests over time: a bar per minute, hour or day (.mc-bars, its height in % of the busiest bar). The dashed line is the busiest bar, its
+   number above it. A bar tells nothing on hover: the numbers are in the caption and the table under it. */
+.mc-chart { display: flex; flex-direction: column; gap: var(--mat-space-1); min-width: 0; margin: 0; }
+.mc-chart__scale { color: var(--mat-text-muted); font-size: var(--mat-fs-xs); line-height: var(--mat-lh-tight); }
+.mc-chart__plot { overflow-x: auto; border-top: 1px dashed var(--mat-border-strong); border-bottom: 1px solid var(--mat-border-strong); }
+.mc-chart .mc-bars__bar:hover .mc-bars__fill { background: var(--mat-accent); }
+.mc-chart .mc-bars--tight { gap: 1px; }
+.mc-chart .mc-bars--dense { gap: 0; }
+.mc-chart .mc-bars--dense > .mc-bars__bar { min-width: 1px; }
+.mc-chart .mc-bars__axis { gap: var(--mat-space-2); }
+.mc-chart__caption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--mat-space-2) var(--mat-space-6); margin-top: var(--mat-space-2); color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
+.mc-chart__caption strong { color: var(--mat-text); }
+.mc-chart__facts, .mc-chart__keys { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-1) var(--mat-space-4); }
+.mc-chart__key { display: inline-flex; align-items: center; gap: var(--mat-space-2); }
+.mc-dot--requests { --mat-swatch: var(--mat-accent); }
+.mc-dot--errors { --mat-swatch: var(--mat-danger); }
+@media (max-width: 600px) { .mc-chart .mc-bars { height: 8rem; } }
+
+/* The status classes under their stacked meter: one tile per class (a link that filters by it) with its share of all requests in words and numbers. */
+.mc-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: var(--mat-space-2); margin: 0; padding: 0; list-style: none; }
+.mc-legend__item {
+  display: flex; flex-direction: column; gap: var(--mat-space-1); height: 100%; padding: var(--mat-space-2) var(--mat-space-3);
+  border: 1px solid transparent; border-radius: var(--mat-radius); color: var(--mat-text); text-decoration: none;
+}
+a.mc-legend__item:hover { background: var(--mat-surface-2); text-decoration: none; }
+.mc-legend__item[aria-current] { background: var(--mat-accent-soft); border-color: var(--mat-accent); }
+.mc-legend__head { display: flex; align-items: center; gap: var(--mat-space-2); min-width: 0; }
+.mc-legend__words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--mat-fs-sm); }
+.mc-legend__nums { display: flex; align-items: baseline; gap: var(--mat-space-3); }
+.mc-legend__count { font-weight: 600; }
+.mc-legend__share { color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
+/* on a phone one class per line: the name at the start, the numbers at the end */
+@media (max-width: 600px) {
+  .mc-legend { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .mc-legend__item { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--mat-space-3); min-height: var(--mat-control-h); padding-block: var(--mat-space-1); }
+}
+
+/* The share of a top host, path, client or country: a small meter and the number. */
+.mc-share { display: flex; align-items: center; justify-content: flex-end; gap: var(--mat-space-2); }
+.mc-share > .mat-meter { flex: none; width: 5rem; }
+.mc-share__pct { min-width: 4.25rem; text-align: right; }
+@media (max-width: 720px) { .mc-share__pct { min-width: 0; } }
+
+/* The ways out of "Nothing matches", side by side under its text. */
+.mc-empty__actions { justify-content: center; }
+/* (end of ui:statistics) */
+
+
+/* ==== ui:routes ==== */
+/* The routes list and the route editor. */
+
+/* ---- The target of a route in the list: a second line for what belongs to it (the other upstreams, the health check, the HTTP side of a passthrough) ---- */
+.mc-route__line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-1) var(--mat-space-2); }
+.mc-route__more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-1) var(--mat-space-2); margin-top: var(--mat-space-1); }
+.mc-route__redirect { display: flex; align-items: baseline; gap: var(--mat-space-2); min-width: 0; }
+.mc-route__redirect > .mat-icon { flex: none; align-self: center; color: var(--mat-text-muted); }
+.mc-route__redirect > span { min-width: 0; overflow-wrap: anywhere; }
+
+/* ---- An editable table of the route editor (paths, headers): while it has no row, a short line says what that means instead of an empty table ---- */
+.mc-rows__empty { margin: 0; color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
+.mc-rows:not(:has(tbody > tr)) > .mat-table-wrap { display: none; }
+.mc-rows:has(tbody > tr) > .mc-rows__empty { display: none; }
+/* The row a refused save is about: its first field in the colour of the error (the message stands under the table) */
+.mc-rows .mat-input[aria-invalid="true"] { border-color: var(--mat-danger); }
+
+/* ---- A route Matcad closes (fail closed, 503): the pill in a word, why under it in full ---- */
+.mc-route__closed { display: flex; flex-direction: column; align-items: flex-start; gap: var(--mat-space-1); min-width: min(12rem, 100%); }
+.mc-route__why { color: var(--mat-text-muted); font-size: var(--mat-fs-sm); overflow-wrap: break-word; }
+/* (end of ui:routes) */
+
+
+/* ==== ui:settings ==== */
+/* Settings, users and the setup wizard. */
+/* A host or an address in a table cell: it breaks only where it would not fit, so the column is as wide as the name (mat-text-break would make it as
+   narrow as one letter and split every name). */
+.mc-wrap { overflow-wrap: break-word; }
+/* (end of ui:settings) */
+
+
+/* ==== ui:pages ==== */
+/* Authentications, certificates, DNS providers, the audit log, account, sign-in and portal. */
+
+/* The state of a certificate: the pill says it in a word, the error of the check stands under it in full. */
+.mc-cert-state { display: flex; flex-direction: column; align-items: flex-start; gap: var(--mat-space-1); min-width: min(14rem, 100%); }
+/* The hosts a certificate covers: the column keeps room for a usual name (24 characters of the mono font) next to a long subject, and a longer
+   name breaks only after a dot (the <wbr> of HostText.Breakable); break-word is the last resort for one label longer than the cell. */
+.mc-hosts > li { min-width: 24ch; overflow-wrap: break-word; }
+
+/* "or" between the local sign-in and the one through MatIdentity: a line on each side. */
+.mc-or { display: flex; align-items: center; gap: var(--mat-space-3); color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
+.mc-or::before, .mc-or::after { content: ""; flex: 1 1 0; border-top: 1px solid var(--mat-border); }
+
+/* The login portal of a browser that is signed in already: who it is, then the way out. */
+.mc-session { display: flex; align-items: center; gap: var(--mat-space-3); padding: var(--mat-space-3) var(--mat-space-4); background: var(--mat-surface-2); border: 1px solid var(--mat-border); border-radius: var(--mat-radius); min-width: 0; }
+.mc-session__text { display: flex; flex-direction: column; min-width: 0; }
+/* (end of ui:pages) */

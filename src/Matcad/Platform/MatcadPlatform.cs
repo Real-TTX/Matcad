@@ -18,7 +18,8 @@ public sealed class MatcadPlatform(
     CaddyService caddy,
     ProxyMonitor monitor,
     AuthService auth,
-    ILogger<MatcadPlatform> log) : IMatPlatformState, IMatPlatformConfiguration, IMatPlatformActions, IMatPlatformHealth
+    ILogger<MatcadPlatform> log,
+    GeoIpDatabase geo) : IMatPlatformState, IMatPlatformConfiguration, IMatPlatformActions, IMatPlatformHealth
 {
     /// <summary>The id of Matcad in the platform (MatDesign AppRegistry) and the default client id in MatIdentity.</summary>
     public const string AppId = Ui.App.Id;
@@ -125,6 +126,10 @@ public sealed class MatcadPlatform(
 
         var checks = new List<MatHealthCheck> { new("database", "ok") };
 
+        // A config file that could not be read: Matcad runs, but sends nothing to Caddy and refuses changes to it.
+        if (store.FailureSummary() is { } failed)
+            checks.Add(new MatHealthCheck("config", "degraded", failed));
+
         // Matcad works without Caddy (it pushes the config when Caddy is back): degraded, never down, so Docker does not restart it.
         if (monitor.CaddyReachable == false)
             checks.Add(new MatHealthCheck("caddy", "degraded", call.T("Die Admin-API von Caddy antwortet nicht.", "Caddy's admin API does not answer.")));
@@ -135,6 +140,19 @@ public sealed class MatcadPlatform(
 
         if (await auth.CountAdmins(ct) == 0)
             checks.Add(new MatHealthCheck("administrators", "degraded", call.T("Kein Administrator.", "No administrator.")));
+
+        // The routes with a country rule answer 503 while the GeoIP database is missing or Caddy refused the rules: degraded, the rest is served.
+        if (geo.RulesInEffect)
+        {
+            if (geo.FilePath == null)
+                checks.Add(new MatHealthCheck("geoip", "degraded", call.T("Die GeoIP-Datenbank fehlt: Routen mit Länderregel antworten 503.",
+                    "The GeoIP database is missing: routes with a country rule answer 503.")));
+            else if (geo.Refusal != null)
+                checks.Add(new MatHealthCheck("geoip", "degraded", call.T("Caddy hat die Länderregeln abgelehnt: Routen mit Länderregel antworten 503.",
+                    "Caddy refused the country rules: routes with a country rule answer 503.")));
+            else
+                checks.Add(new MatHealthCheck("geoip", "ok"));
+        }
 
         return checks;
     }
@@ -153,7 +171,10 @@ public sealed class MatcadPlatform(
         return new Dictionary<string, MatStateValue>
         {
             ["routes"] = new(s.Routes, Text: s.RoutesDisabled > 0 ? call.T($"{s.RoutesDisabled} ausgeschaltet", $"{s.RoutesDisabled} disabled") : null),
-            ["upstreamErrors"] = new(s.UpstreamErrorHosts, s.UpstreamErrorHosts > 0 ? "warn" : "ok"),
+            // With both logs off Caddy writes no access log: not known, rather than a reassuring 0.
+            ["upstreamErrors"] = s.UpstreamErrorHosts is { } failing
+                ? new(failing, failing > 0 ? "warn" : "ok")
+                : new(null, null, call.T("Anfragelog aus", "Request log off")),
             ["certificates"] = new(s.Certificates),
             ["certificateExpiry"] = new(s.SoonestExpiry, expiryLevel,
                 s.CertificatesChecked ? null : call.T("Noch nicht geprüft", "Not checked yet")),
@@ -206,10 +227,13 @@ public sealed class MatcadPlatform(
                 changes[key] = key is "baseDomain" or "matcadHost" ? text.ToLowerInvariant() : text;
         }
 
-        // Nothing is saved when one value is wrong.
+        // Nothing is saved when one value is wrong, nor over a settings.json that could not be read at the start (its values are not in memory).
         if (errors.Count > 0) return errors;
+        if (store.FailureOf(ConfigStore.SettingsFile) is { } failed)
+            return changes.Keys.ToDictionary(k => k, _ => failed.Message);
 
-        var s = store.Settings;
+        // A copy: the stored settings are read by other requests meanwhile, and stay as they are when the save fails.
+        var s = store.Settings.Clone();
         foreach (var (key, text) in changes)
         {
             switch (key)
@@ -223,7 +247,8 @@ public sealed class MatcadPlatform(
 
         store.SaveSettings(s);
         log.LogInformation("Settings {Keys} changed through the platform API by {Caller}", string.Join(", ", values.Keys), call.Caller);
-        var (ok, error) = await caddy.ApplyAsync(ct);
+        // Saved: Caddy gets it even when the caller hangs up (like a binding), or it would keep the old config until some other change.
+        var (ok, error) = await caddy.ApplyAsync(CancellationToken.None);
         if (!ok) log.LogWarning("Caddy did not take the config after the platform change: {Error}", error);
         return errors;
     }

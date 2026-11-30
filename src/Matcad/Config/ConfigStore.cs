@@ -10,12 +10,24 @@ namespace Matcad.Config;
 ///
 /// The lists are immutable snapshots: a change builds a new list and swaps it in, so a page, the Caddy
 /// config generator and the Docker poller can read at the same time without seeing a half-done change.
+///
+/// A file that cannot be read (broken JSON, an empty entry) reads as empty, but it is not lost: a copy is kept as
+/// <c>&lt;name&gt;.corrupt-&lt;yyyyMMddHHmmss&gt;</c> (UTC), the file is marked as failed (<see cref="Failures"/>), every change to it is refused
+/// (<see cref="ConfigFileFailedException"/>) and nothing goes to Caddy until it is fixed and Matcad restarted - or a backup is restored. An unreadable
+/// sequences.json (the id counters only) refuses new items but still lets the config reach Caddy (<see cref="ConfigFailureSummary"/>).
 /// </summary>
 public class ConfigStore
 {
+    public const string SettingsFile = "settings.json";
+    public const string ProvidersFile = "providers.json";
+    public const string RoutesFile = "routes.json";
+    public const string AuthenticationsFile = "authentications.json";
+    public const string SequencesFile = "sequences.json";
+
     private readonly string _dir;
     private readonly ILogger<ConfigStore> _log;
     private readonly object _lock = new();
+    private readonly Dictionary<string, ConfigFileFailure> _failures = new(StringComparer.Ordinal);
 
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
@@ -38,51 +50,139 @@ public class ConfigStore
 
     private string Path(string name) => System.IO.Path.Combine(_dir, name);
 
-    public IReadOnlyList<ProviderConfig> Providers { get { lock (_lock) return _providers ??= Load<ProviderConfig>("providers.json"); } }
-    public IReadOnlyList<RouteConfig> Routes { get { lock (_lock) return _routes ??= Load<RouteConfig>("routes.json"); } }
-    public IReadOnlyList<AuthenticationConfig> Authentications { get { lock (_lock) return _authentications ??= Load<AuthenticationConfig>("authentications.json"); } }
+    public IReadOnlyList<ProviderConfig> Providers { get { lock (_lock) return _providers ??= Load<ProviderConfig>(ProvidersFile); } }
+    public IReadOnlyList<RouteConfig> Routes { get { lock (_lock) return _routes ??= Load<RouteConfig>(RoutesFile); } }
+    public IReadOnlyList<AuthenticationConfig> Authentications { get { lock (_lock) return _authentications ??= Load<AuthenticationConfig>(AuthenticationsFile); } }
 
-    public MatcadSettings Settings
+    /// <summary>The settings. Read them freely; to change them, change a <see cref="MatcadSettings.Clone"/> and save that (<see cref="SaveSettings"/>).</summary>
+    public MatcadSettings Settings { get { lock (_lock) return _settings ??= LoadSettings(); } }
+
+    /// <summary>The config files that could not be read (empty when all is well).</summary>
+    public IReadOnlyList<ConfigFileFailure> Failures
     {
         get
         {
             lock (_lock)
             {
-                if (_settings != null) return _settings;
-                var path = Path("settings.json");
-                if (File.Exists(path))
-                {
-                    try { _settings = JsonSerializer.Deserialize<MatcadSettings>(File.ReadAllText(path), JsonOpts); }
-                    catch (Exception ex) { _log.LogError(ex, "Failed to read settings.json"); }
-                }
-                return _settings ??= new MatcadSettings();
+                LoadAll();
+                return _failures.Values.OrderBy(f => f.File, StringComparer.Ordinal).ToList();
             }
         }
     }
 
+    /// <summary>The failure of one file, or null when it was read.</summary>
+    public ConfigFileFailure? FailureOf(string file)
+    {
+        lock (_lock)
+        {
+            LoadAll();
+            return _failures.GetValueOrDefault(file);
+        }
+    }
+
+    /// <summary>What is wrong, for a message or a health check; null when every file was read.</summary>
+    public string? FailureSummary() => Summary(Failures);
+
+    /// <summary>
+    /// What is wrong with the files the Caddy config is built from (settings, providers, routes, authentications), for the pushes; null when they
+    /// were read. A failed sequences.json is left out: the config does not depend on it, so the routes still reach Caddy (a restarted Caddy gets
+    /// them again), while new items stay refused because their ids could repeat deleted ones.
+    /// </summary>
+    public string? ConfigFailureSummary() => Summary(Failures.Where(f => f.File != SequencesFile).ToList());
+
+    private static string? Summary(IReadOnlyList<ConfigFileFailure> failures) =>
+        failures.Count == 0 ? null : string.Join(" ", failures.Select(f => f.Message));
+
     // --- Reading and writing the files ---
 
-    private List<T> Load<T>(string file)
+    // Under _lock: every file read once, so a broken one is known before anything is pushed or written.
+    private void LoadAll()
+    {
+        _settings ??= LoadSettings();
+        _providers ??= Load<ProviderConfig>(ProvidersFile);
+        _routes ??= Load<RouteConfig>(RoutesFile);
+        _authentications ??= Load<AuthenticationConfig>(AuthenticationsFile);
+        _sequences ??= LoadSequences();
+    }
+
+    private MatcadSettings LoadSettings()
+    {
+        var path = Path(SettingsFile);
+        if (!File.Exists(path)) return new MatcadSettings();
+        try
+        {
+            return JsonSerializer.Deserialize<MatcadSettings>(File.ReadAllText(path), JsonOpts) ?? throw new JsonException("The file holds no settings.");
+        }
+        catch (Exception ex)
+        {
+            Fail(SettingsFile, ex);
+            return new MatcadSettings();
+        }
+    }
+
+    private List<T> Load<T>(string file) where T : class
     {
         var path = Path(file);
         if (!File.Exists(path)) return new List<T>();
         try
         {
-            return JsonSerializer.Deserialize<List<T>>(File.ReadAllText(path), JsonOpts) ?? new List<T>();
+            var list = JsonSerializer.Deserialize<List<T>>(File.ReadAllText(path), JsonOpts) ?? new List<T>();
+            // An empty entry would break every page and the generator: the file is as unusable as broken JSON.
+            if (list.Any(x => x is null)) throw new JsonException("The list has an empty entry (null).");
+            return list;
         }
         catch (Exception ex)
         {
-            _log.LogError(ex, "Failed to read config {File}", file);
+            Fail(file, ex);
             return new List<T>();
         }
     }
 
-    /// <summary>Writes next to the target first and then swaps, so a crash never leaves a half-written file.</summary>
+    // Under _lock. Keeps a copy of the file and marks it, so nothing writes over it.
+    private void Fail(string file, Exception ex)
+    {
+        var path = Path(file);
+        string? copy = $"{path}.corrupt-{DateTime.UtcNow:yyyyMMddHHmmss}";
+        try
+        {
+            if (!File.Exists(copy)) File.Copy(path, copy);
+        }
+        catch (Exception copyError) when (copyError is IOException or UnauthorizedAccessException)
+        {
+            _log.LogError(copyError, "Could not keep a copy of {File}", file);
+            copy = null;
+        }
+        var copyName = copy == null ? null : System.IO.Path.GetFileName(copy);
+        var kept = copyName == null ? "" : $" (a copy is kept as {copyName})";
+        // The id counters do not feed the Caddy config: only new items wait for the file (their ids could repeat deleted ones).
+        var message = file == SequencesFile
+            ? $"{file} could not be read{kept}: new routes, DNS providers and authentications are refused until the file is fixed and Matcad is " +
+              "restarted, or a backup is restored. The existing routes still reach Caddy."
+            : $"{file} could not be read{kept}: nothing is sent to Caddy and changes to it are refused until the file is fixed and Matcad is " +
+              "restarted, or a backup is restored.";
+        _failures[file] = new ConfigFileFailure(file, copyName, message);
+        _log.LogError(ex, "Could not read the config file {File}. {Message}", file, message);
+    }
+
+    // Under _lock, before a file is written.
+    private void EnsureWritable(string file)
+    {
+        if (_failures.TryGetValue(file, out var failure)) throw new ConfigFileFailedException(failure);
+    }
+
+    /// <summary>
+    /// Writes next to the target first and then swaps, so a crash never leaves a half-written file. The new file is on the disk before the swap
+    /// (write-through and flushed): after a power cut the file is the old one or the new one, never an empty one.
+    /// </summary>
     private void Write<T>(string file, T content)
     {
         var path = Path(file);
         var temp = path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(content, JsonOpts));
+        using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+        {
+            JsonSerializer.Serialize(stream, content, JsonOpts);
+            stream.Flush(flushToDisk: true);
+        }
         File.Move(temp, path, overwrite: true);
     }
 
@@ -107,7 +207,9 @@ public class ConfigStore
     {
         lock (_lock)
         {
-            Write("settings.json", settings);
+            _settings ??= LoadSettings(); // a broken file is found before it would be written over
+            EnsureWritable(SettingsFile);
+            Write(SettingsFile, settings);
             _settings = settings;
         }
         Raise("Settings", "changed", "settings");
@@ -115,8 +217,8 @@ public class ConfigStore
 
     // --- Mutations: assign Id, stamp audit fields, persist. ---
 
-    public void UpsertProvider(ProviderConfig p, long? userId) => Upsert("providers", "providers.json", ref _providers, p, userId);
-    public void UpsertRoute(RouteConfig r, long? userId) => Upsert("routes", "routes.json", ref _routes, r, userId);
+    public void UpsertProvider(ProviderConfig p, long? userId) => Upsert("providers", ProvidersFile, ref _providers, p, userId);
+    public void UpsertRoute(RouteConfig r, long? userId) => Upsert("routes", RoutesFile, ref _routes, r, userId);
 
     /// <summary>
     /// Saves a route unless another route already has its host (or, for a port binding, its port). With
@@ -154,20 +256,22 @@ public class ConfigStore
             return route.Id != 0 ? Routes.FirstOrDefault(r => r.Id == route.Id) : RouteWithSameTarget(route);
     }
 
-    public void UpsertAuthentication(AuthenticationConfig a, long? userId) => Upsert("authentications", "authentications.json", ref _authentications, a, userId);
+    public void UpsertAuthentication(AuthenticationConfig a, long? userId) => Upsert("authentications", AuthenticationsFile, ref _authentications, a, userId);
 
-    public void DeleteProvider(long id) => Remove("providers.json", ref _providers, id);
-    public void DeleteAuthentication(long id) => Remove("authentications.json", ref _authentications, id);
+    public void DeleteProvider(long id) => Remove(ProvidersFile, ref _providers, id);
+    public void DeleteAuthentication(long id) => Remove(AuthenticationsFile, ref _authentications, id);
     // The route tree is derived from host names, so no re-parenting is needed.
-    public void DeleteRoute(long id) => Remove("routes.json", ref _routes, id);
+    public void DeleteRoute(long id) => Remove(RoutesFile, ref _routes, id);
 
     private void Upsert<T>(string key, string file, ref IReadOnlyList<T>? field, T item, long? userId) where T : ConfigEntity
     {
         bool created;
         lock (_lock)
         {
-            created = item.Id == 0 || (field ??= Load<T>(file)).All(x => x.Id != item.Id);
-            var list = new List<T>(field ??= Load<T>(file));
+            field ??= Load<T>(file);
+            EnsureWritable(file);
+            created = item.Id == 0 || field.All(x => x.Id != item.Id);
+            var list = new List<T>(field);
             var now = DateTime.UtcNow;
             if (item.Id == 0)
             {
@@ -207,6 +311,7 @@ public class ConfigStore
         lock (_lock)
         {
             var list = new List<T>(field ??= Load<T>(file));
+            EnsureWritable(file);
             removed = list.FirstOrDefault(x => x.Id == id);
             if (removed == null) return;
             list.Remove(removed);
@@ -222,46 +327,52 @@ public class ConfigStore
 
     private Dictionary<string, long> LoadSequences()
     {
-        var path = Path("sequences.json");
+        var path = Path(SequencesFile);
         if (File.Exists(path))
         {
             try { return JsonSerializer.Deserialize<Dictionary<string, long>>(File.ReadAllText(path), JsonOpts) ?? new(); }
-            catch (Exception ex) { _log.LogError(ex, "Failed to read sequences.json"); }
+            catch (Exception ex) { Fail(SequencesFile, ex); }
         }
         return new();
     }
 
     private long NextId<T>(string key, IEnumerable<T> items) where T : ConfigEntity
     {
+        var sequences = Sequences;
+        EnsureWritable(SequencesFile);
         var current = items.Any() ? items.Max(x => x.Id) : 0;
-        var highWater = Sequences.TryGetValue(key, out var v) ? v : 0;
+        var highWater = sequences.TryGetValue(key, out var v) ? v : 0;
         var next = Math.Max(current, highWater) + 1;
-        Sequences[key] = next;
-        Write("sequences.json", Sequences);
+        sequences[key] = next;
+        Write(SequencesFile, sequences);
         return next;
     }
 
     /// <summary>Snapshot of the ID sequences (for backup).</summary>
     public Dictionary<string, long> SequenceSnapshot() { lock (_lock) return new Dictionary<string, long>(Sequences); }
 
-    /// <summary>Replaces all config from a backup and persists it.</summary>
+    /// <summary>Replaces all config from a backup and persists it. A file that could not be read is replaced as well (its copy stays): restoring a
+    /// backup is how an administrator gets past a broken file without editing it.</summary>
     public void ImportConfig(MatcadSettings settings, List<ProviderConfig> providers,
         List<RouteConfig> routes, List<AuthenticationConfig> authentications, Dictionary<string, long>? sequences)
     {
         lock (_lock)
         {
-            Write("settings.json", settings);
+            LoadAll(); // a broken file is marked (and copied) before it is replaced
+            Write(SettingsFile, settings);
             _settings = settings;
-            Write("providers.json", providers);
+            Write(ProvidersFile, providers);
             _providers = providers;
-            Write("routes.json", routes);
+            Write(RoutesFile, routes);
             _routes = routes;
-            Write("authentications.json", authentications);
+            Write(AuthenticationsFile, authentications);
             _authentications = authentications;
+            foreach (var file in new[] { SettingsFile, ProvidersFile, RoutesFile, AuthenticationsFile }) _failures.Remove(file);
             if (sequences != null)
             {
-                Write("sequences.json", sequences);
+                Write(SequencesFile, sequences);
                 _sequences = sequences;
+                _failures.Remove(SequencesFile);
             }
         }
         Raise("Backup", "restored", $"{providers.Count} providers, {routes.Count} routes, {authentications.Count} authentications");

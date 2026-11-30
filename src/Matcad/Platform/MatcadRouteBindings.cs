@@ -34,7 +34,17 @@ public sealed class MatcadRouteBindings(
         ArgumentNullException.ThrowIfNull(request);
         var input = new RouteBindInput(request.Consumer.Id, request.Consumer.Name, request.Param("host", ""), request.Consumer.InternalUrl, request.ManagedBy,
             request.Param("port", ""), request.Param("publicHost", ""));
-        var (route, refusal) = RouteBindings.Bind(store, input, Language(), time.GetUtcNow().UtcDateTime);
+        RouteConfig? route;
+        RouteBindRefusal? refusal;
+        try
+        {
+            (route, refusal) = RouteBindings.Bind(store, input, Language(), time.GetUtcNow().UtcDateTime, caddy.AdminPorts);
+        }
+        catch (ConfigFileFailedException failed)
+        {
+            // routes.json could not be read at the start: nothing is written over it (a conflict, not a wrong request).
+            throw new MatBindingRefusedException("", failed.Message, conflict: true);
+        }
         if (refusal != null)
         {
             log.LogInformation("The route of {Consumer} was refused ({ManagedBy}): {Reason}", request.Consumer.Id, request.ManagedBy, refusal.Message);
@@ -54,7 +64,13 @@ public sealed class MatcadRouteBindings(
 
     public async Task<bool> UnbindAsync(string consumer, string? managedBy, CancellationToken ct)
     {
-        if (!RouteBindings.Unbind(store, consumer, managedBy))
+        // routes.json could not be read: the list in memory is empty, so "no such binding" (404) would tell the broker the route is gone while it
+        // is still in the file. The refusal goes to ConfigFailureMiddleware (409 with the reason); MatPlatform's DELETE knows no refusal of its own.
+        if (store.FailureOf(ConfigStore.RoutesFile) is { } failure)
+            throw new ConfigFileFailedException(failure);
+
+        var removed = RouteBindings.Unbind(store, consumer, managedBy);
+        if (!removed)
             return false;
 
         log.LogInformation("The route of {Consumer} was removed ({ManagedBy})", consumer, managedBy ?? "any");

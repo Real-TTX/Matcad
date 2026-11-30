@@ -61,11 +61,12 @@ public sealed class LogIngestTests : IDisposable
         Assert.NotNull(parsed);
         var (row, dto) = parsed.Value;
         Assert.Equal("app.example.com", row.Host);
-        Assert.Equal("/x?y=1", row.Path);
+        Assert.Equal("/x", row.Path); // the query string is never stored (tokens live there)
         Assert.Equal(404, row.Status);
         Assert.Equal("203.0.113.9", row.RemoteIp);
         Assert.Equal(4, row.DurationMs, precision: 3);
-        Assert.Equal(row.Timestamp, dto.Timestamp);
+        Assert.Equal(1_760_000_000_500, row.Timestamp);
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(row.Timestamp).UtcDateTime, dto.Timestamp);
     }
 
     [Theory]
@@ -161,8 +162,8 @@ public sealed class LogIngestTests : IDisposable
         using (var db = _database.CreateContext())
         {
             for (var i = 0; i < 10; i++)
-                db.RequestLogs.Add(new RequestLog { Host = "h", Path = "/" + i, Timestamp = DateTime.UtcNow.AddMinutes(-i), CreateDate = DateTime.UtcNow });
-            db.RequestLogs.Add(new RequestLog { Host = "h", Path = "/ancient", Timestamp = DateTime.UtcNow.AddDays(-90), CreateDate = DateTime.UtcNow });
+                db.RequestLogs.Add(new RequestLog { Host = "h", Path = "/" + i, Timestamp = DateTimeOffset.UtcNow.AddMinutes(-i).ToUnixTimeMilliseconds() });
+            db.RequestLogs.Add(new RequestLog { Host = "h", Path = "/ancient", Timestamp = DateTimeOffset.UtcNow.AddDays(-90).ToUnixTimeMilliseconds() });
             await db.SaveChangesAsync();
         }
         var cfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>

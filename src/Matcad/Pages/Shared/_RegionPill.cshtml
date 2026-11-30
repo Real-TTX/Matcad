@@ -1,0 +1,22 @@
+@model RouteConfig
+@inject ConfigStore Store
+@inject Matcad.Services.GeoIpDatabase Geo
+@*
+    The country rule of a route in a list (its own, or the default of the settings), as a visible tag: "Only AT, DE", "All but CN". While the GeoIP
+    database is not available the route answers 503, and the tag becomes a warning that says so.
+*@
+@{
+    var region = RouteGuards.EffectiveRegion(Model, Store.Settings);
+}
+@if (region != null)
+{
+    var text = RouteUi.CountryTag(region) + (RouteGuards.InheritsRegion(Model) ? " (default)" : "");
+    if (Geo.CaddyPath == null)
+    {
+        <span class="mat-pill mat-pill--warn mat-pill--plain" title="The route answers 503 until the GeoIP database is loaded (Settings, Region).">@Ui.Icon("globe")@text: no GeoIP database</span>
+    }
+    else
+    {
+        <span class="mat-tag">@Ui.Icon("globe")@text</span>
+    }
+}

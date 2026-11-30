@@ -7,6 +7,11 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace Matcad.Pages.Settings;
 
+/// <summary>
+/// The settings, one tab per address (<c>?tab=</c>; the tabs are links): only the tab that is shown is drawn and only its data is loaded, so
+/// General never waits for Caddy. A form that is refused comes back with what was typed and the reasons at the fields (nothing is saved);
+/// a form that is saved goes back to its tab. A field a form does not send keeps the stored value.
+/// </summary>
 public class IndexModel : PageModel
 {
     private readonly ConfigStore _store;
@@ -14,14 +19,30 @@ public class IndexModel : PageModel
     private readonly AuthService _auth;
     private readonly DockerService _docker;
     private readonly DockerRouteCache _dockerRoutes;
+    private readonly RequestLogQueries _requestLog;
+    private readonly AuditLog _audit;
+    private readonly ProxyMonitor _monitor;
+    private readonly IConfiguration _cfg;
 
-    public IndexModel(ConfigStore store, CaddyService caddy, AuthService auth,
-        DockerService docker, DockerRouteCache dockerRoutes)
+    public IndexModel(ConfigStore store, CaddyService caddy, AuthService auth, DockerService docker, DockerRouteCache dockerRoutes,
+        RequestLogQueries requestLog, AuditLog audit, ProxyMonitor monitor, IConfiguration cfg)
     {
         _store = store; _caddy = caddy; _auth = auth; _docker = docker; _dockerRoutes = dockerRoutes;
+        _requestLog = requestLog; _audit = audit; _monitor = monitor; _cfg = cfg;
     }
 
-    /// <summary>The tab to open: after a save the page shows the tab it was saved from.</summary>
+    /// <summary>The tabs in their order: the value of <c>?tab=</c>, the title and the icon.</summary>
+    public static readonly IReadOnlyList<(string Id, string Title, string Icon)> TabList =
+    [
+        ("general", "General", "settings"),
+        ("caddy", "Caddy", "server"),
+        ("logs", "Logs", "activity"),
+        ("region", "Region", "globe"),
+        ("docker", "Docker", "whale"),
+        ("backup", "Backup", "archive"),
+    ];
+
+    /// <summary>The tab that is shown; after a save the page shows the tab it was saved from.</summary>
     [BindProperty(SupportsGet = true)] public string Tab { get; set; } = "general";
 
     [BindProperty] public string BaseDomain { get; set; } = "";
@@ -29,8 +50,11 @@ public class IndexModel : PageModel
     [BindProperty] public bool SystemRouteEnabled { get; set; } = true;
     [BindProperty] public string PortalMode { get; set; } = "inline";
     [BindProperty] public string AuthPortalUrl { get; set; } = "";
-    [BindProperty] public int LogRetentionDays { get; set; } = 30;
-    [BindProperty] public long LogRetentionMaxRows { get; set; } = 1_000_000;
+    // Nullable: a form that does not send them keeps the stored values instead of the defaults.
+    [BindProperty] public int? LogRetentionDays { get; set; }
+    [BindProperty] public long? LogRetentionMaxRows { get; set; }
+    [BindProperty] public bool RequestLogEnabled { get; set; } = true;
+    [BindProperty] public bool LiveLogEnabled { get; set; } = true;
     [BindProperty] public string CaddyAdminUrl { get; set; } = "";
     [BindProperty] public string AcmeEmail { get; set; } = "";
     [BindProperty] public int AcmePropagationDelaySeconds { get; set; }
@@ -45,121 +69,297 @@ public class IndexModel : PageModel
     [BindProperty] public string DockerBaseDomain { get; set; } = "";
     [BindProperty] public bool DockerRequireLabel { get; set; } = true;
 
-    private static readonly string[] Tabs = ["general", "users", "docker", "caddy", "system"];
+    // --- Region: the default country rule ("off", "allow" or "block", the codes as typed) and the countries in the log.
+    [BindProperty] public string? DefaultRegionMode { get; set; } = RegionModes.Off;
+    [BindProperty] public string? DefaultRegionCountriesText { get; set; }
+    [BindProperty] public bool DefaultRegionAllowPrivate { get; set; } = true;
+    [BindProperty] public bool LogCountries { get; set; }
 
     private const long MaxBackupBytes = 20 * 1024 * 1024;
 
     [BindProperty] public IFormFile? BackupFile { get; set; }
 
-    public List<User> Users { get; private set; } = new();
-    public string? CaddyStatus { get; private set; }
+    // --- What the tab shows besides its form (loaded for that tab only).
+
+    /// <summary>How many requests are stored (Logs; also for the question before they are deleted).</summary>
+    public int StoredRequests { get; private set; }
+
+    /// <summary>The size of the database file with its write-ahead log (Logs); null when it cannot be read.</summary>
+    public long? DatabaseBytes { get; private set; }
+
+    /// <summary>Whether Caddy's admin API answered at the last check of the monitor (every 10 s); null = not checked yet.</summary>
+    public bool? CaddyReachable => _monitor.CaddyReachable;
+
+    /// <summary>The address Matcad really uses (the field, else the configuration, else http://caddy:2019).</summary>
+    public string AdminUrlInUse => _caddy.AdminUrl;
+
+    /// <summary>The last push of the configuration to Caddy; null = none since the start.</summary>
+    public CaddyApplyResult? LastPush => _caddy.LastApply;
+
+    /// <summary>The configuration Matcad generates (Caddy tab, secrets hidden).</summary>
     public string CaddyConfigJson { get; private set; } = "";
-    /// <summary>The config actually running in Caddy (fetched via admin API).</summary>
-    public string CaddyLiveJson { get; private set; } = "";
+
+    /// <summary>The configuration running in Caddy (Caddy tab, secrets hidden); null when Caddy did not answer.</summary>
+    public string? CaddyLiveJson { get; private set; }
+
     public IReadOnlyList<RouteConfig> DockerDiscovered => _dockerRoutes.Routes;
     public IReadOnlyList<DockerContainerInfo> DockerContainers => _docker.Containers;
     public string? DockerError => _docker.LastError;
 
+    /// <summary>Whether Docker discovery is on as saved (the empty state of the containers follows the stored switch, not one that was just refused).</summary>
+    public bool DockerOn => _store.Settings.Docker.Enabled;
+
+    /// <summary>Routes with a country rule of their own: the default does not apply to them.</summary>
+    public int RoutesWithOwnRule => _store.Routes.Count(r => r.Region?.Mode is RegionModes.Allow or RegionModes.Block);
+
     public async Task<IActionResult> OnGetAsync()
     {
-        // The certificates were a tab here once; links (and the platform button of older Mattiverse versions) still point there.
-        if (Tab == "certificates") return RedirectToPage("/Certificates/Index");
-        if (!Tabs.Contains(Tab)) Tab = "general";
-        Load();
-        Users = await _auth.ListUsers();
-        CaddyConfigJson = SecretRedaction.Redact(_caddy.BuildJson());
-        var running = await _caddy.GetRunningConfigAsync();
-        CaddyStatus = running != null ? "reachable" : "unreachable";
-        CaddyLiveJson = running != null ? SecretRedaction.Redact(running) : "// Caddy unreachable";
+        switch (Tab?.Trim().ToLowerInvariant())
+        {
+            // The certificates were a tab here once; links (and the platform button of older Mattiverse versions) still point there.
+            case "certificates": return RedirectToPage("/Certificates/Index");
+            // The users have a list page of their own now.
+            case "users": return RedirectToPage("Users");
+        }
+        Tab = Known(Tab);
+        ModelState.Clear(); // a page that is only shown has no errors (the binder would note the fields of the forms that a GET does not send)
+        LoadForms();
+        await LoadTabAsync();
         return Page();
     }
 
-    private void Load()
+    /// <summary>The tab of an address: "system" is the old name of Backup, anything unknown is General.</summary>
+    private static string Known(string? tab)
     {
-        var s = _store.Settings;
-        BaseDomain = s.BaseDomain;
-        MatcadHost = s.MatcadHost;
-        SystemRouteEnabled = s.SystemRouteEnabled;
-        PortalMode = string.IsNullOrWhiteSpace(s.PortalMode) ? "inline" : s.PortalMode;
-        AuthPortalUrl = s.AuthPortalUrl;
-        LogRetentionDays = s.LogRetentionDays;
-        LogRetentionMaxRows = s.LogRetentionMaxRows;
-        CaddyAdminUrl = s.CaddyAdminUrl;
-        AcmeEmail = s.AcmeEmail;
-        AcmePropagationDelaySeconds = s.AcmePropagationDelaySeconds;
-        AcmePropagationTimeoutSeconds = s.AcmePropagationTimeoutSeconds;
-        RawCaddyJson = s.RawCaddyJson;
-        UnknownHost = s.UnknownHost ?? "";
-        UnknownHostRedirect = s.UnknownHostRedirect ?? "";
-        DockerEnabled = s.Docker.Enabled;
-        DockerEndpoint = s.Docker.Endpoint;
-        DockerBaseDomain = s.Docker.BaseDomain;
-        DockerRequireLabel = s.Docker.RequireEnableLabel;
+        var id = tab?.Trim().ToLowerInvariant() ?? "";
+        if (id == "system") return "backup";
+        return TabList.Any(t => t.Id == id) ? id : "general";
     }
 
-    public async Task<IActionResult> OnPostAsync()
+    /// <summary>
+    /// Fills the forms from the stored settings. After a refused post (<paramref name="keepPosted"/>) a field the form sent keeps what was
+    /// typed; only what it did not send comes from the store.
+    /// </summary>
+    private void LoadForms(bool keepPosted = false)
     {
-        var baseDomain = BaseDomain?.Trim().ToLowerInvariant() ?? "";
-        var matcadHost = MatcadHost?.Trim().ToLowerInvariant() ?? "";
-        if ((baseDomain.Length > 0 && !RouteEditor.IsHostName(baseDomain)) || (matcadHost.Length > 0 && !RouteEditor.IsHostName(matcadHost)))
-        {
-            TempData["FlashError"] = "Domains must be plain names like example.com (no http://, path or port). Nothing was saved.";
-            return RedirectToPage("Index", new { tab = "general" });
-        }
-
-        var portalUrl = AuthPortalUrl?.Trim() ?? "";
-        if (portalUrl.Length > 0 && !(Uri.TryCreate(portalUrl, UriKind.Absolute, out var portal) && portal.Scheme is "http" or "https"
-                                      && portal.PathAndQuery == "/" && !portalUrl.Any(char.IsWhiteSpace)))
-        {
-            TempData["FlashError"] = "The login portal address must be an http(s) address without a path, like https://login.example.com. Nothing was saved.";
-            return RedirectToPage("Index", new { tab = "general" });
-        }
-
-        var unknownHost = UnknownHost?.Trim().ToLowerInvariant() ?? "";
-        var unknownRedirect = UnknownHostRedirect?.Trim() ?? "";
-        if (!MatcadSettings.UnknownHostModes.Contains(unknownHost))
-        {
-            TempData["FlashError"] = "Unknown hosts: choose one of the offered answers. Nothing was saved.";
-            return RedirectToPage("Index", new { tab = "general" });
-        }
-        if ((unknownRedirect.Length > 0 || unknownHost == "redirect") && RouteEditor.CheckRedirectTarget(unknownRedirect) is { } redirectError)
-        {
-            TempData["FlashError"] = "Unknown hosts: " + redirectError + " Nothing was saved.";
-            return RedirectToPage("Index", new { tab = "general" });
-        }
-
         var s = _store.Settings;
-        s.BaseDomain = baseDomain;
-        s.UnknownHost = unknownHost;
-        s.UnknownHostRedirect = unknownRedirect;
-        s.MatcadHost = matcadHost;
-        s.SystemRouteEnabled = SystemRouteEnabled;
-        s.PortalMode = PortalMode is "inline" or "redirect" or "unauthorized" ? PortalMode : "inline";
-        s.AuthPortalUrl = portalUrl;
-        s.LogRetentionDays = LogRetentionDays < 1 ? 1 : LogRetentionDays;
-        s.LogRetentionMaxRows = LogRetentionMaxRows < 0 ? 0 : LogRetentionMaxRows;
-        s.CaddyAdminUrl = string.IsNullOrWhiteSpace(CaddyAdminUrl) ? "http://caddy:2019" : CaddyAdminUrl.Trim();
-        s.AcmeEmail = AcmeEmail?.Trim() ?? "";
-        s.AcmePropagationDelaySeconds = AcmePropagationDelaySeconds < 0 ? 0 : AcmePropagationDelaySeconds;
-        s.AcmePropagationTimeoutSeconds = AcmePropagationTimeoutSeconds < 0 ? -1 : AcmePropagationTimeoutSeconds;
-        _store.SaveSettings(s); // Docker sub-settings preserved (edited on their own tab).
+        bool Load(string name) => !keepPosted || !Posted(name);
 
+        if (Load(nameof(BaseDomain))) BaseDomain = s.BaseDomain;
+        if (Load(nameof(MatcadHost))) MatcadHost = s.MatcadHost;
+        if (Load(nameof(SystemRouteEnabled))) SystemRouteEnabled = s.SystemRouteEnabled;
+        if (Load(nameof(PortalMode))) PortalMode = string.IsNullOrWhiteSpace(s.PortalMode) ? "inline" : s.PortalMode;
+        if (Load(nameof(AuthPortalUrl))) AuthPortalUrl = s.AuthPortalUrl;
+        if (Load(nameof(UnknownHost))) UnknownHost = s.UnknownHost ?? "";
+        if (Load(nameof(UnknownHostRedirect))) UnknownHostRedirect = s.UnknownHostRedirect ?? "";
+        if (Load(nameof(LogRetentionDays))) LogRetentionDays = s.LogRetentionDays;
+        if (Load(nameof(LogRetentionMaxRows))) LogRetentionMaxRows = s.LogRetentionMaxRows;
+        if (Load(nameof(RequestLogEnabled))) RequestLogEnabled = s.RequestLogEnabled;
+        if (Load(nameof(LiveLogEnabled))) LiveLogEnabled = s.LiveLogEnabled;
+        if (Load(nameof(CaddyAdminUrl))) CaddyAdminUrl = s.CaddyAdminUrl;
+        if (Load(nameof(AcmeEmail))) AcmeEmail = s.AcmeEmail;
+        if (Load(nameof(AcmePropagationDelaySeconds))) AcmePropagationDelaySeconds = s.AcmePropagationDelaySeconds;
+        if (Load(nameof(AcmePropagationTimeoutSeconds))) AcmePropagationTimeoutSeconds = s.AcmePropagationTimeoutSeconds;
+        if (Load(nameof(RawCaddyJson))) RawCaddyJson = s.RawCaddyJson;
+        if (Load(nameof(DockerEnabled))) DockerEnabled = s.Docker.Enabled;
+        if (Load(nameof(DockerEndpoint))) DockerEndpoint = s.Docker.Endpoint;
+        if (Load(nameof(DockerBaseDomain))) DockerBaseDomain = s.Docker.BaseDomain;
+        if (Load(nameof(DockerRequireLabel))) DockerRequireLabel = s.Docker.RequireEnableLabel;
+
+        var region = RouteGuards.EffectiveRegion(new RouteConfig(), s);
+        if (Load(nameof(DefaultRegionMode))) DefaultRegionMode = region?.Mode ?? RegionModes.Off;
+        if (Load(nameof(DefaultRegionCountriesText))) DefaultRegionCountriesText = string.Join(' ', region?.Countries ?? []);
+        if (Load(nameof(DefaultRegionAllowPrivate))) DefaultRegionAllowPrivate = region?.AllowPrivate ?? true;
+        if (Load(nameof(LogCountries))) LogCountries = s.LogCountries;
+    }
+
+    /// <summary>What only the tab that is shown needs: the configurations for Caddy, the size of the log for Logs.</summary>
+    private async Task LoadTabAsync()
+    {
+        switch (Tab)
+        {
+            case "caddy":
+                CaddyConfigJson = SecretRedaction.Redact(_caddy.BuildJson());
+                // Asked only when the monitor did not find Caddy unreachable: a Caddy that does not answer would hold the page for the timeout.
+                if (_monitor.CaddyReachable != false && await _caddy.GetRunningConfigAsync(HttpContext.RequestAborted) is { } running)
+                    CaddyLiveJson = SecretRedaction.Redact(running);
+                break;
+            case "logs":
+                StoredRequests = await _requestLog.CountAsync(HttpContext.RequestAborted);
+                DatabaseBytes = DatabaseSize();
+                break;
+        }
+    }
+
+    /// <summary>The database file and its write-ahead log (users, sessions and the request log).</summary>
+    private long? DatabaseSize()
+    {
+        try
+        {
+            var file = new FileInfo(Path.Combine(_cfg["Matcad:DataDir"] ?? "/data", "matcad.db"));
+            if (!file.Exists) return null;
+            var wal = new FileInfo(file.FullName + "-wal");
+            return file.Length + (wal.Exists ? wal.Length : 0);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private bool Posted(string name) => Request.HasFormContentType && Request.Form.ContainsKey(name);
+
+    private bool HasError(string name) => ModelState.TryGetValue(name, out var entry) && entry.Errors.Count > 0;
+
+    /// <summary>The page again, on the tab of the form that was refused: the form keeps what was typed, its errors are at the fields.</summary>
+    private async Task<IActionResult> RefusedAsync(string tab)
+    {
+        Tab = tab;
+        LoadForms(keepPosted: true);
+        await LoadTabAsync();
+        return Page();
+    }
+
+    private static readonly string[] NumberFields =
+        [nameof(LogRetentionDays), nameof(LogRetentionMaxRows), nameof(AcmePropagationDelaySeconds), nameof(AcmePropagationTimeoutSeconds)];
+
+    /// <summary>
+    /// Starts the check of a post: only a number that is not a number stays of what the binder noted (its "required" for a non-nullable
+    /// string means nothing here: empty is a value), with a sentence of ours. True when such an error is left.
+    /// </summary>
+    private bool KeepOnlyNumberErrors()
+    {
+        var bad = NumberFields.Where(n => Posted(n) && ModelState.TryGetValue(n, out var entry) && entry.Errors.Count > 0).ToList();
+        foreach (var key in ModelState.Keys.Where(k => !bad.Contains(k)).ToList()) ModelState.Remove(key);
+        foreach (var name in bad)
+        {
+            var entry = ModelState[name]!;
+            entry.Errors.Clear();
+            entry.Errors.Add("Please enter a whole number.");
+        }
+        return bad.Count > 0;
+    }
+
+    /// <summary>The General form (domains, login portal, unknown hosts). It also takes the fields of the Caddy and Logs forms when they are sent.</summary>
+    public Task<IActionResult> OnPostAsync() => SaveAsync("general");
+
+    /// <summary>The Caddy form: admin address, ACME and the extra JSON.</summary>
+    public Task<IActionResult> OnPostCaddyAsync() => SaveAsync("caddy");
+
+    /// <summary>The extra JSON alone (the name of the form before the Caddy tab had one form).</summary>
+    public Task<IActionResult> OnPostRawAsync() => SaveAsync("caddy");
+
+    /// <summary>The Logs form: the two switches and the retention.</summary>
+    public Task<IActionResult> OnPostLogsAsync() => SaveAsync("logs");
+
+    /// <summary>
+    /// Checks every settings field that was sent, then saves them all and pushes the configuration - or, when one is wrong, saves nothing and
+    /// shows the form again with the reasons at the fields.
+    /// </summary>
+    private async Task<IActionResult> SaveAsync(string tab)
+    {
+        var failed = KeepOnlyNumberErrors();
+        void Fail(string field, string message) { ModelState.AddModelError(field, message); failed = true; }
+
+        var s = _store.Settings.Clone();
+
+        if (Posted(nameof(BaseDomain)))
+        {
+            var baseDomain = BaseDomain?.Trim().ToLowerInvariant() ?? "";
+            if (baseDomain.Length > 0 && !RouteEditor.IsHostName(baseDomain)) Fail(nameof(BaseDomain), "A plain name like example.com: no http://, path or port.");
+            s.BaseDomain = baseDomain;
+        }
+        if (Posted(nameof(MatcadHost)))
+        {
+            var matcadHost = MatcadHost?.Trim().ToLowerInvariant() ?? "";
+            if (matcadHost.Length > 0 && !RouteEditor.IsHostName(matcadHost)) Fail(nameof(MatcadHost), "A plain name like matcad.example.com: no http://, path or port.");
+            s.MatcadHost = matcadHost;
+        }
+        if (Posted(nameof(SystemRouteEnabled))) s.SystemRouteEnabled = SystemRouteEnabled;
+        if (Posted(nameof(PortalMode))) s.PortalMode = PortalMode is "inline" or "redirect" or "unauthorized" ? PortalMode : "inline";
+        if (Posted(nameof(AuthPortalUrl)))
+        {
+            var portalUrl = AuthPortalUrl?.Trim() ?? "";
+            if (portalUrl.Length > 0 && !(Uri.TryCreate(portalUrl, UriKind.Absolute, out var portal) && portal.Scheme is "http" or "https"
+                                          && portal.PathAndQuery == "/" && !portalUrl.Any(char.IsWhiteSpace)))
+                Fail(nameof(AuthPortalUrl), "An http(s) address without a path, like https://login.example.com.");
+            s.AuthPortalUrl = portalUrl;
+        }
+        if (Posted(nameof(UnknownHost)) || Posted(nameof(UnknownHostRedirect)))
+        {
+            var unknownHost = Posted(nameof(UnknownHost)) ? UnknownHost?.Trim().ToLowerInvariant() ?? "" : s.UnknownHost ?? "";
+            var unknownRedirect = Posted(nameof(UnknownHostRedirect)) ? UnknownHostRedirect?.Trim() ?? "" : s.UnknownHostRedirect ?? "";
+            if (!MatcadSettings.UnknownHostModes.Contains(unknownHost))
+                Fail(nameof(UnknownHost), "Please choose one of the offered answers.");
+            else if ((unknownRedirect.Length > 0 || unknownHost == "redirect") && RouteEditor.CheckRedirectTarget(unknownRedirect) is { } redirectError)
+                Fail(nameof(UnknownHostRedirect), redirectError);
+            s.UnknownHost = unknownHost;
+            s.UnknownHostRedirect = unknownRedirect;
+        }
+
+        // An empty retention field is refused, not quietly kept: what is shown after the save is what was stored.
+        if (Posted(nameof(LogRetentionDays)) && !HasError(nameof(LogRetentionDays)))
+        {
+            if (LogRetentionDays is { } days) s.LogRetentionDays = days < 1 ? 1 : days;
+            else Fail(nameof(LogRetentionDays), "Please enter a number of days.");
+        }
+        if (Posted(nameof(LogRetentionMaxRows)) && !HasError(nameof(LogRetentionMaxRows)))
+        {
+            if (LogRetentionMaxRows is { } rows) s.LogRetentionMaxRows = rows < 0 ? 0 : rows;
+            else Fail(nameof(LogRetentionMaxRows), "Please enter a number of rows (0 = no limit).");
+        }
+        // Caddy's logging follows these two (the push below): with both off it writes no access log.
+        if (Posted(nameof(RequestLogEnabled))) s.RequestLogEnabled = RequestLogEnabled;
+        if (Posted(nameof(LiveLogEnabled))) s.LiveLogEnabled = LiveLogEnabled;
+
+        // Blank: the address of the configuration (Matcad__Caddy__AdminUrl), else http://caddy:2019 (CaddyService.AdminUrl).
+        if (Posted(nameof(CaddyAdminUrl))) s.CaddyAdminUrl = string.IsNullOrWhiteSpace(CaddyAdminUrl) ? "" : CaddyAdminUrl.Trim();
+        if (Posted(nameof(AcmeEmail))) s.AcmeEmail = AcmeEmail?.Trim() ?? "";
+        if (Posted(nameof(AcmePropagationDelaySeconds))) s.AcmePropagationDelaySeconds = AcmePropagationDelaySeconds < 0 ? 0 : AcmePropagationDelaySeconds;
+        if (Posted(nameof(AcmePropagationTimeoutSeconds))) s.AcmePropagationTimeoutSeconds = AcmePropagationTimeoutSeconds < 0 ? -1 : AcmePropagationTimeoutSeconds;
+        if (Posted(nameof(RawCaddyJson)))
+        {
+            var raw = RawCaddyJson?.Trim() ?? "";
+            if (raw.Length > 0)
+            {
+                try { System.Text.Json.Nodes.JsonNode.Parse(raw); }
+                catch (Exception ex) { Fail(nameof(RawCaddyJson), "This is not valid JSON: " + ex.Message); }
+            }
+            s.RawCaddyJson = raw;
+        }
+
+        if (failed) return await RefusedAsync(tab);
+
+        _store.SaveSettings(s); // the Docker part and the region rule are kept (their own forms)
         var (ok, error) = await _caddy.ApplyAsync();
         TempData[ok ? "Flash" : "FlashError"] = ok
             ? "Settings saved and Caddy configuration updated."
-            : $"Settings saved. Caddy push failed: {error}";
-        return RedirectToPage("Index", new { tab = "general" });
+            : $"Settings saved, but Caddy refused the configuration: {error}";
+        return BackTo(tab);
     }
 
-    public IActionResult OnPostDocker()
+    /// <summary>The tab after a post (General is the page itself).</summary>
+    private RedirectToPageResult BackTo(string tab) => tab == "general" ? RedirectToPage("Index") : RedirectToPage("Index", new { tab });
+
+    /// <summary>Deletes every stored request and shrinks the database file (the live log and the settings stay as they are).</summary>
+    public async Task<IActionResult> OnPostClearRequestLogAsync()
     {
+        var deleted = await _requestLog.ClearAsync(HttpContext.RequestAborted);
+        _audit.Record("Request log", "cleared", $"{deleted} stored requests");
+        TempData["Flash"] = $"{deleted:N0} stored requests deleted.";
+        return BackTo("logs");
+    }
+
+    public async Task<IActionResult> OnPostDockerAsync()
+    {
+        KeepOnlyNumberErrors();
         var dockerDomain = DockerBaseDomain?.Trim().ToLowerInvariant() ?? "";
         if (dockerDomain.Length > 0 && !RouteEditor.IsHostName(dockerDomain))
         {
-            TempData["FlashError"] = "The base domain must be a plain name like example.com. Nothing was saved.";
-            return RedirectToPage("Index", new { tab = "docker" });
+            ModelState.AddModelError(nameof(DockerBaseDomain), "A plain name like example.com: no http://, path or port.");
+            return await RefusedAsync("docker");
         }
-        var s = _store.Settings;
+        var s = _store.Settings.Clone();
         s.Docker.Enabled = DockerEnabled;
         s.Docker.Endpoint = string.IsNullOrWhiteSpace(DockerEndpoint) ? "unix:///var/run/docker.sock" : DockerEndpoint.Trim();
         s.Docker.BaseDomain = dockerDomain;
@@ -168,7 +368,7 @@ public class IndexModel : PageModel
 
         _docker.RequestRefresh(); // pick up the change immediately
         TempData["Flash"] = "Docker settings saved. Containers are being re-scanned.";
-        return RedirectToPage("Index", new { tab = "docker" });
+        return BackTo("docker");
     }
 
     public async Task<IActionResult> OnPostLoadExampleAsync()
@@ -178,12 +378,12 @@ public class IndexModel : PageModel
         TempData[ok ? "Flash" : "FlashError"] = ok
             ? "Example data loaded (routes are disabled)."
             : $"Example data loaded. Caddy push failed: {error}";
-        return RedirectToPage("Index", new { tab = "system" });
+        return BackTo("backup");
     }
 
     public IActionResult OnPostRerunSetup()
     {
-        var s = _store.Settings;
+        var s = _store.Settings.Clone();
         s.SetupCompleted = false;
         _store.SaveSettings(s);
         return Redirect("/Setup");
@@ -195,7 +395,7 @@ public class IndexModel : PageModel
         TempData[ok ? "Flash" : "FlashError"] = ok
             ? "Caddy configuration re-pushed."
             : $"Caddy push failed: {error}";
-        return RedirectToPage("Index", new { tab = "general" });
+        return BackTo("caddy");
     }
 
     public async Task<IActionResult> OnGetExportAsync()
@@ -218,12 +418,13 @@ public class IndexModel : PageModel
         return File(System.Text.Encoding.UTF8.GetBytes(json), "application/json", name);
     }
 
-    public async Task<IActionResult> OnPostRestoreAsync()
+    /// <summary>Replaces everything with a backup. A refused file goes back to the Backup tab with the reason at the top (a chosen file cannot be kept anyway).</summary>
+    public async Task<IActionResult> OnPostRestoreAsync([FromServices] GeoIpDatabase geo, [FromServices] GeoIpUpdateService geoUpdate)
     {
         IActionResult Fail(string message)
         {
             TempData["FlashError"] = message;
-            return RedirectToPage("Index", new { tab = "system" });
+            return BackTo("backup");
         }
 
         if (BackupFile is not { Length: > 0 }) return Fail("Please choose a backup file.");
@@ -246,7 +447,10 @@ public class IndexModel : PageModel
         // Everything is checked before anything is replaced.
         var (users, usersError) = BackupRestore.CheckUsers(backup.Users);
         if (usersError != null) return Fail(usersError);
+        if (BackupRestore.CheckConfig(backup) is { } configError) return Fail(configError + " Nothing was restored.");
+        if (BackupRestore.CheckSettings(backup.Settings) is { } settingsError) return Fail(settingsError);
         BackupRestore.SanitizeSettings(backup.Settings);
+        BackupRestore.KeepLocal(backup.Settings, _store.Settings);
 
         _store.ImportConfig(backup.Settings, backup.Providers, backup.Routes, backup.Authentications, backup.Sequences);
         if (users.Count > 0)
@@ -257,29 +461,59 @@ public class IndexModel : PageModel
             $"Backup restored ({backup.Providers.Count} providers, {backup.Routes.Count} routes, " +
             $"{backup.Authentications.Count} authentications, {users.Count} users)." +
             (ok ? "" : $" Caddy push failed: {error}");
-        return RedirectToPage("Index", new { tab = "system" });
+        // A backup moved to a new machine brings its country rules but not the database (it is no part of a backup): it is fetched now, and
+        // until it is there those routes answer 503.
+        if (geo.Needed && geo.CaddyPath == null)
+        {
+            geoUpdate.RequestCheck();
+            TempData["FlashWarn"] = geoUpdate.DownloadsEnabled
+                ? "The restored config needs the GeoIP database, which is not loaded yet: routes with a country rule answer 503 until it is. The download has started."
+                : "The restored config needs the GeoIP database, which is not loaded: routes with a country rule answer 503 until it is. Downloads are off: place the file in the folder shown under Settings, Region.";
+        }
+        return BackTo("backup");
     }
 
-    public async Task<IActionResult> OnPostRawAsync()
+    /// <summary>Saves the default country rule and the countries switch of the log. An invalid rule changes nothing and comes back at the field.</summary>
+    public async Task<IActionResult> OnPostRegionAsync([FromServices] GeoIpDatabase geo, [FromServices] GeoIpUpdateService geoUpdate)
     {
-        var raw = RawCaddyJson?.Trim() ?? "";
-        if (raw.Length > 0)
+        KeepOnlyNumberErrors();
+        var mode = DefaultRegionMode?.Trim().ToLowerInvariant() ?? "";
+        // "Off" is stored as no default at all; anything else must be a valid rule.
+        var (region, regionError) = mode is "" or RegionModes.Off
+            ? (null, null)
+            : RouteGuards.NormalizeRegion(new RegionPolicy { Mode = mode, Countries = RouteGuards.SplitCountries(DefaultRegionCountriesText), AllowPrivate = DefaultRegionAllowPrivate });
+        if (regionError != null)
         {
-            try { System.Text.Json.Nodes.JsonNode.Parse(raw); }
-            catch (Exception ex)
-            {
-                TempData["FlashError"] = "Raw Caddy JSON is not valid JSON: " + ex.Message;
-                return RedirectToPage("Index", new { tab = "caddy" });
-            }
+            var field = mode is RegionModes.Allow or RegionModes.Block ? nameof(DefaultRegionCountriesText) : nameof(DefaultRegionMode);
+            ModelState.AddModelError(field, regionError);
+            return await RefusedAsync("region");
         }
-        var s = _store.Settings;
-        s.RawCaddyJson = raw;
+
+        var s = _store.Settings.Clone();
+        s.DefaultRegion = region;
+        s.LogCountries = LogCountries;
         _store.SaveSettings(s);
 
         var (ok, error) = await _caddy.ApplyAsync();
         TempData[ok ? "Flash" : "FlashError"] = ok
-            ? "Raw config saved and merged into Caddy."
-            : $"Saved, but Caddy rejected the merged config: {error}";
-        return RedirectToPage("Index", new { tab = "caddy" });
+            ? "Region settings saved and Caddy configuration updated."
+            : $"Region settings saved. Caddy push failed: {error}";
+        // The database is fetched as soon as something needs it; until then a route with a country rule answers 503.
+        if (geo.Needed && geo.CaddyPath == null)
+        {
+            geoUpdate.RequestCheck();
+            TempData["FlashWarn"] = geoUpdate.DownloadsEnabled
+                ? "The GeoIP database is not loaded yet: routes with a country rule answer 503 until it is. The download has started."
+                : "The GeoIP database is not loaded: routes with a country rule answer 503 until it is. Downloads are off: place the file in the folder below.";
+        }
+        return BackTo("region");
+    }
+
+    /// <summary>"Update now": fetches the database of this month when it is missing or older (also when nothing needs it yet).</summary>
+    public async Task<IActionResult> OnPostGeoIpUpdateAsync([FromServices] GeoIpUpdateService geoUpdate)
+    {
+        var (ok, message) = await geoUpdate.UpdateNowAsync(HttpContext.RequestAborted);
+        TempData[ok ? "Flash" : "FlashError"] = message;
+        return BackTo("region");
     }
 }

@@ -1,4 +1,7 @@
 @inject Toolkit Toolkit
+@inject Matcad.Config.ConfigStore ConfigStore
+@inject Matcad.Services.ProxyMonitor ProxyMonitor
+@inject Matcad.Services.CaddyService CaddyService
 @{
     // A page fills these in: Title, PageSub (one line under the title), Crumbs (the breadcrumb below the app name, see Crumbs.Of) and Width ("narrow" for a form).
     var isAdmin = User.IsInRole("Admin");
@@ -11,16 +14,30 @@
     var width = ViewData["Width"] as string;
     var crumbs = ViewData["Crumbs"] as IReadOnlyList<Crumb> ?? [];
 
-    bool IsCurrent(string folder) => folder == "/Index" ? page == "/Index"
-        : folder == "/Settings" ? page.StartsWith(folder, StringComparison.OrdinalIgnoreCase) && !page.StartsWith("/Settings/Audit", StringComparison.OrdinalIgnoreCase)
-            && !page.StartsWith("/Settings/Connections", StringComparison.OrdinalIgnoreCase)
-        : page.StartsWith(folder, StringComparison.OrdinalIgnoreCase);
+    // The pages below /Settings that have an item of their own; the rest of the folder highlights "Settings".
+    string[] ownItems = ["/Settings/Users", "/Settings/User", "/Settings/Audit", "/Settings/Connections"];
+    bool Under(string folder) => page.Equals(folder, StringComparison.OrdinalIgnoreCase) || page.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase);
+    bool IsCurrent(string item) => item switch
+    {
+        "/Index" => page == "/Index",
+        "/Settings" => Under("/Settings") && !ownItems.Any(Under),
+        "/Settings/Users" => Under("/Settings/Users") || Under("/Settings/User"),
+        _ => Under(item),
+    };
 
-    void Item(string folder, string href, string icon, string text)
+    // A badge says how many need a look (SHELL-14); the words after the number are for a screen reader.
+    void Item(string folder, string href, string icon, string text, int badge = 0, string badgeText = "")
     {
         var current = IsCurrent(folder);
-        <li><a class="mat-nav__item @(current ? "is-active" : "")" href="@href" aria-current="@(current ? "page" : null)">@Ui.Icon(icon)<span>@text</span></a></li>
+        <li><a class="mat-nav__item @(current ? "is-active" : "")" href="@href" aria-current="@(current ? "page" : null)">@Ui.Icon(icon)<span>@text</span>@if (badge > 0)
+            {
+                <span class="mat-nav__badge mat-nav__badge--warn">@badge<span class="mat-sr-only"> @badgeText</span></span>
+            }</a></li>
     }
+
+    // Only what the monitor keeps in memory: the frame of every page asks no database and never Caddy.
+    var certificateBadge = ShellStatus.CertificatesNeedingAttention(ProxyMonitor, DateTimeOffset.Now);
+    var caddy = ShellStatus.Caddy(ProxyMonitor, CaddyService);
 
     // The flash of a redirect after a POST (SHELL-12): "done" is a toast, something to read is an alert at the top of the content.
     var flash = TempData["Flash"] as string;
@@ -28,7 +45,7 @@
     var flashWarn = TempData["FlashWarn"] as string;
 }
 <!DOCTYPE html>
-<html lang="en" data-app="@Ui.App.Id" data-app-version="@Ui.Version">
+<html lang="en" data-app="@Ui.App.Id" data-density="compact" data-app-version="@Ui.Version">
 <partial name="_Head" model="@(string.IsNullOrEmpty(title) ? Ui.App.Name : $"{title} · {Ui.App.Name}")" />
 <body>
     <a class="mat-skip" href="#main">Skip to the content</a>
@@ -49,17 +66,21 @@
 
             <nav class="mat-nav__scroll" aria-label="Main">
                 <ul class="mat-nav__list">
+                    <li><a class="mat-nav__item mat-nav__item--primary" href="/Routes/Edit">@Ui.Icon("plus")<span>New route</span></a></li>
+                    <li class="mat-nav__group" role="presentation">Overview</li>
                     @{ Item("/Index", "/", "dashboard", "Dashboard"); }
                     @{ Item("/Statistics", "/Statistics", "bar-chart", "Statistics"); }
+                    @{ Item("/Logs", "/Logs", "activity", "Live log"); }
                     <li class="mat-nav__group" role="presentation">Proxy</li>
                     @{ Item("/Routes", "/Routes", "route", "Routes"); }
                     @{ Item("/Authentications", "/Authentications", "lock", "Authentications"); }
-                    @{ Item("/Certificates", "/Certificates", "shield", "Certificates"); }
+                    @{ Item("/Certificates", "/Certificates", "shield", "Certificates", certificateBadge, certificateBadge == 1 ? "expires soon or failed" : "expire soon or failed"); }
                     @if (isAdmin)
                     {
                         Item("/Providers", "/Providers", "cloud", "DNS providers");
                         <li class="mat-nav__group" role="presentation">System</li>
                         Item("/Settings", "/Settings", "settings", "Settings");
+                        Item("/Settings/Users", "/Settings/Users", "users", "Users");
                         Item("/Settings/Connections", "/Settings/Connections", "plug", "Connections");
                         Item("/Settings/Audit", "/Settings/Audit", "list", "Audit log");
                     }
@@ -113,6 +134,26 @@
                         }
                     </ol>
                 </nav>
+                <div class="mat-topbar__actions">
+                    @* Caddy, a thing of the whole app (SHELL-17): the dot says that it cannot be reached or did not take the last push, the name says which.
+                       An administrator gets to the Caddy settings; for a user it is a state, not a link. *@
+                    @if (isAdmin)
+                    {
+                        <a class="mat-btn mat-btn--ghost mat-btn--icon" id="caddy-status" href="/Settings?tab=caddy" aria-label="@caddy.Text" data-tip="@caddy.Text">@Ui.Icon("server")@if (caddy.Warn)
+                            {
+                                <span class="mat-topbar__badge mat-topbar__badge--dot mat-topbar__badge--warn" aria-hidden="true"></span>
+                            }</a>
+                    }
+                    else
+                    {
+                        <span class="mat-btn mat-btn--ghost mat-btn--icon mc-status-icon" id="caddy-status" role="img" aria-label="@caddy.Text" data-tip="@caddy.Text">@Ui.Icon("server")@if (caddy.Warn)
+                            {
+                                <span class="mat-topbar__badge mat-topbar__badge--dot mat-topbar__badge--warn" aria-hidden="true"></span>
+                            }</span>
+                    }
+                    @* A page adds its own buttons here (the route editor: the index of its sections, SHELL-16). *@
+                    @await RenderSectionAsync("TopbarActions", required: false)
+                </div>
             </header>
 
             <main class="mat-page @(width == "narrow" ? "mat-page--narrow" : width == "wide" ? "mat-page--wide" : "")" id="main">
@@ -123,6 +164,14 @@
                 @if (!string.IsNullOrEmpty(flashWarn))
                 {
                     <div class="mat-alert mat-alert--warning" role="alert">@Ui.Icon("alert")<div class="mat-alert__body">@flashWarn</div></div>
+                }
+                @if (isAdmin)
+                {
+                    @* A config file that could not be read: Matcad sends nothing to Caddy and refuses changes to it (ConfigStore). *@
+                    foreach (var failure in ConfigStore.Failures)
+                    {
+                        <div class="mat-alert mat-alert--danger" role="alert">@Ui.Icon("alert")<div class="mat-alert__body">@failure.Message</div></div>
+                    }
                 }
 
                 <div class="mat-page__head">

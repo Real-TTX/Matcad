@@ -1,154 +1,410 @@
 @page
 @model Matcad.Pages.StatisticsModel
+@using System.Globalization
+@using Microsoft.AspNetCore.Html
 @{
     ViewData["Title"] = "Statistics";
-    ViewData["PageSub"] = "The request log, filtered: traffic over time, status codes, and the busiest hosts, paths and clients.";
+    ViewData["PageSub"] = "The stored requests, filtered: traffic over time, status codes, and the busiest hosts, paths, clients and countries.";
     ViewData["Crumbs"] = Crumbs.Of(("Statistics", null));
+    var isAdmin = User.IsInRole("Admin");
+    var unit = Model.SeriesUnit;
+    var byDay = unit == "day";
+    // How a time of the series is written: hours and minutes in the browser's zone, a day as the UTC day it is (js/statistics.js).
+    var axisKind = byDay ? "d" : "hm";
+    var longKind = byDay ? "wd" : unit == "minute" ? "hm" : "dhm";
     var maxBar = Model.Series.Count > 0 ? Math.Max(1, Model.Series.Max(b => b.Count)) : 1;
-    var statusClasses = new[]
+    // The classes of the status codes, and what is left (1xx: a WebSocket is logged with 101), so the parts add up to all requests.
+    var statusClasses = new List<(string? Code, string Name, long Count, string Tone, string Pill, string Words)>
     {
-        ("2xx", Model.C2xx, "ok", "Successful"),
-        ("3xx", Model.C3xx, "", "Redirected"),
-        ("4xx", Model.C4xx, "warn", "Client error"),
-        ("5xx", Model.C5xx, "error", "Server error"),
+        ("2", "2xx", Model.C2xx, "ok", "ok", "Successful"),
+        ("3", "3xx", Model.C3xx, "", "accent", "Redirected"),
+        ("4", "4xx", Model.C4xx, "warn", "warn", "Client error"),
+        ("5", "5xx", Model.C5xx, "error", "error", "Server error"),
     };
-    var maxClass = Math.Max(1, statusClasses.Max(c => c.Item2));
+    var otherStatus = Model.Total - Model.C2xx - Model.C3xx - Model.C4xx - Model.C5xx;
+    if (otherStatus > 0) statusClasses.Add((null, "1xx", otherStatus, "", "plain", "Informational"));
     string StatusTone(int status) => (status / 100) switch { 2 => "ok", 3 => "info", 4 => "warn", _ => "error" };
+    string N(long value) => value.ToString("N0", CultureInfo.InvariantCulture);
+    string Iso(DateTime utc) => DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToString("yyyy-MM-ddTHH:mm:ss'Z'", CultureInfo.InvariantCulture);
+    // The text without script: the UTC time, said to be UTC (a day is a UTC day anyway).
+    string Fallback(DateTime utc, string kind) => kind switch
+    {
+        "hm" => utc.ToString("HH:mm", CultureInfo.InvariantCulture) + " UTC",
+        "dhm" => utc.ToString("ddd d MMM, HH:mm", CultureInfo.InvariantCulture) + " UTC",
+        "d" => utc.ToString("d MMM", CultureInfo.InvariantCulture),
+        "wd" => utc.ToString("ddd d MMM", CultureInfo.InvariantCulture),
+        _ => utc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + " UTC",
+    };
+    IHtmlContent Time(DateTime utc, string kind) =>
+        new HtmlString($"<time data-mc-time=\"{kind}\" datetime=\"{Iso(utc)}\">{Ui.Encode(Fallback(utc, kind))}</time>");
+    var showCountryColumn = Model.RecentRows.Any(r => r.Country != null);
+}
+
+@if (Model.RequestLogOff && Model.AnythingStored)
+{
+    <div class="mat-alert mat-alert--info" role="status">
+        @Ui.Icon("info")
+        <div class="mat-alert__body">
+            <span class="mat-alert__title">The request history is off</span>
+            <span>New requests are not stored. What you see here was stored before.</span>
+            @if (isAdmin)
+            {
+                <div class="mat-alert__actions"><a class="mat-btn mat-btn--secondary mat-btn--sm" href="/Settings?tab=logs">@Ui.Icon("settings")<span>Open the log settings</span></a></div>
+            }
+        </div>
+    </div>
 }
 
 <div class="mat-list">
-    <partial name="_Toolbar" model="Model.Toolbar" />
+    @if (Model.AnythingStored || Model.ToolsActive)
+    {
+        <partial name="_Toolbar" model="Model.Toolbar" />
+    }
+
+    @if (!Model.AnythingStored)
+    {
+        <div class="mat-empty mat-empty--framed">
+            <span class="mat-empty__icon">@Ui.Icon("bar-chart")</span>
+            <div class="mat-empty__title">No requests stored yet</div>
+            @if (Model.RequestLogOff)
+            {
+                <p>The request history is off, so no request is stored. @(isAdmin ? "Turn it on to see traffic, status codes and the busiest hosts here." : "An administrator can turn it on in the settings.")</p>
+                @if (isAdmin)
+                {
+                    <a class="mat-btn mat-btn--primary" href="/Settings?tab=logs">@Ui.Icon("settings")<span>Open the log settings</span></a>
+                }
+            }
+            else
+            {
+                <p>Each request that Caddy answers shows up here a few seconds later.</p>
+            }
+        </div>
+    }
+    else if (Model.Total == 0)
+    {
+        <div class="mat-empty mat-empty--framed">
+            <span class="mat-empty__icon">@Ui.Icon("search")</span>
+            <div class="mat-empty__title">Nothing matches</div>
+            @if (Model.ToolsActive)
+            {
+                <p>No stored request matches the time, the filters and the search.</p>
+                <div class="mat-row mc-empty__actions">
+                    <a class="mat-btn mat-btn--primary" href="/Statistics">@Ui.Icon("refresh")<span>Reset the tools</span></a>
+                    @if (Model.Range != "all")
+                    {
+                        <a class="mat-btn mat-btn--secondary" href="@Model.UrlWith("range", "all")">@Ui.Icon("clock")<span>Search all time</span></a>
+                    }
+                </div>
+            }
+            else
+            {
+                <p>No request was stored @Model.RangeText.</p>
+                <a class="mat-btn mat-btn--primary" href="@Model.UrlWith("range", "all")">@Ui.Icon("clock")<span>Show all time</span></a>
+            }
+        </div>
+    }
 </div>
 
-@if (Model.Total == 0)
+@if (Model.Total > 0)
 {
-    <div class="mat-empty">
-        <span class="mat-empty__icon">@Ui.Icon("bar-chart")</span>
-        <div class="mat-empty__title">No requests match</div>
-        <p>Change the search or the filters, or reset them.</p>
-        <a class="mat-btn mat-btn--primary" asp-page="Statistics">@Ui.Icon("refresh")<span>Reset the tools</span></a>
-    </div>
-}
-else
-{
-    <div class="mat-cols">
-        <div class="mat-card mat-col-6 mat-col-lg-3"><div class="mat-card__body mat-stat"><span class="mat-stat__label">Requests</span><span class="mat-stat__value">@Model.Total.ToString("N0")</span><span class="mat-stat__delta">in the chosen time</span></div></div>
-        <div class="mat-card mat-col-6 mat-col-lg-3"><div class="mat-card__body mat-stat"><span class="mat-stat__label">Error rate</span><span class="mat-stat__value">@Model.ErrorRate.ToString("0.0")&nbsp;%</span><span class="mat-stat__delta">answered with 4xx or 5xx</span></div></div>
-        <div class="mat-card mat-col-6 mat-col-lg-3"><div class="mat-card__body mat-stat"><span class="mat-stat__label">Average duration</span><span class="mat-stat__value">@Model.AvgDurationMs.ToString("0.0")&nbsp;ms</span><span class="mat-stat__delta">per request</span></div></div>
-        <div class="mat-card mat-col-6 mat-col-lg-3"><div class="mat-card__body mat-stat"><span class="mat-stat__label">Clients</span><span class="mat-stat__value">@Model.DistinctClients.ToString("N0")</span><span class="mat-stat__delta">IP addresses on @Model.DistinctHosts.ToString("N0") @(Model.DistinctHosts == 1 ? "host" : "hosts")</span></div></div>
+    <div class="mat-stats">
+        <div class="mat-stat">@Ui.Icon("activity", "mat-stat__icon")<span class="mat-stat__label">Requests</span><span class="mat-stat__value">@N(Model.Total)</span><span class="mat-stat__delta">@Model.RangeText</span></div>
+        <div class="mat-stat">@Ui.Icon("alert", "mat-stat__icon")<span class="mat-stat__label">Error rate</span><span class="mat-stat__value">@StatisticsModel.Percent(Model.ErrorRate)</span><span class="mat-stat__delta">@N(Model.Errors) with 4xx or 5xx</span></div>
+        @if (Model.C5xx > 0 && Model.Status != "5")
+        {
+            <a class="mat-stat mat-stat--danger" href="@Model.UrlWith("status", "5")">@Ui.Icon("x-circle", "mat-stat__icon")<span class="mat-stat__label">Server errors</span><span class="mat-stat__value">@N(Model.C5xx)</span><span class="mat-stat__delta">Show the 5xx answers</span></a>
+        }
+        else
+        {
+            <div class="mat-stat @(Model.C5xx > 0 ? "mat-stat--danger" : "")">@Ui.Icon("x-circle", "mat-stat__icon")<span class="mat-stat__label">Server errors</span><span class="mat-stat__value">@N(Model.C5xx)</span><span class="mat-stat__delta">@(Model.C5xx > 0 ? "answered with 5xx" : "no 5xx answer")</span></div>
+        }
+        <div class="mat-stat">@Ui.Icon("clock", "mat-stat__icon")<span class="mat-stat__label">Duration</span><span class="mat-stat__value">@Model.AvgDurationMs.ToString("0.0", CultureInfo.InvariantCulture)&nbsp;ms</span><span class="mat-stat__delta">on average per request</span></div>
+        <div class="mat-stat">@Ui.Icon("users", "mat-stat__icon")<span class="mat-stat__label">Clients</span><span class="mat-stat__value">@N(Model.DistinctClients)</span><span class="mat-stat__delta">@(Model.DistinctClients == 1 ? "address" : "addresses") on @N(Model.DistinctHosts) @(Model.DistinctHosts == 1 ? "host" : "hosts")</span></div>
     </div>
 
+    var first = Model.Series.FirstOrDefault();
+    var last = Model.Series.LastOrDefault();
+    var middle = Model.Series.Count > 2 ? Model.Series[(Model.Series.Count - 1) / 2] : null;
+    var peak = Model.Peak;
+    var peakWord = unit switch { "minute" => "Busiest minute", "day" => "Busiest day", _ => "Busiest hour" };
+    var dense = Model.Series.Count > 150 ? "mc-bars--dense" : Model.Series.Count > 60 ? "mc-bars--tight" : "";
+    var ariaTemplate = first == null || last == null || peak == null ? null
+        : $"Requests per {unit}, from {{0}} to {{1}}. {peakWord}: {{2}} with {N(peak.Count)} requests. Total: {N(Model.Total)} requests, {N(Model.Errors)} with an error.";
+    var ariaLabel = ariaTemplate == null ? $"Requests per {unit}: none"
+        : string.Format(CultureInfo.InvariantCulture, ariaTemplate, Fallback(first!.At, longKind), Fallback(last!.At, longKind), Fallback(peak!.At, longKind));
+
     <section class="mat-card" aria-labelledby="series-title">
-        <div class="mat-card__head">@Ui.Icon("bar-chart")<h2 class="mat-card__title" id="series-title">Requests over time</h2><span class="mat-card__sub">per @Model.SeriesUnit</span></div>
-        <div class="mat-card__body">
-            <div class="mc-bars" role="img" aria-label="Requests per @Model.SeriesUnit, from @Model.Series.FirstOrDefault()?.Label to @Model.Series.LastOrDefault()?.Label, at most @maxBar.ToString("N0")">
-                @foreach (var b in Model.Series)
-                {
-                    var h = b.Count == 0 ? 0 : Math.Max(2, (int)Math.Round(b.Count * 100.0 / maxBar));
-                    <div class="mc-bars__bar" title="@b.Label: @b.Count"><div class="mc-bars__fill" data-mc-value="@h"></div></div>
-                }
-            </div>
-            <div class="mc-bars__axis" aria-hidden="true">
-                <span>@(Model.Series.FirstOrDefault()?.Label)</span>
-                <span>@(Model.Series.LastOrDefault()?.Label)</span>
-            </div>
+        <div class="mat-card__head">@Ui.Icon("bar-chart")<h2 class="mat-card__title" id="series-title">Requests over time</h2><span class="mat-card__sub">per @unit@(byDay ? " (UTC)" : "")</span></div>
+        <div class="mat-card__body mat-stack">
+            <figure class="mc-chart">
+                <div class="mc-chart__scale" aria-hidden="true"><span class="mat-mono">@N(maxBar)</span></div>
+                <div class="mc-chart__plot">
+                    <div class="mc-bars @dense" role="img" aria-label="@ariaLabel"
+                         data-mc-aria="@ariaTemplate" data-mc-aria-kind="@longKind"
+                         data-mc-aria-times="@(ariaTemplate == null ? "" : $"{Iso(first!.At)} {Iso(last!.At)} {Iso(peak!.At)}")">
+                        @foreach (var b in Model.Series)
+                        {
+                            var h = b.Count == 0 ? 0 : Math.Max(1, (int)Math.Round(b.Count * 100.0 / maxBar));
+                            var e = b.Errors <= 0 || b.Count == 0 ? 0 : Math.Max(1, (int)Math.Round(b.Errors * 100.0 / b.Count));
+                            @* a data- attribute is written even when its value is null, so a bar without errors has none at all *@
+                            if (e > 0)
+                            {
+                                <span class="mc-bars__bar"><span class="mc-bars__fill" data-mc-value="@h" data-mc-err="@e"></span></span>
+                            }
+                            else
+                            {
+                                <span class="mc-bars__bar"><span class="mc-bars__fill" data-mc-value="@h"></span></span>
+                            }
+                        }
+                    </div>
+                </div>
+                <div class="mc-bars__axis" aria-hidden="true">
+                    @if (first != null) { @Time(first.At, axisKind) }
+                    @if (middle != null) { @Time(middle.At, axisKind) }
+                    @if (last != null && Model.Series.Count > 1) { @Time(last.At, axisKind) }
+                </div>
+                <figcaption class="mc-chart__caption">
+                    <span class="mc-chart__facts">
+                        @if (peak != null)
+                        {
+                            <span>@peakWord: @Time(peak.At, longKind), <strong class="mat-mono">@N(peak.Count)</strong> requests</span>
+                        }
+                        <span>Total: <strong class="mat-mono">@N(Model.Total)</strong> requests</span>
+                    </span>
+                    <span class="mc-chart__keys">
+                        <span class="mc-chart__key"><span class="mat-dot mc-dot--requests" aria-hidden="true"></span>Requests</span>
+                        <span class="mc-chart__key"><span class="mat-dot mc-dot--errors" aria-hidden="true"></span>With an error (4xx or 5xx)</span>
+                    </span>
+                </figcaption>
+            </figure>
+
+            <details class="mat-collapse">
+                <summary>Show the numbers @Ui.Icon("chevron-down", "mat-accordion__chev")</summary>
+                <div class="mat-accordion__body mat-stack mat-stack--sm">
+                    @{ var gaps = Model.Series.Any(b => b.Count == 0); }
+                    @if (gaps)
+                    {
+                        <p class="mat-hint">Only the @(unit)s with requests are listed.</p>
+                    }
+                    <div class="mat-table-wrap">
+                        <table class="mat-table mat-table--compact">
+                            <caption class="mat-sr-only">Requests per @unit@(gaps ? $", only the {unit}s with requests" : "")</caption>
+                            <thead><tr><th scope="col">@(byDay ? "Day (UTC)" : unit == "minute" ? "Minute from" : "Hour from")</th><th scope="col" class="mat-num">Requests</th><th scope="col" class="mat-num">With an error</th></tr></thead>
+                            <tbody>
+                                @foreach (var b in Model.Series.Where(b => b.Count > 0))
+                                {
+                                    <tr>
+                                        <td data-label="Time" class="mat-table__primary mat-mono">@Time(b.At, longKind)</td>
+                                        <td data-label="Requests" class="mat-num mat-mono mat-table__keep-label">@N(b.Count)</td>
+                                        <td data-label="With an error" class="mat-num mat-mono mat-table__keep-label">@N(b.Errors)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </details>
         </div>
     </section>
 
     <section class="mat-card" aria-labelledby="status-title">
-        <div class="mat-card__head">@Ui.Icon("activity")<h2 class="mat-card__title" id="status-title">Status codes</h2></div>
-        <div class="mat-card__body mat-stack mat-stack--sm">
-            @foreach (var (name, count, tone, text) in statusClasses)
-            {
-                var share = (int)Math.Round(count * 100.0 / maxClass);
-                <div class="mc-status">
-                    <span class="mc-status__name">@name<span class="mat-sr-only"> @text</span></span>
-                    <div class="mat-meter" role="progressbar" aria-valuenow="@count" aria-valuemin="0" aria-valuemax="@Model.Total" aria-label="@name: @count.ToString("N0") requests">
-                        <div class="mat-meter__fill" data-value="@share" @(tone.Length == 0 ? null : Html.Raw($"data-tone=\"{tone}\""))></div>
-                    </div>
-                    <span class="mat-mono mc-status__count">@count.ToString("N0")</span>
-                </div>
-            }
+        <div class="mat-card__head">@Ui.Icon("activity")<h2 class="mat-card__title" id="status-title">Status codes</h2><span class="mat-card__sub">share of all @N(Model.Total) requests</span></div>
+        <div class="mat-card__body mat-stack">
+            <div class="mat-meter mat-meter--lg mat-meter--stack" role="img"
+                 aria-label="Status codes: @string.Join(", ", statusClasses.Select(c => $"{StatisticsModel.Percent(Model.Share(c.Count))} {c.Words.ToLowerInvariant()} ({c.Name})"))">
+                @* the informational rest stays the empty track, grey like its pill *@
+                @foreach (var c in statusClasses.Where(c => c.Count > 0 && c.Code != null))
+                {
+                    if (c.Tone.Length == 0)
+                    {
+                        <div class="mat-meter__fill" data-value="@StatisticsModel.MeterValue(Model.Share(c.Count))"></div>
+                    }
+                    else
+                    {
+                        <div class="mat-meter__fill" data-value="@StatisticsModel.MeterValue(Model.Share(c.Count))" data-tone="@c.Tone"></div>
+                    }
+                }
+            </div>
+            <ul class="mc-legend" aria-label="Status codes by class">
+                @foreach (var c in statusClasses)
+                {
+                    var current = c.Code != null && Model.Status == c.Code;
+                    void Legend()
+                    {
+                        <span class="mc-legend__head"><span class="mat-pill mat-pill--@c.Pill">@c.Name</span><span class="mc-legend__words">@c.Words</span></span>
+                        <span class="mc-legend__nums"><span class="mat-mono mc-legend__count">@N(c.Count)</span><span class="mat-mono mc-legend__share">@StatisticsModel.Percent(Model.Share(c.Count))</span></span>
+                    }
+                    <li>
+                        @if (c.Code == null)
+                        {
+                            <span class="mc-legend__item">@{ Legend(); }</span>
+                        }
+                        else
+                        {
+                            <a class="mc-legend__item" href="@Model.UrlWith("status", current ? null : c.Code)" aria-current="@(current ? "true" : null)">@{ Legend(); }</a>
+                        }
+                    </li>
+                }
+            </ul>
         </div>
     </section>
 
-    <div class="mat-grid mat-grid--3">
-        <section class="mat-card" aria-labelledby="hosts-title">
+    <div class="mat-grid mat-grid--2">
+        <section class="mat-card mat-card--flush" aria-labelledby="hosts-title">
             <div class="mat-card__head">@Ui.Icon("globe")<h2 class="mat-card__title" id="hosts-title">Top hosts</h2></div>
             <div class="mat-card__body">
                 <div class="mat-table-wrap">
                     <table class="mat-table mat-table--compact">
-                        <caption class="mat-sr-only">Top hosts</caption>
-                        <thead><tr><th scope="col">Host</th><th scope="col" class="mat-num">Requests</th></tr></thead>
+                        <caption class="mat-sr-only">Top hosts; a host opens its requests</caption>
+                        <thead><tr><th scope="col">Host</th><th scope="col" class="mat-num">Requests</th><th scope="col" class="mat-num">Share</th></tr></thead>
                         <tbody>
                             @foreach (var c in Model.TopHosts)
                             {
-                                <tr><td data-label="Host" class="mat-text-break">@c.Key</td><td data-label="Requests" class="mat-num mat-mono">@c.Value.ToString("N0")</td></tr>
+                                var share = Model.Share(c.Value);
+                                <tr>
+                                    <td data-label="Host" class="mat-table__primary mat-text-break"><a href="@Model.UrlWith("host", c.Key)">@c.Key</a></td>
+                                    <td data-label="Requests" class="mat-num mat-mono mat-table__keep-label">@N(c.Value)</td>
+                                    <td data-label="Share" class="mat-num"><div class="mc-share"><div class="mat-meter mat-meter--sm" aria-hidden="true"><div class="mat-meter__fill" data-value="@StatisticsModel.MeterValue(share)"></div></div><span class="mat-mono mc-share__pct">@StatisticsModel.Percent(share)</span></div></td>
+                                </tr>
                             }
                         </tbody>
                     </table>
                 </div>
             </div>
         </section>
-        <section class="mat-card" aria-labelledby="paths-title">
+        <section class="mat-card mat-card--flush" aria-labelledby="paths-title">
             <div class="mat-card__head">@Ui.Icon("link")<h2 class="mat-card__title" id="paths-title">Top paths</h2></div>
             <div class="mat-card__body">
                 <div class="mat-table-wrap">
                     <table class="mat-table mat-table--compact">
                         <caption class="mat-sr-only">Top paths</caption>
-                        <thead><tr><th scope="col">Path</th><th scope="col" class="mat-num">Requests</th></tr></thead>
+                        <thead><tr><th scope="col">Path</th><th scope="col" class="mat-num">Requests</th><th scope="col" class="mat-num">Share</th></tr></thead>
                         <tbody>
                             @foreach (var c in Model.TopPaths)
                             {
-                                <tr><td data-label="Path" class="mat-mono mat-text-break">@c.Key</td><td data-label="Requests" class="mat-num mat-mono">@c.Value.ToString("N0")</td></tr>
+                                var share = Model.Share(c.Value);
+                                <tr>
+                                    <td data-label="Path" class="mat-table__primary mat-mono mat-text-break">@c.Key</td>
+                                    <td data-label="Requests" class="mat-num mat-mono mat-table__keep-label">@N(c.Value)</td>
+                                    <td data-label="Share" class="mat-num"><div class="mc-share"><div class="mat-meter mat-meter--sm" aria-hidden="true"><div class="mat-meter__fill" data-value="@StatisticsModel.MeterValue(share)"></div></div><span class="mat-mono mc-share__pct">@StatisticsModel.Percent(share)</span></div></td>
+                                </tr>
                             }
                         </tbody>
                     </table>
                 </div>
             </div>
         </section>
-        <section class="mat-card" aria-labelledby="clients-title">
+        <section class="mat-card mat-card--flush" aria-labelledby="clients-title">
             <div class="mat-card__head">@Ui.Icon("users")<h2 class="mat-card__title" id="clients-title">Top clients</h2></div>
             <div class="mat-card__body">
                 <div class="mat-table-wrap">
                     <table class="mat-table mat-table--compact">
-                        <caption class="mat-sr-only">Top clients</caption>
-                        <thead><tr><th scope="col">Client IP</th><th scope="col" class="mat-num">Requests</th></tr></thead>
+                        <caption class="mat-sr-only">Top clients; an address opens its requests</caption>
+                        <thead><tr><th scope="col">Client address</th><th scope="col" class="mat-num">Requests</th><th scope="col" class="mat-num">Share</th></tr></thead>
                         <tbody>
                             @foreach (var c in Model.TopClients)
                             {
-                                <tr><td data-label="Client IP" class="mat-mono mat-text-break">@(string.IsNullOrEmpty(c.Key) ? "(unknown)" : c.Key)</td><td data-label="Requests" class="mat-num mat-mono">@c.Value.ToString("N0")</td></tr>
+                                var share = Model.Share(c.Value);
+                                <tr>
+                                    <td data-label="Client address" class="mat-table__primary mat-mono mat-text-break">
+                                        @if (string.IsNullOrEmpty(c.Key))
+                                        {
+                                            <span class="mat-muted">Unknown</span>
+                                        }
+                                        else
+                                        {
+                                            <a href="@Model.UrlWith("client", c.Key)">@c.Key</a>
+                                        }
+                                    </td>
+                                    <td data-label="Requests" class="mat-num mat-mono mat-table__keep-label">@N(c.Value)</td>
+                                    <td data-label="Share" class="mat-num"><div class="mc-share"><div class="mat-meter mat-meter--sm" aria-hidden="true"><div class="mat-meter__fill" data-value="@StatisticsModel.MeterValue(share)"></div></div><span class="mat-mono mc-share__pct">@StatisticsModel.Percent(share)</span></div></td>
+                                </tr>
                             }
                         </tbody>
                     </table>
                 </div>
             </div>
         </section>
+        @if (Model.ShowCountries)
+        {
+            <section class="mat-card mat-card--flush" aria-labelledby="countries-title">
+                <div class="mat-card__head">@Ui.Icon("compass")<h2 class="mat-card__title" id="countries-title">Top countries</h2></div>
+                <div class="mat-card__body">
+                    @if (Model.TopCountries.Count == 0)
+                    {
+                        <div class="mat-empty">
+                            <span class="mat-empty__icon">@Ui.Icon("compass")</span>
+                            <div class="mat-empty__title">No countries yet</div>
+                            @if (!Model.GeoIpLoaded)
+                            {
+                                <p>There is no GeoIP database yet: a country is looked up once it is loaded.</p>
+                            }
+                            else
+                            {
+                                <p>No matching request came from an address with a known country (private networks have none).</p>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="mat-table-wrap">
+                            <table class="mat-table mat-table--compact">
+                                <caption class="mat-sr-only">Top countries; a country opens its requests</caption>
+                                <thead><tr><th scope="col">Country</th><th scope="col" class="mat-num">Requests</th><th scope="col" class="mat-num">Share</th></tr></thead>
+                                <tbody>
+                                    @foreach (var c in Model.TopCountries)
+                                    {
+                                        var share = Model.Share(c.Value);
+                                        <tr>
+                                            <td data-label="Country" class="mat-table__primary mat-text-break"><a href="@Model.UrlWith("country", c.Key)">@StatisticsModel.CountryName(c.Key)</a> <span class="mat-muted mat-mono">@c.Key</span></td>
+                                            <td data-label="Requests" class="mat-num mat-mono mat-table__keep-label">@N(c.Value)</td>
+                                            <td data-label="Share" class="mat-num"><div class="mc-share"><div class="mat-meter mat-meter--sm" aria-hidden="true"><div class="mat-meter__fill" data-value="@StatisticsModel.MeterValue(share)"></div></div><span class="mat-mono mc-share__pct">@StatisticsModel.Percent(share)</span></div></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+                @if (Model.TopCountries.Count > 0 || showCountryColumn)
+                {
+                    <div class="mat-card__foot"><span class="mat-hint"><a href="https://db-ip.com">IP geolocation by DB-IP</a></span></div>
+                }
+            </section>
+        }
     </div>
 
-    <section class="mat-card" aria-labelledby="recent-title">
-        <div class="mat-card__head">@Ui.Icon("clock")<h2 class="mat-card__title" id="recent-title">Recent matching requests</h2><span class="mat-card__sub">the latest 100</span></div>
+    <section class="mat-card mat-card--flush" aria-labelledby="recent-title">
+        <div class="mat-card__head">@Ui.Icon("clock")<h2 class="mat-card__title" id="recent-title">Recent requests</h2><span class="mat-card__sub">the latest @N(Model.RecentRows.Count) that match</span></div>
         <div class="mat-card__body">
             <div class="mat-table-wrap">
                 <table class="mat-table mat-table--compact">
-                    <caption class="mat-sr-only">Recent matching requests</caption>
+                    <caption class="mat-sr-only">Recent matching requests, newest first</caption>
                     <thead>
                         <tr>
                             <th scope="col">Time</th><th scope="col">Host</th><th scope="col" class="mat-hide-sm">Method</th><th scope="col">Path</th><th scope="col">Status</th>
                             <th scope="col" class="mat-hide-sm mat-num">Duration</th><th scope="col" class="mat-hide-sm">Client</th>
+                            @if (showCountryColumn)
+                            {
+                                <th scope="col" class="mat-hide-sm">Country</th>
+                            }
                         </tr>
                     </thead>
                     <tbody>
                         @foreach (var r in Model.RecentRows)
                         {
                             <tr>
-                                <td data-label="Time" class="mat-mono">@Ui.LocalTime(r.At)</td>
-                                <td data-label="Host" class="mat-text-break">@r.Host</td>
+                                <td data-label="Time" class="mat-mono mat-nowrap">@Time(r.At, "dt")</td>
+                                <td data-label="Host">@r.Host</td>
                                 <td data-label="Method" class="mat-hide-sm mat-mono">@r.Method</td>
-                                <td data-label="Path" class="mat-mono mat-text-break">@r.Path</td>
+                                <td data-label="Path" class="mat-table__primary mat-mono mat-text-break">@r.Path</td>
                                 <td data-label="Status"><span class="mat-pill mat-pill--@StatusTone(r.Status)">@r.Status</span></td>
-                                <td data-label="Duration" class="mat-hide-sm mat-num mat-mono">@r.DurationMs.ToString("0.0") ms</td>
+                                <td data-label="Duration" class="mat-hide-sm mat-num mat-mono mat-nowrap">@r.DurationMs.ToString("0.0", CultureInfo.InvariantCulture) ms</td>
                                 <td data-label="Client" class="mat-hide-sm mat-mono">@r.RemoteIp</td>
+                                @if (showCountryColumn)
+                                {
+                                    <td data-label="Country" class="mat-hide-sm">@(r.Country == null ? "" : StatisticsModel.CountryName(r.Country))</td>
+                                }
                             </tr>
                         }
                     </tbody>
@@ -156,4 +412,8 @@ else
             </div>
         </div>
     </section>
+}
+
+@section Scripts {
+    <script src="~/js/statistics.js" asp-append-version="true"></script>
 }

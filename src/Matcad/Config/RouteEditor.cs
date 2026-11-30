@@ -19,7 +19,7 @@ public record RouteForm(
 /// the route has them.</summary>
 public record RouteExtras(bool RedirectKeepPath, bool Hsts, bool Compress, bool BlockExploits, IReadOnlyList<string> BlockedIps,
     bool RedirectKeepMethod = false, IReadOnlyList<ResponseHeader>? ResponseHeaders = null,
-    IReadOnlyList<RouteLocation>? Locations = null, RouteBalancingForm? Balancing = null);
+    IReadOnlyList<RouteLocation>? Locations = null, RouteBalancingForm? Balancing = null, bool NoLog = false, RegionPolicy? Region = null);
 
 /// <summary>Several upstreams of a route: the extra ones, the policy and the active health check (null path = none).</summary>
 public record RouteBalancingForm(IReadOnlyList<string> ExtraUpstreams, string LoadBalancing, string? HealthPath, int HealthIntervalSeconds, int HealthStatus);
@@ -30,10 +30,14 @@ public record RouteBalancingForm(IReadOnlyList<string> ExtraUpstreams, string Lo
 /// </summary>
 public static partial class RouteEditor
 {
-    /// <summary>Checks the form and copies it onto <paramref name="route"/>. Returns an error message, or null on success (then the route is changed).</summary>
-    public static string? Apply(RouteForm form, RouteConfig route)
+    /// <summary>
+    /// Checks the form and copies it onto <paramref name="route"/>. Returns an error message, or null on success (then the route is changed).
+    /// <paramref name="adminPorts"/>: the ports of Caddy's admin API (<see cref="CaddyAdminAddress.Ports"/>; by default 2019), which no upstream may dial.
+    /// </summary>
+    public static string? Apply(RouteForm form, RouteConfig route, IReadOnlySet<int>? adminPorts = null)
     {
-        if (!string.IsNullOrWhiteSpace(form.PassthroughUpstream)) return ApplyPassthrough(form, route);
+        adminPorts ??= CaddyAdminAddress.Ports(null);
+        if (!string.IsNullOrWhiteSpace(form.PassthroughUpstream)) return ApplyPassthrough(form, route, adminPorts);
         var listenPort = form.ListenPort is > 0 ? form.ListenPort : null;
         var host = (form.Host ?? "").Trim().ToLowerInvariant();
         var upstream = form.Upstream?.Trim();
@@ -81,6 +85,10 @@ public static partial class RouteEditor
         {
             return "The upstream must look like backend:8080 or http(s)://backend:8080.";
         }
+        else if (CaddyAdminAddress.Check("Upstream", upstream, adminPorts) is { } adminError)
+        {
+            return adminError;
+        }
 
         var acmeEmail = form.AcmeEmail?.Trim();
         if (wildcard && !string.IsNullOrEmpty(acmeEmail) && !acmeEmail.Contains('@'))
@@ -107,6 +115,9 @@ public static partial class RouteEditor
         var options = form.Options ?? OptionsOf(route);
         var (blockedIps, blockedError) = RouteGuards.NormalizeIps(options.BlockedIps, RouteGuards.BlockedLabel);
         if (blockedError != null) return blockedError;
+        // Null: keep the route's own country rule (a caller that does not carry it); mode "default" leaves the route to the default.
+        var (region, regionError) = RouteGuards.NormalizeRegion(options.Region ?? route.Region);
+        if (regionError != null) return regionError;
         // Null: the caller does not carry them (a form of older tests or tools), the route keeps its own.
         var responseHeaders = (options.ResponseHeaders ?? route.ResponseHeaders)
             .Select(h => new ResponseHeader { Name = (h.Name ?? "").Trim(), Value = h.Value ?? "", Remove = h.Remove }).ToList();
@@ -119,6 +130,7 @@ public static partial class RouteEditor
             var (path, pathError) = RouteLocations.NormalizePath(l.Path);
             if (pathError != null) return pathError;
             var upstreamOf = l.Upstream?.Trim();
+            if (CaddyAdminAddress.Check($"Location {path}", upstreamOf, adminPorts) is { } locationAdminError) return locationAdminError;
             var redirectOf = l.RedirectUrl?.Trim();
             locations.Add(new RouteLocation
             {
@@ -143,6 +155,8 @@ public static partial class RouteEditor
         if (!proxies) { probe.ExtraUpstreams = []; probe.HealthPath = null; }
         var balancingError = RouteBalancing.Check(probe);
         if (balancingError != null) return balancingError;
+        foreach (var extra in probe.ExtraUpstreams)
+            if (CaddyAdminAddress.Check("More upstreams", extra, adminPorts) is { } extraAdminError) return extraAdminError;
 
         route.Name = !string.IsNullOrWhiteSpace(form.Name) ? form.Name.Trim()
                    : host.Length > 0 ? host
@@ -166,11 +180,13 @@ public static partial class RouteEditor
         route.RequireHeader = requireHeader;
         route.AllowedIps = allowedIps;
         route.BlockedIps = blockedIps;
+        route.Region = region;
         route.RedirectKeepPath = redirect && options.RedirectKeepPath;
         route.RedirectKeepMethod = redirect && options.RedirectKeepMethod;
         route.Hsts = options.Hsts;
         route.Compress = !redirect && options.Compress;
         route.BlockExploits = options.BlockExploits;
+        route.NoLog = options.NoLog;
         route.ResponseHeaders = responseHeaders;
         route.Locations = locations;
         route.ExtraUpstreams = probe.ExtraUpstreams;
@@ -192,7 +208,7 @@ public static partial class RouteEditor
     /// optional. Caddy never sees the requests on 443, so nothing that works on a request (authentication, guards, headers, locations,
     /// options) can apply: authentication and guards are refused (a client must not think they hold), the options are dropped.
     /// </summary>
-    private static string? ApplyPassthrough(RouteForm form, RouteConfig route)
+    private static string? ApplyPassthrough(RouteForm form, RouteConfig route, IReadOnlySet<int> adminPorts)
     {
         if (form.ListenPort is > 0) return "A passthrough route has a host, not a port.";
         var host = (form.Host ?? "").Trim().ToLowerInvariant().TrimEnd('.');
@@ -206,6 +222,8 @@ public static partial class RouteEditor
         var upstream = form.Upstream?.Trim();
         if (!string.IsNullOrEmpty(upstream) && !IsUpstream(upstream))
             return "The HTTP upstream must look like backend:8080 or http://backend:8080.";
+        if ((CaddyAdminAddress.Check("TLS upstream", tls, adminPorts) ?? CaddyAdminAddress.Check("HTTP upstream", upstream, adminPorts)) is { } adminError)
+            return adminError;
         if (form.AuthenticationId is > 0)
             return "A passthrough route cannot have an authentication: Caddy does not see its requests on HTTPS.";
         if (form.RequireHeader != null || form.AllowedIps is { Count: > 0 } || !string.IsNullOrWhiteSpace(form.UpstreamHost) || form.UpstreamHeaders is { Count: > 0 })
@@ -232,11 +250,14 @@ public static partial class RouteEditor
         route.RequireHeader = null;
         route.AllowedIps = new();
         route.BlockedIps = new();
+        route.Region = null; // Caddy does not see the requests on HTTPS: a country rule would only look as if it held
         route.RedirectKeepPath = false;
         route.RedirectKeepMethod = false;
         route.Hsts = false;
         route.Compress = false;
         route.BlockExploits = false;
+        // Caddy logs the plain-HTTP side of the zone like any other request, so "do not log" still means something there.
+        route.NoLog = (form.Options ?? OptionsOf(route)).NoLog;
         route.ResponseHeaders = new();
         route.Locations = new();
         route.ExtraUpstreams = new();
@@ -259,7 +280,8 @@ public static partial class RouteEditor
 
     /// <summary>The options a route has now.</summary>
     public static RouteExtras OptionsOf(RouteConfig route) =>
-        new(route.RedirectKeepPath, route.Hsts, route.Compress, route.BlockExploits, route.BlockedIps, route.RedirectKeepMethod, route.ResponseHeaders, route.Locations, BalancingOf(route));
+        new(route.RedirectKeepPath, route.Hsts, route.Compress, route.BlockExploits, route.BlockedIps, route.RedirectKeepMethod, route.ResponseHeaders, route.Locations, BalancingOf(route),
+            route.NoLog, route.Region);
 
     /// <summary>The balancing settings a route has now.</summary>
     public static RouteBalancingForm BalancingOf(RouteConfig route) =>

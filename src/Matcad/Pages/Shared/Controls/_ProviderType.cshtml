@@ -1,0 +1,19 @@
+@model Matcad.Controls.ProviderFieldsModel
+@using Matcad.Config
+@* The type picker of a DNS provider; the credentials of the chosen type are _ProviderCredentials (both together: _ProviderFields). *@
+@{
+    var typeId = Model.TypeFieldName;
+    var typeError = Model.ErrorFor(typeId);
+}
+<div class="mat-field @(typeError != null ? "is-invalid" : null)">
+    <label class="mat-label" for="@typeId">Type</label>
+    <select name="@typeId" id="@typeId" class="mat-select" aria-describedby="@typeId-hint @typeId-err" aria-invalid="@(typeError != null ? "true" : null)">
+        @foreach (var t in ProviderTypes.All)
+        {
+            <option value="@t.Id" selected="@(t.Id == Model.Type)">@t.DisplayName</option>
+        }
+        <option value="@ProviderTypes.CustomId" selected="@(Model.Type == ProviderTypes.CustomId)">Custom (any compiled-in module)</option>
+    </select>
+    <span class="mat-hint" id="@typeId-hint">Where the DNS of the domain is managed.</span>
+    <span class="mat-error" id="@typeId-err" aria-live="polite">@typeError</span>
+</div>

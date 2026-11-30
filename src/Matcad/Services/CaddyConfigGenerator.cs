@@ -10,7 +10,8 @@ namespace Matcad.Services;
 ///   admin        -> keep the admin API reachable on the docker network
 ///   logging      -> JSON access log to the shared volume (Matcad ingests it)
 ///   apps.http    -> one route per enabled Matcad route (host matcher +
-///                   optional guard + auth handler + reverse_proxy / fallback redirect)
+///                   optional guard (IP lists, required header, country rule) + auth handler +
+///                   reverse_proxy / fallback redirect)
 ///   apps.tls     -> ACME DNS-01 automation policy per wildcard route
 /// </summary>
 public class CaddyConfigGenerator
@@ -18,12 +19,15 @@ public class CaddyConfigGenerator
     private readonly ConfigStore _store;
     private readonly RouteProvider _routes;
     private readonly IConfiguration _cfg;
+    private readonly GeoIpDatabase? _geo;
 
-    public CaddyConfigGenerator(ConfigStore store, RouteProvider routes, IConfiguration cfg)
+    /// <param name="geo">The GeoIP database of the country rules; without it a route with a rule answers 503.</param>
+    public CaddyConfigGenerator(ConfigStore store, RouteProvider routes, IConfiguration cfg, GeoIpDatabase? geo = null)
     {
         _store = store;
         _routes = routes;
         _cfg = cfg;
+        _geo = geo;
     }
 
     public string AccessLogPath =>
@@ -40,7 +44,7 @@ public class CaddyConfigGenerator
         // Host-matched routes (served by the main :80/:443 server) vs. port-bound routes
         // (each gets its own listener on a dedicated port — DNS-free, used by matOS embedding).
         var routes = enabled.Where(r => !(r.ListenPort > 0) && !r.IsPassthrough && !string.IsNullOrWhiteSpace(r.Host)).ToList();
-        var passthrough = Passthrough(enabled);
+        var passthrough = Passthrough(enabled, AdminPorts);
         var portRoutes = enabled.Where(r => r.ListenPort > 0 && !string.IsNullOrWhiteSpace(r.Upstream)).ToList();
 
         // Specific hosts must be matched before wildcards.
@@ -60,6 +64,12 @@ public class CaddyConfigGenerator
         // answered plain HTTP themselves. ACME HTTP-01 challenges are answered by the server before any route; unknown hosts are not in
         // the list and reach the unknown-host answer; the login portal (/auth/*) is on the same hosts and moves to HTTPS with them.
         var tlsHosts = ordered.Select(r => r.Host).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        // A route that is not logged is not logged on its way to HTTPS either: the redirect is shared by all hosts, so the hosts of such routes
+        // are marked first (a logged name of its own below a wildcard that is not logged keeps its line).
+        var noLogHosts = ordered.Where(r => r.NoLog).Select(r => r.Host).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (noLogHosts.Count > 0)
+            httpRoutes.Add(BuildHttpLogSkipRoute(noLogHosts,
+                ordered.Where(r => !r.NoLog && !r.Wildcard).Select(r => r.Host).Distinct(StringComparer.OrdinalIgnoreCase).ToList()));
         if (tlsHosts.Count > 0)
             httpRoutes.Add(BuildHttpsRedirect(tlsHosts));
         foreach (var r in ordered)
@@ -68,6 +78,9 @@ public class CaddyConfigGenerator
             // unprotected) so the login never leaves the host.
             if (serveAuthLocally && UsesMatcadAuth(r))
                 httpRoutes.Add(BuildAuthPathRoute(r));
+            // Matcad's own live log is one request that lasts as long as the dashboard is open: logged, it would only skew the durations.
+            if (r.Source == "system")
+                httpRoutes.Add(BuildLogSkipRoute(r.Host, LiveLogPath));
             httpRoutes.Add(BuildRoute(r));
         }
         // Plain HTTP for the names of a passthrough zone: after the host routes (a host route of a name below the zone keeps its own), before
@@ -75,13 +88,17 @@ public class CaddyConfigGenerator
         foreach (var p in passthrough.Where(p => !string.IsNullOrWhiteSpace(p.Upstream)))
             httpRoutes.Add(BuildPassthroughHttpRoute(p));
 
+        // With both logs switched off Caddy writes no access log at all: no server names a logger, and the logger itself is left out.
+        var logOn = settings.RequestLogEnabled || settings.LiveLogEnabled;
         var main = new Dictionary<string, object?>
         {
+            // Caddy's /id/ endpoint finds this only while Caddy runs Matcad's config (the restart check, CaddyService.ProbeAsync).
+            ["@id"] = CaddyService.MainServerId,
             ["listen"] = new[] { ":80", ":443" },
-            ["routes"] = httpRoutes,
-            // Route this server's access logs to the "matcad" logger so the file log captures them.
-            ["logs"] = new Dictionary<string, object?> { ["default_logger_name"] = "matcad" }
+            ["routes"] = httpRoutes
         };
+        // Route this server's access logs to the "matcad" logger so the file log captures them.
+        if (logOn) main["logs"] = ServerLogs();
         // Only with a passthrough route: without one the server stays exactly as it always was.
         if (passthrough.Count > 0)
             main["listener_wrappers"] = new object[]
@@ -96,38 +113,42 @@ public class CaddyConfigGenerator
         // hostname/IP where a wildcard app domain can't resolve.
         foreach (var pr in portRoutes)
         {
-            servers[$"port_{pr.ListenPort}"] = new Dictionary<string, object?>
+            var port = new Dictionary<string, object?>
             {
                 ["listen"] = new[] { $":{pr.ListenPort}" },
-                ["routes"] = new object[]
-                {
-                    new Dictionary<string, object?> { ["handle"] = BuildHandlers(pr) }
-                }
+                ["routes"] = BuildPortServerRoutes(pr, serveAuthLocally)
             };
+            // A server without a logger writes nothing: the port routes are logged like the host routes.
+            if (logOn) port["logs"] = ServerLogs();
+            servers[$"port_{pr.ListenPort}"] = port;
         }
+
+        // Caddy's default logger (stderr, the container log) would write every access line a second time, unfiltered, and every
+        // request to the admin API (Matcad asks it every 10 s): both are left out of it.
+        var logs = new Dictionary<string, object?>
+        {
+            ["default"] = new Dictionary<string, object?> { ["exclude"] = new[] { "admin.api", AccessLoggerName } }
+        };
+        if (logOn)
+            logs["access"] = new Dictionary<string, object?>
+            {
+                ["writer"] = new Dictionary<string, object?>
+                {
+                    ["output"] = "file",
+                    ["filename"] = AccessLogPath,
+                    ["roll"] = true,
+                    ["roll_size_mb"] = 10,
+                    // Matcad reads only the current file: one rolled file is enough to bridge a restart.
+                    ["roll_keep"] = 1
+                },
+                ["encoder"] = BuildAccessEncoder(),
+                ["include"] = new[] { AccessLoggerName }
+            };
 
         var config = new Dictionary<string, object?>
         {
             ["admin"] = new Dictionary<string, object?> { ["listen"] = "0.0.0.0:2019" },
-            ["logging"] = new Dictionary<string, object?>
-            {
-                ["logs"] = new Dictionary<string, object?>
-                {
-                    ["access"] = new Dictionary<string, object?>
-                    {
-                        ["writer"] = new Dictionary<string, object?>
-                        {
-                            ["output"] = "file",
-                            ["filename"] = AccessLogPath,
-                            ["roll"] = true,
-                            ["roll_size_mb"] = 10,
-                            ["roll_keep"] = 5
-                        },
-                        ["encoder"] = BuildAccessEncoder(enabled),
-                        ["include"] = new[] { "http.log.access.matcad" }
-                    }
-                }
-            },
+            ["logging"] = new Dictionary<string, object?> { ["logs"] = logs },
             ["apps"] = new Dictionary<string, object?>
             {
                 ["http"] = new Dictionary<string, object?>
@@ -161,12 +182,30 @@ public class CaddyConfigGenerator
         ["terminal"] = true
     };
 
+    /// <summary>The ports of Caddy's admin API (<see cref="CaddyAdminAddress.Ports"/>).</summary>
+    private IReadOnlySet<int> AdminPorts =>
+        CaddyAdminAddress.Ports(_store.Settings.RawCaddyJson);
+
+    /// <summary>
+    /// The routes of the server of a port route: the route's chain, after the login pages of a Matcad authentication (<c>/auth/*</c> to Matcad, as on a
+    /// host route) when the verify endpoint sends visitors to a relative <c>/auth/portal</c> - without them the portal would hit the forward-auth again, forever.
+    /// </summary>
+    private List<object> BuildPortServerRoutes(RouteConfig route, bool serveAuthLocally)
+    {
+        var routes = new List<object>();
+        if (serveAuthLocally && UsesMatcadAuth(route))
+            routes.Add(BuildAuthPathRoute(route));
+        routes.Add(new Dictionary<string, object?> { ["handle"] = WithLogSkip(route, BuildHandlers(route)) });
+        return routes;
+    }
+
     /// <summary>
     /// The TLS passthrough zones: no host matcher anywhere (so Caddy never asks for a certificate for them), the innermost zone first.
-    /// One that a hand-edited file broke (a zone that is no name, an upstream that is no host:port) is left out: it would only go nowhere.
+    /// One that a hand-edited file broke (a zone that is no name, an upstream that is no host:port, an upstream on the port of Caddy's admin API)
+    /// is left out: it would only go nowhere, or somewhere it must not.
     /// </summary>
-    private static List<RouteConfig> Passthrough(IEnumerable<RouteConfig> enabled) =>
-        enabled.Where(r => !(r.ListenPort > 0) && r.IsPassthrough && IsUsablePassthrough(r))
+    private static List<RouteConfig> Passthrough(IEnumerable<RouteConfig> enabled, IReadOnlySet<int> adminPorts) =>
+        enabled.Where(r => !(r.ListenPort > 0) && r.IsPassthrough && IsUsablePassthrough(r) && CaddyAdminAddress.FirstAdminUpstream(r, adminPorts) == null)
             .OrderByDescending(r => r.PassthroughZone.Length).ThenBy(r => r.Host, StringComparer.Ordinal).ToList();
 
     /// <summary>The passthrough route that takes the names no route serves (the first one, should a hand-edited file have several).</summary>
@@ -180,7 +219,7 @@ public class CaddyConfigGenerator
     /// </summary>
     public object? BuildCatchAllHttpRoute()
     {
-        var catchAll = CatchAll(Passthrough(_routes.All().Where(r => r.Enabled)));
+        var catchAll = CatchAll(Passthrough(_routes.All().Where(r => r.Enabled), AdminPorts));
         if (catchAll == null || string.IsNullOrWhiteSpace(catchAll.Upstream)) return null;
         return new Dictionary<string, object?>
         {
@@ -253,7 +292,7 @@ public class CaddyConfigGenerator
     }
 
     /// <summary>Plain HTTP for the names below a passthrough zone, to the route's HTTP upstream (the visitor's Host header goes along).</summary>
-    private static Dictionary<string, object?> BuildPassthroughHttpRoute(RouteConfig route) => new()
+    private Dictionary<string, object?> BuildPassthroughHttpRoute(RouteConfig route) => new()
     {
         ["match"] = new[]
         {
@@ -270,7 +309,7 @@ public class CaddyConfigGenerator
         ["terminal"] = true
     };
 
-    private static object[] PassthroughHttpHandlers(RouteConfig route) =>
+    private List<object> PassthroughHttpHandlers(RouteConfig route) => WithLogSkip(route,
     [
         // Caddy announces HTTP/3 on :443 in every answer; for these names that is the upstream's business (Caddy's QUIC has no certificate for them).
         new Dictionary<string, object?>
@@ -278,8 +317,8 @@ public class CaddyConfigGenerator
             ["handler"] = "headers",
             ["response"] = new Dictionary<string, object?> { ["deferred"] = true, ["delete"] = new[] { "Alt-Svc" } }
         },
-        BuildProxy(route, route.Upstream!, toRouteUpstream: true)
-    ];
+        BuildProxy(route, route.Upstream!, toRouteUpstream: true, StripsAuthCookie(route, route.AllUpstreams))
+    ]);
 
     /// <summary>The page of the "notfound" mode for unknown hosts. Fixed text: Caddy fills placeholders into a body, so nothing from outside goes in.</summary>
     internal const string NotFoundPage =
@@ -338,31 +377,25 @@ public class CaddyConfigGenerator
     private Dictionary<string, object?> BuildAuthPathRoute(RouteConfig route)
     {
         var (dial, _) = ParseDial(MatcadUpstream);
-        // A guarded host is closed to everything that does not pass the guard, the login pages included.
-        var handlers = new List<object>();
-        var guard = route.HasGuards ? BuildGuard(route) : null;
-        if (route.HasGuards && guard == null)
-            handlers.Add(Unavailable(GuardInvalid)); // what the guard could not close the login pages must not open
-        else
+        // A guarded host is closed to everything that does not pass the guard, the login pages included; what the guard could not close
+        // (an invalid guard, a country rule without its database) the login pages must not open either.
+        var (guard, closed) = GuardOf(route);
+        var handlers = new List<object>(guard)
         {
-            if (guard != null) handlers.Add(guard);
-            handlers.Add(new Dictionary<string, object?>
+            closed ?? new Dictionary<string, object?>
             {
                 ["handler"] = "reverse_proxy",
                 ["upstreams"] = new[] { new Dictionary<string, object?> { ["dial"] = dial } }
-            });
-        }
+            }
+        };
+        // A port route has its own server and no host: the path is all it matches there.
+        var match = new Dictionary<string, object?>();
+        if (!(route.ListenPort > 0)) match["host"] = new[] { route.Host };
+        match["path"] = new[] { "/auth/*" };
         return new Dictionary<string, object?>
         {
-            ["match"] = new[]
-            {
-                new Dictionary<string, object?>
-                {
-                    ["host"] = new[] { route.Host },
-                    ["path"] = new[] { "/auth/*" }
-                }
-            },
-            ["handle"] = handlers,
+            ["match"] = new[] { match },
+            ["handle"] = WithLogSkip(route, handlers),
             ["terminal"] = true
         };
     }
@@ -370,11 +403,76 @@ public class CaddyConfigGenerator
     private Dictionary<string, object?> BuildRoute(RouteConfig route) => new()
     {
         ["match"] = new[] { new Dictionary<string, object?> { ["host"] = new[] { route.Host } } },
-        ["handle"] = BuildHandlers(route),
+        ["handle"] = WithLogSkip(route, BuildHandlers(route)),
         ["terminal"] = true
     };
 
+    /// <summary>The logger every server names when a log is on; the file logger takes only its lines.</summary>
+    internal const string AccessLoggerName = "http.log.access.matcad";
+
+    /// <summary>The path of Matcad's live log (Server-Sent Events, see Program.cs).</summary>
+    internal const string LiveLogPath = "/logs/stream";
+
+    private static Dictionary<string, object?> ServerLogs() => new() { ["default_logger_name"] = "matcad" };
+
+    /// <summary>Tells Caddy not to write the access-log line of this request.</summary>
+    private static Dictionary<string, object?> LogSkip() => new() { ["handler"] = "vars", ["log_skip"] = true };
+
+    /// <summary>
+    /// The handlers of a route that is not logged (<see cref="RouteConfig.NoLog"/>) start with <see cref="LogSkip"/>. It sits in front of the
+    /// chain, outside <see cref="BuildHandlers"/>, so the guard stays that chain's first handler; a refusal of the guard is not logged either.
+    /// </summary>
+    private static List<object> WithLogSkip(RouteConfig route, List<object> handlers) => route.NoLog ? [LogSkip(), .. handlers] : handlers;
+
+    /// <summary>A route that only marks the requests of one path of a host as not logged and lets them go on to the host's own route.</summary>
+    private static Dictionary<string, object?> BuildLogSkipRoute(string host, string path) => new()
+    {
+        ["match"] = new[] { new Dictionary<string, object?> { ["host"] = new[] { host }, ["path"] = new[] { path } } },
+        ["handle"] = new[] { LogSkip() }
+    };
+
+    /// <summary>Marks plain HTTP to the hosts of routes that are not logged, before the shared redirect to HTTPS; not terminal, the redirect
+    /// still answers. <paramref name="loggedHosts"/> (exact names of logged routes) are left out, in case a wildcard that is not logged covers them.</summary>
+    private static Dictionary<string, object?> BuildHttpLogSkipRoute(List<string> hosts, List<string> loggedHosts)
+    {
+        var match = new Dictionary<string, object?> { ["host"] = hosts, ["protocol"] = "http" };
+        if (loggedHosts.Count > 0)
+            match["not"] = new[] { new Dictionary<string, object?> { ["host"] = loggedHosts } };
+        return new Dictionary<string, object?> { ["match"] = new[] { match }, ["handle"] = new[] { LogSkip() } };
+    }
+
     private const string GuardInvalid = "Matcad: the access guard of this route is invalid, so the route is not served.";
+
+    internal const string RegionUnavailable =
+        "Matcad: the country rule of this route needs the GeoIP database, which is not available, so the route is not served.";
+
+    /// <summary>The addresses that have no country (loopback, private, CGNAT/Tailscale, link-local; IPv4 and IPv6), let through by a country
+    /// rule that allows private networks. Written out: Caddy expands its "private_ranges" shortcut only in a Caddyfile, not in JSON.</summary>
+    internal static readonly string[] PrivateRanges =
+        ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10"];
+
+    /// <summary>
+    /// The guard in front of a route's chain (none, or one subroute) and what closes the route instead of serving it: 503 when a guard is
+    /// invalid (also an invalid country rule or default), or when a country rule holds but the GeoIP database is not available - then the
+    /// other guards still come first, so a refused address gets its 403 and nothing else.
+    /// </summary>
+    private (List<object> Guard, object? Closed) GuardOf(RouteConfig route)
+    {
+        var raw = RouteGuards.EffectiveRegion(route, _store.Settings);
+        var (region, regionError) = RouteGuards.NormalizeRegion(raw);
+        if (regionError != null) return ([], Unavailable(GuardInvalid));
+        if (region is not { Mode: RegionModes.Allow or RegionModes.Block }) region = null;
+        var dbPath = region == null ? null : _geo?.CaddyPath;
+        var guard = new List<object>();
+        if (route.HasGuards || dbPath != null)
+        {
+            // Fail closed: a route that asks for a guard is never served open, whatever is wrong with it.
+            var built = BuildGuard(route, dbPath == null ? null : region, dbPath);
+            if (built == null) return ([], Unavailable(GuardInvalid));
+            guard.Add(built);
+        }
+        return region != null && dbPath == null ? (guard, Unavailable(RegionUnavailable)) : (guard, null);
+    }
 
     private static Dictionary<string, object?> Unavailable(string message) => new()
     {
@@ -392,8 +490,15 @@ public class CaddyConfigGenerator
     /// Caddy's <c>not</c> matcher matches when none of its matcher sets match; <c>remote_ip</c> looks at the TCP peer
     /// (X-Forwarded-For plays no part), and the header matcher compares the exact value (the validation keeps <c>*</c>
     /// and placeholders out of it).
+    ///
+    /// A country rule (<paramref name="region"/>, normalised, with the file Caddy reads) is the last refusal - the lookup costs the most:
+    /// <c>not [private ranges, maxmind_geolocation]</c>, so a request is refused unless it comes from a private network (when the rule lets
+    /// those through) or from an allowed country. The module's matcher matches for an ALLOWED request in both modes (allow_countries: listed;
+    /// deny_countries: not listed), and it does not match on any error of its own (no client address, a lookup that fails), which refuses:
+    /// fail closed. It reads Caddy's <c>client_ip</c>, which is the TCP peer as long as no trusted proxies are set (Matcad sets none), so the
+    /// private ranges are matched on <c>client_ip</c> too: the two move together.
     /// </summary>
-    private static object? BuildGuard(RouteConfig route)
+    private static object? BuildGuard(RouteConfig route, RegionPolicy? region = null, string? dbPath = null)
     {
         try
         {
@@ -421,6 +526,22 @@ public class CaddyConfigGenerator
                         [RouteGuards.CanonicalName(route.RequireHeader.Name)] = new[] { route.RequireHeader.Value }
                     }
                 }));
+            }
+            if (region != null && dbPath != null)
+            {
+                if (region.Countries.Count == 0) return null;
+                var allowed = new List<Dictionary<string, object?>>();
+                if (region.AllowPrivate)
+                    allowed.Add(new Dictionary<string, object?> { ["client_ip"] = new Dictionary<string, object?> { ["ranges"] = PrivateRanges } });
+                allowed.Add(new Dictionary<string, object?>
+                {
+                    ["maxmind_geolocation"] = new Dictionary<string, object?>
+                    {
+                        ["db_path"] = dbPath,
+                        [region.Mode == RegionModes.Allow ? "allow_countries" : "deny_countries"] = region.Countries
+                    }
+                });
+                refusals.Add(Refuse(new Dictionary<string, object?> { ["not"] = allowed }));
             }
             return refusals.Count == 0 ? null : new Dictionary<string, object?> { ["handler"] = "subroute", ["routes"] = refusals };
         }
@@ -461,41 +582,35 @@ public class CaddyConfigGenerator
         }
     };
 
-    /// <summary>The encoder of the access log. The log is a file on a shared volume, and Caddy writes the request headers
-    /// into it: the value of a required header is a secret, so it is cut out (Matcad's own ingest only reads host, path,
-    /// method, status, client address and duration into its database).</summary>
-    private static Dictionary<string, object?> BuildAccessEncoder(IEnumerable<RouteConfig> enabled)
+    /// <summary>The encoder of the access log. The log is a file on a shared volume, and Caddy would write every request and response
+    /// header into it: cookies, authorization, the secret of a required header whatever its name. All of them are cut out, and so is the
+    /// TLS detail: Matcad's ingest reads only host, path, method, status, client address and duration, and the lines stay short.
+    /// The keys are sorted, so the JSON is the same for the same settings.</summary>
+    private static Dictionary<string, object?> BuildAccessEncoder() => new()
     {
-        var json = new Dictionary<string, object?> { ["format"] = "json" };
-        var names = enabled.Where(r => r.RequireHeader is { Name.Length: > 0 })
-            .Select(r => RouteGuards.CanonicalName(r.RequireHeader!.Name)).Distinct().OrderBy(n => n, StringComparer.Ordinal).ToList();
-        if (names.Count == 0) return json;
-        return new Dictionary<string, object?>
+        ["format"] = "filter",
+        ["wrap"] = new Dictionary<string, object?> { ["format"] = "json" },
+        ["fields"] = new Dictionary<string, object?>
         {
-            ["format"] = "filter",
-            ["wrap"] = json,
-            ["fields"] = names.ToDictionary(
-                n => $"request>headers>{n}",
-                n => (object?)new Dictionary<string, object?> { ["filter"] = "delete" })
-        };
-    }
+            ["request>headers"] = new Dictionary<string, object?> { ["filter"] = "delete" },
+            ["request>tls"] = new Dictionary<string, object?> { ["filter"] = "delete" },
+            ["resp_headers"] = new Dictionary<string, object?> { ["filter"] = "delete" }
+        }
+    };
 
     /// <summary>The handler chain for a route (guard → framing-header strip → auth → reverse_proxy/redirect).
     /// Shared by host-matched routes and port-bound listener servers, so a guard holds wherever the chain is used.</summary>
     private List<object> BuildHandlers(RouteConfig route)
     {
         // The guard comes first, before authentication, the framing strip or the proxy: a refused request gets nothing else to look at.
-        var guarded = new List<object>();
-        if (route.HasGuards)
-        {
-            // Fail closed: a route that asks for a guard is never served open, whatever is wrong with it.
-            var guard = BuildGuard(route);
-            if (guard == null) return [Unavailable(GuardInvalid)];
-            guarded.Add(guard);
-        }
+        var (guarded, closed) = GuardOf(route);
+        if (closed != null) return [.. guarded, closed];
         // The same for the rest of the access settings (a restored backup or a hand-edited file can carry values the editor would refuse).
         if (RouteGuards.Check(route) != null)
             return [.. guarded, Unavailable("Matcad: the access settings of this route are invalid, so the route is not served.")];
+        // An upstream on the port of Caddy's admin API would publish the API (and every secret of Caddy's config): never served (the editor refuses it).
+        if (CaddyAdminAddress.FirstAdminUpstream(route, AdminPorts) != null)
+            return [.. guarded, Unavailable("Matcad: an upstream of this route is Caddy's admin API, so the route is not served.")];
 
         var handlers = new List<object>(guarded);
 
@@ -548,11 +663,11 @@ public class CaddyConfigGenerator
 
         if (route.AuthenticationId is > 0)
         {
-            var auth = _store.Authentications.FirstOrDefault(a => a.Id == route.AuthenticationId);
+            var auth = _store.Authentications.FirstOrDefault(a => a?.Id == route.AuthenticationId);
             // Fail closed: a route that asks for a login must never be served without one, whatever went wrong
-            // with the authentication (deleted, restored from a backup without it, no users).
-            if (auth == null || (auth.Type == AuthType.BasicAuth && auth.Users.Count == 0))
-                return [.. guarded, Unavailable("Matcad: the authentication of this route is missing or has no users, so the route is not served.")];
+            // with the authentication (deleted, restored from a backup without it, a type this version does not know, no users).
+            if (auth == null || !Enum.IsDefined(auth.Type) || (auth.Type == AuthType.BasicAuth && auth.Users is not { Count: > 0 }))
+                return [.. guarded, Unavailable("Matcad: the authentication of this route is missing, of an unknown type or has no users, so the route is not served.")];
             handlers.AddRange(BuildAuthHandlers(auth));
         }
 
@@ -565,7 +680,7 @@ public class CaddyConfigGenerator
                 ["prefer"] = new[] { "zstd", "gzip" }
             });
 
-        handlers.Add(route.Locations.Count > 0 ? BuildLocations(route) : BuildTerminalHandler(route));
+        handlers.Add(route.Locations.Count > 0 ? BuildLocations(route) : BuildTerminalHandler(route, StripsAuthCookie(route, route.AllUpstreams)));
         return handlers;
     }
 
@@ -583,7 +698,7 @@ public class CaddyConfigGenerator
             if (!string.IsNullOrEmpty(l.Upstream))
             {
                 if (l.StripPath) handle.Add(new Dictionary<string, object?> { ["handler"] = "rewrite", ["strip_path_prefix"] = l.Path });
-                handle.Add(BuildProxy(route, l.Upstream!, toRouteUpstream: false));
+                handle.Add(BuildProxy(route, l.Upstream!, toRouteUpstream: false, StripsAuthCookie(route, [l.Upstream!])));
             }
             else
             {
@@ -596,7 +711,7 @@ public class CaddyConfigGenerator
                 ["terminal"] = true
             });
         }
-        routes.Add(new Dictionary<string, object?> { ["handle"] = new[] { BuildTerminalHandler(route) } });
+        routes.Add(new Dictionary<string, object?> { ["handle"] = new[] { BuildTerminalHandler(route, StripsAuthCookie(route, route.AllUpstreams)) } });
         return new Dictionary<string, object?> { ["handler"] = "subroute", ["routes"] = routes };
     }
 
@@ -608,11 +723,27 @@ public class CaddyConfigGenerator
     };
 
     /// <summary>
+    /// Whether the proxies of a route remove the forward-auth cookies (<c>matcad_auth_*</c>, <see cref="AuthCookieStrip"/>): on every route while a
+    /// Matcad authentication exists, whatever login the route has itself (or none, a basic auth, a Docker, port or passthrough route). The cookie is
+    /// issued for the base domain, so the browser sends it to every site below it, and it is a bearer token for every host of its authentication:
+    /// no site behind may log or replay it. Not on the way to Matcad itself (its system route, or <paramref name="upstreams"/> at Matcad's own
+    /// address), whose login portal reads it; the forward-auth check and the login pages (<c>/auth/*</c>) go to Matcad as well and keep it. Without
+    /// a Matcad authentication Matcad issues no such cookie, and the config stays as it was.
+    /// </summary>
+    private bool StripsAuthCookie(RouteConfig route, IEnumerable<string> upstreams) =>
+        route.Source != "system" && _store.Authentications.Any(a => a?.Type == AuthType.Matcad) && !upstreams.Any(IsMatcadItself);
+
+    /// <summary>An upstream that is Matcad (the address Caddy reaches it at for the forward-auth check).</summary>
+    private bool IsMatcadItself(string upstream) =>
+        string.Equals(ParseDial(upstream).Dial, ParseDial(MatcadUpstream).Dial, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// reverse_proxy to an upstream of the route. <paramref name="toRouteUpstream"/>: the route's own upstream, which gets the Host header and
     /// the headers of the route (they were set up for that one service; a location's upstream is another one and must not get a secret meant
-    /// for it). The required header is removed on the way to every upstream.
+    /// for it). The required header is removed on the way to every upstream, and so is the forward-auth cookie while a Matcad authentication
+    /// exists (<paramref name="stripAuthCookie"/>, <see cref="StripsAuthCookie"/>).
     /// </summary>
-    private static Dictionary<string, object?> BuildProxy(RouteConfig route, string upstream, bool toRouteUpstream)
+    private static Dictionary<string, object?> BuildProxy(RouteConfig route, string upstream, bool toRouteUpstream, bool stripAuthCookie = false)
     {
         // The route's own target may be several upstreams (all http or all https, RouteBalancing.Check); a location has one.
         var dials = (toRouteUpstream ? route.AllUpstreams : [upstream]).Select(ParseDial).ToList();
@@ -664,21 +795,34 @@ public class CaddyConfigGenerator
         var delete = new List<string>();
         if (route.RequireHeader is { Name.Length: > 0 } required)
             delete.Add(RouteGuards.CanonicalName(required.Name));
-        if (set.Count > 0 || delete.Count > 0)
+        if (set.Count > 0 || delete.Count > 0 || stripAuthCookie)
         {
             var request = new Dictionary<string, object?>();
             if (set.Count > 0) request["set"] = set;
             if (delete.Count > 0) request["delete"] = delete;
+            // The forward-auth cookie is a 12-hour bearer token for every host of its authentication: the site behind must not get it to log or replay.
+            if (stripAuthCookie) request["replace"] = new Dictionary<string, object?> { ["Cookie"] = AuthCookieStrip };
             proxy["headers"] = new Dictionary<string, object?> { ["request"] = request };
         }
         return proxy;
     }
 
+    /// <summary>
+    /// Removes every <c>matcad_auth_&lt;id&gt;=...</c> from the Cookie header and keeps the other cookies intact: first those at the start (with the
+    /// separator after them), then the later ones (with the separator before them). Caddy applies the replacements in order to each value of the
+    /// header (a browser may send one per cookie over HTTP/2). RE2 syntax, no braces (Caddy fills placeholders in).
+    /// </summary>
+    internal static readonly object[] AuthCookieStrip =
+    [
+        new Dictionary<string, object?> { ["search_regexp"] = @"^(?:matcad_auth_\d+=[^;]*;?\s*)+", ["replace"] = "" },
+        new Dictionary<string, object?> { ["search_regexp"] = @";\s*matcad_auth_\d+=[^;]*", ["replace"] = "" },
+    ];
+
     /// <summary>reverse_proxy to the upstream, else redirect to the fallback URL.</summary>
-    private static object BuildTerminalHandler(RouteConfig route)
+    private static object BuildTerminalHandler(RouteConfig route, bool stripAuthCookie)
     {
         if (!string.IsNullOrWhiteSpace(route.Upstream))
-            return BuildProxy(route, route.Upstream!, toRouteUpstream: true);
+            return BuildProxy(route, route.Upstream!, toRouteUpstream: true, stripAuthCookie);
 
         if (!string.IsNullOrWhiteSpace(route.FallbackUrl))
             return Redirect(route.RedirectStatus, RedirectLocation(route.FallbackUrl!, route.RedirectKeepPath));
@@ -775,6 +919,11 @@ public class CaddyConfigGenerator
                     }
                 }
             };
+        }
+        else
+        {
+            // A type this version does not know (BuildHandlers refuses it first): never nothing, which would leave the route open.
+            yield return Unavailable("Matcad: the authentication of this route has an unknown type, so the route is not served.");
         }
     }
 

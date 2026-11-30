@@ -346,7 +346,8 @@ public sealed class CaddyConfigTests : IDisposable
 
         Assert.Null(proxy["headers"]);
         Assert.Null(proxy["transport"]);
-        Assert.Equal("json", Build()["logging"]!["logs"]!["access"]!["encoder"]!["format"]!.GetValue<string>());
+        // The access log no longer depends on the routes: it always drops every header (LogCaddyConfigTests).
+        Assert.Equal("filter", Build()["logging"]!["logs"]!["access"]!["encoder"]!["format"]!.GetValue<string>());
     }
 
     [Fact]
@@ -524,13 +525,18 @@ public sealed class CaddyConfigTests : IDisposable
         _store.UpsertRoute(new RouteConfig { Host = "c.example.com", Upstream = "a:1", RequireHeader = new HeaderPair { Name = "X-Other-Secret", Value = Secret } }, null);
         _store.UpsertRoute(new RouteConfig { Host = "off.example.com", Upstream = "a:1", Enabled = false, RequireHeader = new HeaderPair { Name = "X-Disabled", Value = Secret } }, null);
 
-        var encoder = Build()["logging"]!["logs"]!["access"]!["encoder"]!;
+        var logging = Build()["logging"]!;
+        var encoder = logging["logs"]!["access"]!["encoder"]!;
 
         Assert.Equal("filter", encoder["format"]!.GetValue<string>());
         Assert.Equal("json", encoder["wrap"]!["format"]!.GetValue<string>());
+        // All request headers go, whatever the name of the secret (it used to be one delete per required header).
         var fields = encoder["fields"]!.AsObject();
-        Assert.Equal(["request>headers>X-Edge", "request>headers>X-Other-Secret"], fields.Select(f => f.Key));
+        Assert.Contains("request>headers", fields.Select(f => f.Key));
         Assert.All(fields, f => Assert.Equal("delete", f.Value!["filter"]!.GetValue<string>()));
+        // ... and Caddy's default logger (stderr) does not write the access lines a second time, unfiltered.
+        Assert.Contains("http.log.access.matcad", logging["logs"]!["default"]!["exclude"]!.AsArray().Select(x => x!.GetValue<string>()));
+        Assert.DoesNotContain(Secret, logging.ToJsonString());
     }
 
     private sealed class TestHttpClientFactory : IHttpClientFactory

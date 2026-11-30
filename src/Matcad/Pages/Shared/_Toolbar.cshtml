@@ -9,7 +9,14 @@
     var form = id + "-form";
     // With the search in a field the field shows what is searched: no chip for it.
     var hasChips = (!Model.SearchField && Model.SearchActive) || Model.ActiveFilters > 0;
-    var count = Model.Matching == Model.Total ? $"{Model.Total} {Model.Noun}" : $"{Model.Matching} of {Model.Total} {Model.Noun}";
+    // One of them is "1 route", not "1 routes": the nouns of the lists are plain English plurals (routes, entries).
+    var noun = Model.Total != 1 ? Model.Noun
+        : Model.Noun.EndsWith("ies", StringComparison.Ordinal) ? Model.Noun[..^3] + "y"
+        : Model.Noun.EndsWith('s') ? Model.Noun[..^1] : Model.Noun;
+    // With the separator the other figures of the pages have (the pager, the statistics): 1,357, whatever the culture of the server.
+    var total = Model.Total.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+    var matching = Model.Matching.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+    var count = Model.Matching == Model.Total ? $"{total} {noun}" : $"{matching} of {total} {noun}";
 
     void FilterAndSort()
     {
@@ -23,7 +30,7 @@
         if (Model.SortOptions.Count > 0)
         {
             <button type="button" class="mat-btn mat-btn--ghost mat-toolbar__btn @(Model.SortActive ? "is-active" : "")" data-dialog-open="@id-sort" aria-haspopup="dialog">
-                @Ui.Icon("sort")<span>Sort</span>@if (Model.SortActive) { <small>@Model.SortLabel @(Model.Descending ? "↓" : "↑")</small> }
+                @Ui.Icon("sort")<span>Sort</span>@if (Model.SortActive) { <small>@Model.SortLabel<span class="mat-sr-only">, @(Model.Descending ? "descending" : "ascending")</span></small>@Ui.Icon(Model.Descending ? "arrow-down" : "arrow-up") }
             </button>
         }
     }

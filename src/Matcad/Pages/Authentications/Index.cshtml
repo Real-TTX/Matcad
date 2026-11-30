@@ -12,21 +12,24 @@
 
     @if (Model.Items.Count == 0)
     {
-        <div class="mat-empty">
-            <span class="mat-empty__icon">@Ui.Icon(tools ? "search" : "lock")</span>
-            @if (tools)
-            {
+        if (tools)
+        {
+            <div class="mat-empty">
+                <span class="mat-empty__icon">@Ui.Icon("search")</span>
                 <div class="mat-empty__title">Nothing matches</div>
                 <p>Change the search or the filter, or reset them.</p>
                 <a class="mat-btn mat-btn--primary" asp-page="Index">@Ui.Icon("refresh")<span>Reset the tools</span></a>
-            }
-            else
-            {
+            </div>
+        }
+        else
+        {
+            <div class="mat-empty mat-empty--first">
+                <span class="mat-empty__icon">@Ui.Icon("lock")</span>
                 <div class="mat-empty__title">No authentications yet</div>
                 <p>An authentication protects a route with a login: the browser's own dialog or the Matcad login page.</p>
-                <a class="mat-btn mat-btn--primary" asp-page="Edit">@Ui.Icon("plus")<span>Add your first authentication</span></a>
-            }
-        </div>
+                <a class="mat-btn mat-btn--primary" asp-page="Edit">@Ui.Icon("plus")<span>New authentication</span></a>
+            </div>
+        }
     }
     else
     {
@@ -37,22 +40,30 @@
                     <tr>
                         <th scope="col">Name</th>
                         <th scope="col">Type</th>
-                        <th scope="col" class="mat-hide-sm">Details</th>
-                        <th scope="col" class="mat-hide-sm">Used by</th>
+                        <th scope="col">Users</th>
+                        <th scope="col">Used by</th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach (var a in Model.Items)
                     {
                         var routes = Model.RouteCount(a);
+                        var users = a.Users.Count;
                         <tr>
-                            <td data-label="Name"><div class="mat-table__name mat-row"><a asp-page="Edit" asp-route-id="@a.Id">@a.Name</a>@Ui.ManagedBy(a.ManagedBy)</div></td>
-                            <td data-label="Type">
-                                @if (a.Type == Matcad.Config.AuthType.BasicAuth) { <span class="mat-tag">Basic Auth</span> }
-                                else { <span class="mat-tag">Matcad</span> }
+                            <td data-label="Name" class="mat-table__primary"><div class="mat-table__name mat-row"><a asp-page="Edit" asp-route-id="@a.Id">@a.Name</a>@Ui.ManagedBy(a.ManagedBy)</div></td>
+                            <td data-label="Type"><span class="mat-tag">@AuthTypes.DisplayName(a.Type)</span></td>
+                            <td data-label="Users">
+                                @if (users == 0)
+                                {
+                                    @* Fail closed: without a user nobody gets in (a Basic Auth route answers 503). *@
+                                    <span class="mat-pill mat-pill--warn">No users</span>
+                                }
+                                else
+                                {
+                                    @(users == 1 ? "1 user" : $"{users} users")
+                                }
                             </td>
-                            <td data-label="Details" class="mat-hide-sm mat-muted">@(a.Type == Matcad.Config.AuthType.Matcad ? $"{a.Users.Count} users · login page" : $"{a.Users.Count} users")</td>
-                            <td data-label="Used by" class="mat-hide-sm mat-muted">@(routes == 1 ? "1 route" : $"{routes} routes")</td>
+                            <td data-label="Used by" class="mat-muted">@(routes == 0 ? "No route" : routes == 1 ? "1 route" : $"{routes} routes")</td>
                         </tr>
                     }
                 </tbody>

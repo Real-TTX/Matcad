@@ -15,19 +15,25 @@ namespace Matcad.Pages;
 /// the page falls back to the local form (the configuration request gives up after 10 seconds, see Program.cs). <c>?link=1</c>: MatIdentity signed
 /// in a person whose name matches an account that is not linked yet; a successful sign-in of exactly that account links it
 /// (<see cref="MatIdentityPendingLink"/>, <see cref="AuthService.LinkExternal"/>), another account links nothing, Cancel deletes the pending link.
-/// The local form is throttled per account and client (<see cref="LoginAttemptTracker"/>).
+/// The local form is throttled per account and client (<see cref="LoginAttemptTracker"/>; a held-back attempt answers 429). A successful sign-in marks
+/// the browser as a known device of the account (<see cref="KnownDevices"/>), so whoever trips the account's limit does not lock its owner out.
 /// </summary>
 public class LoginModel : PageModel
 {
+    /// <summary>The scope of the sign-in throttle and of the known-device cookie for Matcad's own sign-in.</summary>
+    private const string Scope = "admin";
+
     private readonly AuthService _auth;
     private readonly LoginAttemptTracker _attempts;
+    private readonly KnownDevices _devices;
     private readonly MatPlatformSettings _platform;
     private readonly ILogger<LoginModel> _log;
 
-    public LoginModel(AuthService auth, LoginAttemptTracker attempts, MatPlatformSettings platform, ILogger<LoginModel> log)
+    public LoginModel(AuthService auth, LoginAttemptTracker attempts, KnownDevices devices, MatPlatformSettings platform, ILogger<LoginModel> log)
     {
         _auth = auth;
         _attempts = attempts;
+        _devices = devices;
         _platform = platform;
         _log = log;
     }
@@ -37,6 +43,9 @@ public class LoginModel : PageModel
     [BindProperty] public string Password { get; set; } = "";
     [BindProperty(SupportsGet = true)] public string? ReturnUrl { get; set; }
     public string? Error { get; private set; }
+
+    /// <summary>The attempt was held back by the throttle (the answer is 429): the page says to wait, not that the password was wrong.</summary>
+    public bool Throttled { get; private set; }
 
     /// <summary><c>?local=1</c>: the local form even with MatIdentity.</summary>
     public bool Local { get; private set; }
@@ -96,20 +105,30 @@ public class LoginModel : PageModel
         Local = true;
         Prepare();
 
-        // The attempt is booked before the password is checked: parallel guesses cannot all slip through.
-        if (_attempts.Begin("admin", Username ?? "", HttpContext.ClientIp()) is not { } attempt)
+        // A login longer than any account can have is cut before it is counted (the throttle keeps nothing unbounded).
+        var login = Username ?? "";
+        if (login.Length > LoginAttemptTracker.MaxLoginLength) login = login[..LoginAttemptTracker.MaxLoginLength];
+
+        // The attempt is booked before the password is checked: parallel guesses cannot all slip through. A browser that signed in to this
+        // account before is not held back by the account-wide counter (someone else may be tripping it on purpose).
+        var knownDevice = _devices.AccountOf(HttpContext, Scope) is { } deviceAccount
+                          && (await _auth.FindByLogin(login))?.Id.ToString(CultureInfo.InvariantCulture) == deviceAccount;
+        if (_attempts.Begin(Scope, login, HttpContext.ClientIp(), knownDevice) is not { } attempt)
         {
             Error = "Too many failed attempts. Please wait a few minutes and try again.";
+            Throttled = true;
+            Response.StatusCode = StatusCodes.Status429TooManyRequests;
             return Page();
         }
 
-        var user = await _auth.ValidateCredentials(Username ?? "", Password ?? "");
+        var user = await _auth.ValidateCredentials(login, Password ?? "");
         if (user == null)
         {
             Error = "Incorrect username or password.";
             return Page();
         }
         _attempts.Succeeded(attempt);
+        _devices.Remember(HttpContext, Scope, user.Id.ToString(CultureInfo.InvariantCulture), "/");
 
         // A pending link of MatIdentity is only ever for the account that matched; it is deleted either way.
         string? idToken = null, externalSessionId = null;

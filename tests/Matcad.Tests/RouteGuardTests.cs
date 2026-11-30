@@ -570,19 +570,19 @@ public class RouteGuardPageTests : IClassFixture<MatcadFactory>
         Assert.Contains("value=\"inner.example\"", html);
         Assert.Contains("203.0.113.7", html);
         Assert.Equal(3, Regex.Matches(html, "placeholder=\"Set - leave empty to keep\"").Count); // two headers and the required header
-        Assert.Matches(@"<details class=""mat-collapse"" open", html); // something is set, so the section is open
+        Assert.DoesNotMatch(@"<details[^>]*id=""route-access""", html); // the guards stand in the Access section, never folded away
         Assert.DoesNotMatch(@"type=""password""[^>]*\svalue=", html); // no password field carries a value
     }
 
     [Fact]
-    public async Task The_editor_folds_the_section_away_when_nothing_is_set()
+    public async Task The_editor_folds_the_extra_upstreams_away_when_nothing_is_set()
     {
         Assert.Equal(HttpStatusCode.OK, (await _api.PostAsync("/api/v1/routes", new StringContent("""{ "host": "page-plain.example", "upstream": "a:1", "enabled": true }""", Encoding.UTF8, "application/json"))).StatusCode);
         var browser = await SignedIn();
 
         var (_, html) = await browser.GetAsync(EditUrl(Store.Routes.Single(r => r.Host == "page-plain.example")));
 
-        Assert.Matches(@"<details class=""mat-collapse""\s+id=""route-access""", html);
+        Assert.Matches(@"<details class=""mat-collapse""\s+id=""route-balancing""", html);
         Assert.DoesNotContain("Set - leave empty to keep", html);
     }
 
@@ -663,7 +663,8 @@ public class RouteGuardPageTests : IClassFixture<MatcadFactory>
         Assert.DoesNotContain("value=\"short\"", html);
         Assert.DoesNotContain(EdgeSecret, html);
         Assert.DoesNotContain(UpSecret, html);
-        Assert.Matches(@"<details class=""mat-collapse"" open", html);
+        Assert.Contains("role=\"alert\" data-validation-summary>", html); // the summary of the refused save is shown, not hidden
+        Assert.Matches("id=\"RequireValue-err\"[^>]*>Required header: the value must be at least 16", html); // and the message stands at its field
         var saved = Store.Routes.Single(r => r.Id == route.Id);
         Assert.Equal("Guarded", saved.Name);
         Assert.Equal(UpSecret, saved.UpstreamHeaders[0].Value);

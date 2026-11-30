@@ -41,12 +41,13 @@ builder.Services.AddRazorPages(o =>
     o.Conventions.AuthorizeFolder("/Providers", "Admin");
     o.Conventions.AuthorizePage("/Setup", "Admin");
 });
-builder.Services.AddDbContext<MatcadDbContext>(o => o.UseSqlite($"Data Source={dbPath}"));
+builder.Services.AddDbContext<MatcadDbContext>(o => o.UseSqlite($"Data Source={dbPath}").AddInterceptors(new SqlitePragmas()));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<ConfigStore>();
 builder.Services.AddSingleton<Toolkit>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddSingleton<LoginAttemptTracker>();
+builder.Services.AddSingleton<KnownDevices>();
 builder.Services.AddHttpClient();
 builder.Services.AddSingleton<ForwardAuthTokens>();
 builder.Services.AddSingleton<CaddyfileAdapter>();
@@ -55,9 +56,18 @@ builder.Services.AddSingleton<DockerRouteCache>();
 builder.Services.AddSingleton<RouteProvider>();
 builder.Services.AddSingleton<CaddyConfigGenerator>();
 builder.Services.AddSingleton<CaddyService>();
+// The GeoIP country database: Caddy's country rules read the file, the request log asks it for the country of an address; the updater keeps
+// it current while something needs it.
+builder.Services.AddSingleton<GeoIpDatabase>();
+builder.Services.AddSingleton<ICountryLookup>(sp => sp.GetRequiredService<GeoIpDatabase>());
+builder.Services.AddHttpClient(GeoIpUpdateService.Client, c => c.Timeout = TimeSpan.FromMinutes(2));
+builder.Services.AddSingleton<GeoIpUpdateService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<GeoIpUpdateService>());
 builder.Services.AddSingleton<DnsCredentialTester>();
 builder.Services.AddSingleton<LogBroadcaster>();
+builder.Services.AddSingleton<RecentTraffic>();
 builder.Services.AddHostedService<LogIngestService>();
+builder.Services.AddSingleton<DockerEngineClient>();
 builder.Services.AddSingleton<DockerService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DockerService>());
 builder.Services.AddSingleton<ProxyMonitor>();
@@ -167,14 +177,16 @@ using (var scope = app.Services.CreateScope())
     // interrupts them. So is a headless install: the wizard's first step only
     // exists to replace admin/admin.
     var store = scope.ServiceProvider.GetRequiredService<ConfigStore>();
-    var settings = store.Settings;
-    if (seededFromEnv && !settings.SetupCompleted)
+    // A settings.json that could not be read stays as it is: these defaults are not its values (ConfigStore keeps a copy and refuses writes).
+    var settings = store.Settings.Clone();
+    var settingsRead = store.FailureOf(ConfigStore.SettingsFile) == null;
+    if (settingsRead && seededFromEnv && !settings.SetupCompleted)
     {
         settings.SetupCompleted = true;
         store.SaveSettings(settings);
         app.Logger.LogInformation("MATCAD_ADMIN_PASSWORD set - setup wizard skipped.");
     }
-    if (!settings.SetupCompleted &&
+    if (settingsRead && !settings.SetupCompleted &&
         (store.Providers.Any() || store.Routes.Any() || store.Authentications.Any()
          || !string.IsNullOrWhiteSpace(settings.BaseDomain)))
     {
@@ -203,6 +215,8 @@ _ = Task.Run(async () =>
 app.UseForwardedHeaders();
 if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Error");
+// A change to a config file that could not be read is refused: a clear answer instead of an error page.
+app.UseMiddleware<ConfigFailureMiddleware>();
 
 app.Use(async (context, next) =>
 {
@@ -252,9 +266,18 @@ app.MapMethods("/healthz", ["GET", "HEAD"], (HttpContext context) =>
     return Results.Text("ok");
 }).AllowAnonymous();
 
-// Real-time log stream (Server-Sent Events). Dependency-free live updates.
-app.MapGet("/logs/stream", async (HttpContext ctx, LogBroadcaster broadcaster, CancellationToken ct) =>
+// Real-time log stream (Server-Sent Events). Dependency-free live updates. The keep-alive (and the check of the session and the setting with
+// it) comes every 15 s; Matcad:LiveLogCheckSeconds shortens it for the tests.
+var liveLogCheck = TimeSpan.FromSeconds(Math.Max(1, app.Configuration.GetValue("Matcad:LiveLogCheckSeconds", 15)));
+app.MapGet("/logs/stream", async (HttpContext ctx, LogBroadcaster broadcaster, ConfigStore store, AuthService auth, CancellationToken ct) =>
 {
+    // The live log is switched off: a 204 ends the browser's EventSource for good (after any other ending it connects again).
+    if (!store.Settings.LiveLogEnabled)
+    {
+        ctx.Response.StatusCode = StatusCodes.Status204NoContent;
+        return;
+    }
+
     ctx.Response.Headers.ContentType = "text/event-stream";
     ctx.Response.Headers.CacheControl = "no-cache";
     ctx.Response.Headers["X-Accel-Buffering"] = "no";
@@ -265,6 +288,27 @@ app.MapGet("/logs/stream", async (HttpContext ctx, LogBroadcaster broadcaster, C
         await ctx.Response.WriteAsync($"data: {System.Text.Json.JsonSerializer.Serialize(entry, jsonOptions)}\n\n", ct);
         await ctx.Response.Body.FlushAsync(ct);
     }
+
+    // The live log was switched off while the stream ran: the page shows "Off" and does not connect again.
+    async Task SendOff()
+    {
+        await ctx.Response.WriteAsync("event: off\ndata: off\n\n", ct);
+        await ctx.Response.Body.FlushAsync(ct);
+    }
+
+    // The session ended while the stream ran: the page loads again (and lands on the sign-in) instead of reconnecting into a redirect.
+    async Task SendSignedOut()
+    {
+        await ctx.Response.WriteAsync("event: signedout\ndata: signedout\n\n", ct);
+        await ctx.Response.Body.FlushAsync(ct);
+    }
+
+    // The sign-in was checked once, when the stream began: it is asked again now and then, so the stream ends with the session
+    // (signed out, password changed, user deleted). AuthService keeps the answer for a few seconds.
+    var session = ctx.Request.GetSessionToken();
+    async Task<bool> SignedIn() => session is { } token && await auth.GetUserBySession(token) != null;
+    var checkEvery = liveLogCheck;
+    var nextCheck = DateTime.UtcNow + checkEvery;
 
     // Send the headers right away: the browser reports "connected" when they arrive, not when the first entry does.
     await ctx.Response.StartAsync(ct);
@@ -281,13 +325,31 @@ app.MapGet("/logs/stream", async (HttpContext ctx, LogBroadcaster broadcaster, C
             {
                 // A comment line now and then keeps idle connections open through proxies, and shows a dead client.
                 using var heartbeat = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                heartbeat.CancelAfter(TimeSpan.FromSeconds(15));
+                heartbeat.CancelAfter(checkEvery);
+                var idle = false;
                 try
                 {
-                    if (!await reader.WaitToReadAsync(heartbeat.Token)) break;
+                    if (!await reader.WaitToReadAsync(heartbeat.Token))
+                    {
+                        // The broadcaster ends the streams when the live log is switched off.
+                        if (!store.Settings.LiveLogEnabled) await SendOff();
+                        break;
+                    }
                     while (reader.TryRead(out var entry)) await Send(entry);
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    idle = true;
+                }
+
+                // On every keep-alive, and every so often while requests keep coming.
+                if (idle || DateTime.UtcNow >= nextCheck)
+                {
+                    if (!store.Settings.LiveLogEnabled) { await SendOff(); break; }
+                    if (!await SignedIn()) { await SendSignedOut(); break; }
+                    nextCheck = DateTime.UtcNow + checkEvery;
+                }
+                if (idle)
                 {
                     await ctx.Response.WriteAsync(": keep-alive\n\n", ct);
                     await ctx.Response.Body.FlushAsync(ct);

@@ -4,6 +4,10 @@
 # (b) keep Caddy alive until the first push.
 {
 	admin 0.0.0.0:2019
+	# Until the first push Matcad probes the admin API every few seconds: those requests are not worth a line each.
+	log default {
+		exclude admin.api
+	}
 }
 
 :80 {

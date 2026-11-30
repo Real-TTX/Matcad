@@ -1,0 +1,103 @@
+@model Matcad.Pages.Settings.IndexModel
+@{
+    var containers = Model.DockerContainers;
+    var table = Model.DockerOn && containers.Count > 0;
+}
+
+<form method="post" asp-page-handler="Docker" class="mat-form" novalidate>
+    <partial name="_SettingsErrors" />
+
+    <section class="mat-card" aria-label="Docker settings">
+        <div class="mat-card__body">
+            <div class="mat-form__section">
+                <div class="mat-form__section-head">
+                    <h2 class="mat-fs-lg">Discovery</h2>
+                    <p>Turns running containers into routes, <code>&lt;container&gt;.&lt;base domain&gt;</code>. They show in the routes list and cannot be edited there.</p>
+                </div>
+                <div class="mat-stack">
+                    <div class="mat-setting">
+                        <label class="mat-setting__text" for="DockerEnabled"><strong>Docker discovery</strong><small>Reads the running containers of this host every 15 seconds.</small></label>
+                        <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="DockerEnabled" /><span class="mat-switch__track"></span><span class="mat-sr-only">Docker discovery</span></label>
+                    </div>
+                    <div class="mat-form__grid">
+                        <mat-field label="Docker endpoint" asp-for="DockerEndpoint" hint="Mount the socket into the Matcad container, read-only.">
+                            <input asp-for="DockerEndpoint" class="mat-input mat-mono" placeholder="unix:///var/run/docker.sock" autocapitalize="none" spellcheck="false" />
+                        </mat-field>
+                        <mat-field label="Base domain for names" asp-for="DockerBaseDomain" hint="Empty uses the base domain of the general settings.">
+                            <input asp-for="DockerBaseDomain" class="mat-input" placeholder="example.com" autocapitalize="none" spellcheck="false" />
+                        </mat-field>
+                    </div>
+                    <div class="mat-setting">
+                        <label class="mat-setting__text" for="DockerRequireLabel"><strong>Only labelled containers</strong><small>Only containers with <code>matcad.enable=true</code>. Recommended: nothing is published by accident.</small></label>
+                        <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="DockerRequireLabel" /><span class="mat-switch__track"></span><span class="mat-sr-only">Only labelled containers</span></label>
+                    </div>
+                    <p class="mat-hint">
+                        Labels: <code>matcad.enable=true</code>, <code>matcad.host</code>, <code>matcad.port</code>, <code>matcad.auth</code> (an authentication by name; an unknown one keeps the container unpublished).
+                    </p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <mat-form-buttons>
+        <button type="submit" class="mat-btn mat-btn--primary">@Ui.Icon("save")<span>Save</span></button>
+    </mat-form-buttons>
+</form>
+
+@if (Model.DockerOn && Model.DockerError != null)
+{
+    <div class="mat-alert mat-alert--danger" role="alert">@Ui.Icon("x-circle")<div class="mat-alert__body"><strong>Docker is not reachable.</strong> @Model.DockerError</div></div>
+}
+
+<section class="mat-card @(table ? "mat-card--flush" : null)" aria-labelledby="containers-title">
+    <div class="mat-card__head">
+        @Ui.Icon("whale")<h2 class="mat-card__title" id="containers-title">Containers</h2>
+        @if (table)
+        {
+            <span class="mat-pill mat-pill--plain">@containers.Count(c => c.Bound) of @containers.Count bound</span>
+        }
+    </div>
+    <div class="mat-card__body">
+        @if (!Model.DockerOn)
+        {
+            <div class="mat-empty">
+                <span class="mat-empty__icon">@Ui.Icon("whale")</span>
+                <div class="mat-empty__title">Docker discovery is off</div>
+                <p>Turn it on above to list the containers of this host and publish the labelled ones.</p>
+            </div>
+        }
+        else if (containers.Count == 0)
+        {
+            <div class="mat-empty">
+                <span class="mat-empty__icon">@Ui.Icon("whale")</span>
+                <div class="mat-empty__title">No running containers</div>
+                <p>@(Model.DockerError != null ? "Docker did not answer, so no container is known." : "Start a container with the label matcad.enable=true and it shows here within 15 seconds.")</p>
+            </div>
+        }
+        else
+        {
+            <div class="mat-table-wrap">
+                <table class="mat-table">
+                    <caption class="mat-sr-only">Running containers: the bound ones become routes, the others say why they were skipped</caption>
+                    <thead><tr><th scope="col">Container</th><th scope="col">Status</th><th scope="col">Host</th><th scope="col" class="mat-hide-sm">Authentication</th><th scope="col" class="mat-hide-sm">Ports</th><th scope="col" class="mat-hide-sm">Image</th></tr></thead>
+                    <tbody>
+                        @foreach (var c in containers)
+                        {
+                            <tr class="@(c.Bound ? null : "mc-off")">
+                                <td class="mat-table__primary" data-label="Container"><div class="mat-table__name"><span class="mat-text-break">@c.Name</span></div></td>
+                                <td data-label="Status">
+                                    @if (c.Bound) { <span class="mat-pill mat-pill--ok">Bound</span> }
+                                    else { <span class="mat-pill mat-pill--plain">Ignored</span> <span class="mat-muted">@c.Status</span> }
+                                </td>
+                                <td data-label="Host" class="mat-mono mat-text-break">@(c.Host ?? "-")</td>
+                                <td data-label="Authentication" class="mat-hide-sm">@(string.IsNullOrEmpty(c.AuthName) ? "-" : c.AuthName)</td>
+                                <td data-label="Ports" class="mat-hide-sm mat-mono">@c.Ports</td>
+                                <td data-label="Image" class="mat-hide-sm mat-mono mat-text-break">@c.Image</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</section>

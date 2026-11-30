@@ -26,7 +26,9 @@ try {
     Expand-Archive -Path $zip -DestinationPath $work -Force
     $folder = Join-Path $work 'matui'
     New-Item -ItemType Directory -Path $target -Force | Out-Null
-    foreach ($file in 'matui.css', 'matui.js', 'matui.boot.js', 'matui-icons.svg') {
+    # All the files of one version belong together: the manifest (SHA-256 of each file, read by MatDesign's tools/matui-check.js)
+    # and the changelog (what an update brings and what the app has to do) come along. The css/ parts are for apps that load them one by one.
+    foreach ($file in 'matui.css', 'matui.js', 'matui.boot.js', 'matui-icons.svg', 'matui.manifest.json', 'CHANGELOG.md') {
         Copy-Item -Path (Join-Path $folder $file) -Destination (Join-Path $target $file) -Force
     }
     Write-Host ('Toolkit updated: ' + (Get-Content (Join-Path $target 'matui.css') -TotalCount 1)) -ForegroundColor Green

@@ -51,6 +51,7 @@ public sealed class CertificatesPageTests(MatcadFactory factory) : IClassFixture
         var browser = await SignedInAsync();
 
         var (response, body) = await browser.GetAsync("/Certificates");
+        body = body.Replace("<wbr>", ""); // a host name may break after its dots
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("*.certs.example.com", body);
@@ -63,7 +64,7 @@ public sealed class CertificatesPageTests(MatcadFactory factory) : IClassFixture
         Assert.Equal(HttpStatusCode.Redirect, check.StatusCode);
 
         var (_, filtered) = await browser.GetAsync("/Certificates?q=alone");
-        Assert.DoesNotContain("*.certs.example.com", filtered);
+        Assert.DoesNotContain("*.certs.example.com", filtered.Replace("<wbr>", ""));
     }
 
     [Fact]

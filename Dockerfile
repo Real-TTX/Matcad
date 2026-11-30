@@ -1,20 +1,11 @@
 # syntax=docker/dockerfile:1
 
-# Multi-arch note: the caddybuild and .NET build stages run on the native BUILD
-# platform ($BUILDPLATFORM) and cross-compile for the target architecture
-# ($TARGETARCH). So building linux/amd64 + linux/arm64 needs no QEMU emulation
-# and stays fast. Only COPY/ENV run in the target-arch runtime stage.
-
-# ---- Caddy binary (for `caddy adapt` during Caddyfile import) ----
-# Same DNS modules as the running Caddy (single source: .env CADDY_DNS_MODULES),
-# otherwise adapting a config that uses e.g. `dns netcup` fails.
-FROM --platform=$BUILDPLATFORM caddy:2-builder AS caddybuild
-ARG CADDY_DNS_MODULES="github.com/caddy-dns/netcup"
-ARG TARGETOS
-ARG TARGETARCH
-RUN set -eu; export GOOS="${TARGETOS:-linux}" GOARCH="${TARGETARCH:-amd64}"; \
-    args=""; for m in $CADDY_DNS_MODULES; do args="$args --with $m"; done; \
-    eval "xcaddy build $args"
+# Multi-arch note: the .NET build stage runs on the native BUILD platform
+# ($BUILDPLATFORM) and cross-compiles for the target architecture ($TARGETARCH).
+# So building linux/amd64 + linux/arm64 needs no QEMU emulation and stays fast.
+# Only COPY/ENV run in the target-arch runtime stage.
+# The Caddyfile import asks the running Caddy to adapt (its admin API's /adapt),
+# so this image carries no Caddy binary.
 
 # ---- Build stage (cross-publishes for $TARGETARCH) ----
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
@@ -31,15 +22,19 @@ RUN a=x64; [ "$TARGETARCH" = "arm64" ] && a=arm64; \
       --no-restore -p:InformationalVersion=${VERSION}
 
 # ---- Runtime stage (target architecture) ----
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+# Chiseled: only the .NET runtime and what it needs (no shell, no package manager; Matcad runs with InvariantGlobalization).
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled AS runtime
 WORKDIR /app
 COPY --from=build /app ./
-# Static Caddy binary (with the same DNS modules), for `caddy adapt` import only.
-COPY --from=caddybuild /usr/bin/caddy /usr/local/bin/caddy
+# The chiseled image runs as "app" (UID 1654) by default; Matcad stays root as before: the existing volumes (/data) and the
+# Docker socket of the discovery are owned by root.
+USER 0
 # Data volume holds the SQLite database + JSON configs.
 VOLUME ["/data"]
 EXPOSE 4433
 ENV ASPNETCORE_ENVIRONMENT=Production
+# The app listens on 4433 itself (Matcad__Port); the base image's 8080 would only log an "overriding address" warning.
+ENV ASPNETCORE_HTTP_PORTS=
 # The image has no curl: the app asks its own /api/health (200 for ok and degraded, 503 for down; an unreachable Caddy
 # is degraded, so Matcad is not restarted for it). /healthz stays the plain reachability probe (browser banner, offline page).
 HEALTHCHECK --interval=30s --timeout=8s --start-period=30s --retries=3 CMD ["dotnet", "Matcad.dll", "--healthcheck"]

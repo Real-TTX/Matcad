@@ -1,0 +1,62 @@
+@model Matcad.Pages.Settings.IndexModel
+@{
+    string Size(long bytes) => bytes >= 1048576 ? $"{bytes / 1048576.0:0.0} MB" : $"{Math.Max(1, bytes / 1024):0} KB";
+}
+
+<form method="post" asp-page-handler="Logs" class="mat-form" novalidate>
+    <partial name="_SettingsErrors" />
+
+    <section class="mat-card" aria-label="Log settings">
+        <div class="mat-card__body">
+            <div class="mat-form__section">
+                <div class="mat-form__section-head">
+                    <h2 class="mat-fs-lg">Request log</h2>
+                    <p>The requests Caddy answered, stored for the statistics and the figures of the dashboard.</p>
+                </div>
+                <div class="mat-stack">
+                    <div class="mat-setting">
+                        <label class="mat-setting__text" for="RequestLogEnabled"><strong>Store the requests</strong><small>Off: nothing new is stored; what is stored stays until the retention removes it.</small></label>
+                        <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="RequestLogEnabled" /><span class="mat-switch__track"></span><span class="mat-sr-only">Store the requests</span></label>
+                    </div>
+                    @* Always shown: a field the toolkit hides is not sent, and the stored value has to stay what the page shows. *@
+                    <div class="mat-form__grid">
+                        <mat-field label="Keep for (days)" asp-for="LogRetentionDays" hint="Older requests are deleted once an hour.">
+                            <input asp-for="LogRetentionDays" type="number" min="1" inputmode="numeric" class="mat-input mat-mono" data-msg-range="At least 1 day." />
+                        </mat-field>
+                        <mat-field label="Keep at most (rows)" asp-for="LogRetentionMaxRows" hint="A hard limit for the stored requests. 0 means no limit.">
+                            <input asp-for="LogRetentionMaxRows" type="number" min="0" inputmode="numeric" class="mat-input mat-mono" data-msg-range="0 or more rows." />
+                        </mat-field>
+                    </div>
+                    <dl class="mat-kv">
+                        <dt>Stored now</dt>
+                        <dd class="mat-mono">@Model.StoredRequests.ToString("N0") @(Model.StoredRequests == 1 ? "request" : "requests")</dd>
+                        <dt>Database file</dt>
+                        <dd class="mat-mono">@(Model.DatabaseBytes is { } bytes ? Size(bytes) : "-")</dd>
+                    </dl>
+                </div>
+            </div>
+
+            <div class="mat-form__section">
+                <div class="mat-form__section-head">
+                    <h2 class="mat-fs-lg">Live log</h2>
+                    <p>Requests as they arrive, without storing them.</p>
+                </div>
+                <div class="mat-stack">
+                    <div class="mat-setting">
+                        <label class="mat-setting__text" for="LiveLogEnabled"><strong>Show requests as they arrive</strong><small>On the dashboard and the live log. Off: no stream is opened.</small></label>
+                        <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="LiveLogEnabled" /><span class="mat-switch__track"></span><span class="mat-sr-only">Show requests as they arrive</span></label>
+                    </div>
+                    <p class="mat-hint">With both switches off, Caddy writes no access log at all.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <mat-form-buttons>
+        <button type="submit" class="mat-btn mat-btn--primary">@Ui.Icon("save")<span>Save</span></button>
+        <span class="mat-btn-row__spacer"></span>
+        @* Sends its own form (below): deleting posts none of the settings. *@
+        <button type="submit" form="clear-request-log" class="mat-btn mat-btn--danger" data-confirm="Delete all @Model.StoredRequests.ToString("N0") stored requests? The statistics start empty; this cannot be undone." data-confirm-ok="Delete">@Ui.Icon("trash")<span>Delete the stored requests</span></button>
+    </mat-form-buttons>
+</form>
+<form method="post" asp-page-handler="ClearRequestLog" id="clear-request-log" novalidate></form>

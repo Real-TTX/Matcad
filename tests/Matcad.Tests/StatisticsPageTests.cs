@@ -1,0 +1,225 @@
+using System.Net;
+using System.Text.RegularExpressions;
+using Matcad.Config;
+using Matcad.Data;
+using Matcad.Services;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Matcad.Tests;
+
+/// <summary>What the statistics page asks of the request log beyond the totals: the errors of each bar, one client.</summary>
+public sealed class StatisticsQueryTests : IDisposable
+{
+    private readonly TempDatabase _database = new();
+    private readonly MatcadDbContext _db;
+    private readonly long _now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    private const long Minute = 60_000, Hour = 3_600_000;
+
+    public StatisticsQueryTests()
+    {
+        using (var db = _database.CreateContext())
+            DatabaseBootstrapper.InitializeAsync(db, NullLogger.Instance).GetAwaiter().GetResult();
+        _db = _database.CreateContext();
+    }
+
+    public void Dispose()
+    {
+        _db.Dispose();
+        _database.Dispose();
+    }
+
+    private void Add(int status, long timestamp, string ip = "10.0.0.1") =>
+        _db.RequestLogs.Add(new RequestLog { Host = "a.example.com", Status = status, Timestamp = timestamp, RemoteIp = ip, Path = "/", Method = "GET" });
+
+    [Fact]
+    public async Task Each_bar_counts_its_errors_and_one_client_can_be_chosen()
+    {
+        var hour = (_now / Hour - 3) * Hour; // the start of an hour three hours ago: its bar holds the first three
+        Add(200, hour + 1 * Minute);
+        Add(404, hour + 2 * Minute);
+        Add(502, hour + 3 * Minute, ip: "10.0.0.2");
+        Add(301, _now - 10 * Hour, ip: "10.0.0.2");
+        Add(500, _now - 12 * Hour);
+        await _db.SaveChangesAsync();
+        var queries = new RequestLogQueries(_db);
+
+        var stats = await queries.StatisticsAsync(new TrafficFilter("24h", null, null, null, null));
+
+        Assert.Equal(5, stats.Series.Sum(b => b.Count));
+        Assert.Equal(3, stats.Series.Sum(b => b.Errors)); // 404, 502 and 500: everything from 400 on
+        Assert.All(stats.Series, b => Assert.InRange(b.Errors, 0, b.Count));
+        var bar = stats.Series.Single(b => b.At == DateTimeOffset.FromUnixTimeMilliseconds(hour).UtcDateTime);
+        Assert.Equal((3, 2), (bar.Count, bar.Errors));
+
+        var client = await queries.StatisticsAsync(new TrafficFilter("24h", null, null, null, null, Client: " 10.0.0.2 "));
+        Assert.Equal(2, client.Total);
+        Assert.Equal(["10.0.0.2"], client.TopClients.Select(c => c.Key));
+    }
+}
+
+/// <summary>The statistics page on a log with requests: the figures, the chart with its numbers, the drill-down links, the countries.</summary>
+public sealed class StatisticsPageTests(MatcadFactory factory) : IClassFixture<MatcadFactory>
+{
+    private static readonly SemaphoreSlim Seeded = new(1, 1);
+    private static bool _seeded;
+
+    private async Task<Browser> SignedInAsync()
+    {
+        var store = factory.Services.GetRequiredService<ConfigStore>();
+        var settings = store.Settings.Clone();
+        settings.SetupCompleted = true;
+        store.SaveSettings(settings);
+        var auth = factory.Services.CreateScope().ServiceProvider.GetRequiredService<AuthService>();
+        if (await auth.FindByLogin("stats-admin") == null)
+            await auth.CreateUser("stats-admin", null, "stats-admin-password", UserRole.Admin, null);
+
+        await Seeded.WaitAsync();
+        try
+        {
+            if (!_seeded)
+            {
+                using var scope = factory.Services.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<MatcadDbContext>();
+                var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                for (var i = 0; i < 40; i++)
+                    db.RequestLogs.Add(new RequestLog
+                    {
+                        Host = i % 4 == 0 ? "b.example.com" : "a.example.com", Path = i % 3 == 0 ? "/api" : "/", Method = "GET",
+                        Status = i % 10 == 0 ? 502 : i % 7 == 0 ? 404 : 200, DurationMs = 12, Timestamp = now - i * 600_000,
+                        RemoteIp = i % 2 == 0 ? "10.0.0.1" : "203.0.113.7", Country = i % 2 == 0 ? null : "DE",
+                    });
+                await db.SaveChangesAsync();
+                _seeded = true;
+            }
+        }
+        finally { Seeded.Release(); }
+
+        var browser = new Browser(factory);
+        Assert.Equal(HttpStatusCode.Redirect, (await browser.LoginAsync("stats-admin", "stats-admin-password")).StatusCode);
+        return browser;
+    }
+
+    [Fact]
+    public async Task The_page_shows_the_figures_the_chart_with_its_numbers_and_the_shares()
+    {
+        var browser = await SignedInAsync();
+
+        var (response, body) = await browser.GetAsync("/Statistics");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("aria-label=\"Breadcrumb\"", body);
+        Assert.Contains("class=\"mat-stats\"", body);
+        Assert.DoesNotContain("No requests stored yet", body);
+        // The chart: errors stacked in the bars, the busiest hour in its name and caption, no value only in a tooltip, the numbers as a table.
+        var chart = Regex.Match(body, "(?s)<div class=\"mc-bars[^\"]*\" role=\"img\" aria-label=\"([^\"]+)\"(.*?)</div>\\s*</div>");
+        Assert.True(chart.Success);
+        Assert.Contains("Busiest hour", chart.Groups[1].Value);
+        Assert.Contains("data-mc-err=", chart.Groups[2].Value);
+        Assert.DoesNotContain("data-mc-err=\"\"", chart.Groups[2].Value); // a bar without errors has no stripe at all
+        Assert.DoesNotContain("title=", chart.Groups[2].Value);
+        Assert.Contains("<figcaption class=\"mc-chart__caption\">", body);
+        Assert.Matches("<time data-mc-time=\"(hm|dhm)\" datetime=\"\\d{4}-\\d\\d-\\d\\dT\\d\\d:00:00Z\">", body);
+        Assert.Contains("<details class=\"mat-collapse\">", body);
+        Assert.Contains("Show the numbers", body);
+        // Status codes: one stacked meter of the total, told in words too.
+        Assert.Contains("mat-meter--stack", body);
+        Assert.Contains("Server error", body);
+        Assert.Contains("href=\"/Statistics?status=5\"", body);
+        // The tables are flush in their cards and every cell has a label for the phone.
+        Assert.Contains("class=\"mat-card mat-card--flush\"", body);
+        Assert.All(Regex.Matches(body, "<td\\b[^>]*>").Select(m => m.Value), cell => Assert.Contains("data-label=", cell));
+        Assert.Contains("<script src=\"/js/statistics.js?v=", body);
+    }
+
+    [Fact]
+    public async Task Hosts_clients_and_countries_link_to_their_filter_and_the_countries_say_where_they_come_from()
+    {
+        var browser = await SignedInAsync();
+
+        var (_, body) = await browser.GetAsync("/Statistics?range=7d");
+
+        Assert.Contains("href=\"/Statistics?range=7d&amp;host=a.example.com\"", body);
+        Assert.Contains("href=\"/Statistics?range=7d&amp;client=203.0.113.7\"", body);
+        Assert.Contains("href=\"/Statistics?range=7d&amp;country=DE\"", body);
+        Assert.Contains("Germany", body);
+        Assert.Contains("IP geolocation by DB-IP", body);
+        Assert.Contains("<th scope=\"col\" class=\"mat-hide-sm\">Country</th>", body);
+        Assert.Matches("<select class=\"mat-select\" id=\"stats-f-country\" name=\"country\"", body);
+        Assert.Contains("<option value=\"DE\">Germany</option>", body);
+
+        var (_, client) = await browser.GetAsync("/Statistics?client=203.0.113.7");
+        Assert.Contains("Client: 203.0.113.7", client); // the chip that removes it
+        Assert.Contains("20 requests", client);
+        var (_, country) = await browser.GetAsync("/Statistics?country=de");
+        Assert.Contains("Country: Germany", country);
+        Assert.Contains("20 requests", country);
+    }
+
+    [Fact]
+    public async Task A_filter_that_matches_nothing_offers_to_reset_the_tools()
+    {
+        var browser = await SignedInAsync();
+
+        var (_, body) = await browser.GetAsync("/Statistics?host=nobody.example.com");
+
+        Assert.Contains("Nothing matches", body);
+        Assert.Contains("mat-empty mat-empty--framed", body);
+        Assert.Contains("Reset the tools", body);
+        Assert.Contains("href=\"/Statistics?range=all&amp;host=nobody.example.com\"", body);
+        Assert.DoesNotContain("No requests stored yet", body);
+        Assert.DoesNotContain("class=\"mat-stats\"", body);
+    }
+}
+
+/// <summary>The statistics page before anything is stored, with the request log off, and with nothing in the last day.</summary>
+public sealed class StatisticsEmptyPageTests(MatcadFactory factory) : IClassFixture<MatcadFactory>
+{
+    private void Settings(Action<MatcadSettings> change)
+    {
+        var store = factory.Services.GetRequiredService<ConfigStore>();
+        var settings = store.Settings.Clone();
+        settings.SetupCompleted = true;
+        change(settings);
+        store.SaveSettings(settings);
+    }
+
+    [Fact]
+    public async Task Nothing_stored_yet_is_told_apart_from_nothing_in_the_last_day()
+    {
+        Settings(_ => { });
+        var auth = factory.Services.CreateScope().ServiceProvider.GetRequiredService<AuthService>();
+        await auth.CreateUser("stats-empty", null, "stats-empty-password", UserRole.Admin, null);
+        var browser = new Browser(factory);
+        Assert.Equal(HttpStatusCode.Redirect, (await browser.LoginAsync("stats-empty", "stats-empty-password")).StatusCode);
+
+        var (_, fresh) = await browser.GetAsync("/Statistics");
+        Settings(s => s.RequestLogEnabled = false);
+        var (_, off) = await browser.GetAsync("/Statistics");
+        Settings(s => s.RequestLogEnabled = true);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MatcadDbContext>();
+            db.RequestLogs.Add(new RequestLog
+            {
+                Host = "old.example.com", Path = "/", Method = "GET", Status = 200, RemoteIp = "10.0.0.1",
+                Timestamp = DateTimeOffset.UtcNow.AddDays(-3).ToUnixTimeMilliseconds(),
+            });
+            await db.SaveChangesAsync();
+        }
+        var (_, older) = await browser.GetAsync("/Statistics");
+
+        Assert.Contains("No requests stored yet", fresh);
+        Assert.Contains("mat-empty mat-empty--framed", fresh);
+        Assert.DoesNotContain("class=\"mat-toolbar\"", fresh); // no tools for an empty log
+        Assert.DoesNotContain("Nothing matches", fresh);
+
+        Assert.Contains("The request history is off, so no request is stored", off);
+        Assert.Contains("href=\"/Settings?tab=logs\"", off);
+
+        Assert.Contains("Nothing matches", older);
+        Assert.Contains("No request was stored in the last 24 hours", older);
+        Assert.Contains("href=\"/Statistics?range=all\"", older);
+        Assert.Contains("class=\"mat-toolbar\"", older);
+    }
+}

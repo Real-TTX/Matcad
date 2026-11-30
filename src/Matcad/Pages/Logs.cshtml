@@ -1,0 +1,14 @@
+@page
+@model Matcad.Pages.LogsModel
+@{
+    ViewData["Title"] = "Live log";
+    ViewData["PageSub"] = "Every request as Caddy answers it, newest first. Pause to read, filter to find.";
+    ViewData["Crumbs"] = Crumbs.Of(("Live log", null));
+    ViewData["Width"] = "wide";
+}
+
+<partial name="_LiveLog" model="new LiveLogModel(Full: true)" />
+
+@section Scripts {
+    <script src="~/js/live-log.js" asp-append-version="true"></script>
+}

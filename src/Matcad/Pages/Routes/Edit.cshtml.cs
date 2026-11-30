@@ -1,5 +1,6 @@
 using Matcad.Auth;
 using Matcad.Config;
+using Matcad.Controls;
 using Matcad.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -11,8 +12,10 @@ public class EditModel : PageModel
     private readonly ConfigStore _store;
     private readonly CaddyService _caddy;
     private readonly RouteProvider _routes;
-    public EditModel(ConfigStore store, CaddyService caddy, RouteProvider routes)
-    { _store = store; _caddy = caddy; _routes = routes; }
+    private readonly GeoIpDatabase _geo;
+    private readonly GeoIpUpdateService _geoUpdate;
+    public EditModel(ConfigStore store, CaddyService caddy, RouteProvider routes, GeoIpDatabase geo, GeoIpUpdateService geoUpdate)
+    { _store = store; _caddy = caddy; _routes = routes; _geo = geo; _geoUpdate = geoUpdate; }
 
     [BindProperty(SupportsGet = true)] public long? Id { get; set; }
     /// <summary>Base domain to prefill when adding a subdomain from the Routes list
@@ -45,6 +48,8 @@ public class EditModel : PageModel
     [BindProperty] public bool Hsts { get; set; }
     [BindProperty] public bool Compress { get; set; }
     [BindProperty] public bool BlockExploits { get; set; }
+    /// <summary>The switch "Log the requests of this route" (the stored <see cref="RouteConfig.NoLog"/> turned round). A form without it logs.</summary>
+    [BindProperty] public bool LogRequests { get; set; } = true;
     [BindProperty] public long? AuthenticationId { get; set; }
     [BindProperty] public long? ProviderId { get; set; }
     [BindProperty] public string? AcmeEmail { get; set; }
@@ -60,6 +65,13 @@ public class EditModel : PageModel
     /// <summary>One address or range per line.</summary>
     [BindProperty] public string? AllowedIpsText { get; set; }
     [BindProperty] public string? BlockedIpsText { get; set; }
+    /// <summary>The country rule: "default" (the one of the settings), "off", "allow" or "block", the codes as typed (DE AT CH), and
+    /// whether private networks always pass.</summary>
+    [BindProperty] public string? RegionMode { get; set; } = "default";
+    [BindProperty] public string? RegionCountriesText { get; set; }
+    [BindProperty] public bool RegionAllowPrivate { get; set; } = true;
+    /// <summary>The default rule of the settings in words, for the "Default" choice.</summary>
+    public string DefaultRegionText { get; private set; } = "";
 
     // --- Headers of the answer (not secrets: every visitor gets them, so they are shown again). Three parallel lists, one entry per row.
     [BindProperty] public List<string> ResponseNames { get; set; } = new();
@@ -86,13 +98,46 @@ public class EditModel : PageModel
     public List<HeaderRow> HeaderRows { get; private set; } = new();
     /// <summary>Whether the required header has a saved value (the field then says "set" instead of staying blank).</summary>
     public bool RequireSet { get; private set; }
-    /// <summary>The section is folded away unless something in it is set, or the last save was refused.</summary>
-    public bool AccessOpen => Error != null
-        || !string.IsNullOrWhiteSpace(UpstreamHost) || HeaderRows.Count > 0
-        || !string.IsNullOrWhiteSpace(RequireName) || !string.IsNullOrWhiteSpace(AllowedIpsText) || !string.IsNullOrWhiteSpace(BlockedIpsText);
+    /// <summary>The block of the extra upstreams and the health check is folded away unless something in it is set or refused.</summary>
+    public bool BalancingOpen => !string.IsNullOrWhiteSpace(ExtraUpstreamsText) || !string.IsNullOrWhiteSpace(HealthPath)
+        || new[] { nameof(ExtraUpstreamsText), nameof(LoadBalancing), nameof(HealthPath), nameof(HealthIntervalSeconds), nameof(HealthStatus) }.Any(f => ErrorFor(f) != null);
+
+    /// <summary>Whether the default country rule of the settings is a rule (then "Default" needs the GeoIP database too).</summary>
+    public bool DefaultHasRegion { get; private set; }
+    /// <summary>The GeoIP database is not there (or Caddy refused it): a route with a country rule answers 503.</summary>
+    public bool GeoIpMissing => _geo.CaddyPath == null;
 
     public bool IsNew => Id is null or 0;
+    /// <summary>The message of a refused save (also at its field and in <see cref="Problems"/>).</summary>
     public string? Error { get; private set; }
+
+    /// <summary>A refused save: the field (a bound property, "" for the form as a whole), the id of the control the summary links to, the message.</summary>
+    public sealed record Problem(string Field, string? Anchor, string Message);
+    /// <summary>The errors of a refused save, for the summary at the top of the form (FORM-03).</summary>
+    public List<Problem> Problems { get; } = new();
+    /// <summary>The row of an editable table that an error is about (its index on the page), or -1.</summary>
+    public int ProblemRow(string field) => Problems.FirstOrDefault(p => p.Field == field)?.Anchor is { } a && a.StartsWith(field + "_", StringComparison.Ordinal)
+        && int.TryParse(a[(field.Length + 1)..], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var i) ? i : -1;
+    /// <summary>The error of a field, for the fields that are not a <c>mat-field</c> of their own (the tables).</summary>
+    public string? ErrorFor(string field) => ModelState.TryGetValue(field, out var entry) && entry.Errors.Count > 0 ? entry.Errors[0].ErrorMessage : null;
+    /// <summary>How many errors of a refused save are in a section of the page (its id), for the mark in the index.</summary>
+    public int ProblemsIn(string section) => Problems.Count(p => SectionOf(p.Field) == section);
+
+    /// <summary>The section of the page (the id of its card) that holds a field.</summary>
+    public static string? SectionOf(string field) => field switch
+    {
+        nameof(Host) or nameof(Name) or nameof(RouteType) or nameof(ProviderId) or nameof(AcmeEmail) or nameof(Enabled) => "route-host",
+        nameof(Target) or nameof(Upstream) or nameof(FallbackUrl) or nameof(RedirectCode) or nameof(RedirectKeepPath)
+            or nameof(PassthroughUpstream) or nameof(PassthroughHttpUpstream) or nameof(PassthroughCatchAll) => "route-target",
+        nameof(ExtraUpstreamsText) or nameof(LoadBalancing) or nameof(HealthPath) or nameof(HealthIntervalSeconds) or nameof(HealthStatus)
+            or nameof(InsecureSkipVerify) or nameof(UpstreamHost) or nameof(HeaderNames) => "route-upstream",
+        nameof(LocationPaths) => "route-paths",
+        nameof(AuthenticationId) or nameof(RegionMode) or nameof(RegionCountriesText) or nameof(AllowedIpsText) or nameof(BlockedIpsText)
+            or nameof(RequireName) or nameof(RequireValue) or nameof(BlockExploits) => "route-access",
+        nameof(ResponseNames) or nameof(Hsts) or nameof(Compress) or nameof(AllowEmbedding) => "route-response",
+        nameof(LogRequests) => "route-logging",
+        _ => null,
+    };
     /// <summary>The port of a port-bound route. Those are managed through the API; here they can only be deleted.</summary>
     public int? PortBinding { get; private set; }
 
@@ -119,8 +164,12 @@ public class EditModel : PageModel
             HealthIntervalSeconds = r.HealthIntervalSeconds; HealthStatus = RouteBalancing.FormatStatus(r.HealthStatus);
             Upstream = r.Upstream; InsecureSkipVerify = r.InsecureSkipVerify; AllowEmbedding = r.AllowEmbedding;
             FallbackUrl = r.FallbackUrl; RedirectCode = r.RedirectStatus; RedirectKeepPath = r.RedirectKeepPath;
-            Hsts = r.Hsts; Compress = r.Compress; BlockExploits = r.BlockExploits;
+            Hsts = r.Hsts; Compress = r.Compress; BlockExploits = r.BlockExploits; LogRequests = !r.NoLog;
             BlockedIpsText = string.Join('\n', r.BlockedIps);
+            RegionMode = RouteGuards.InheritsRegion(r) ? "default" : r.Region!.Mode;
+            // The codes as the picker of the page holds them (joined by its separator); SplitCountries reads that as well as spaces.
+            RegionCountriesText = string.Join(", ", r.Region?.Countries ?? []);
+            RegionAllowPrivate = r.Region?.AllowPrivate ?? true;
             // A route with a redirect target and no upstream is a redirect.
             Target = string.IsNullOrWhiteSpace(r.Upstream) && !string.IsNullOrWhiteSpace(r.FallbackUrl)
                 ? "redirect" : "proxy";
@@ -155,12 +204,14 @@ public class EditModel : PageModel
         var existing = IsNew ? null : _store.Routes.FirstOrDefault(x => x.Id == Id);
         if (!IsNew && existing == null) return RedirectToPage("Index");
         if (existing?.ListenPort > 0) return Fail("Port bindings are managed through the API. Here they can only be deleted.", existing.ListenPort);
+        if (!User.IsAdmin() && IsMatcadHost(existing?.Host)) return Fail(MatcadHostRefused);
 
         // Work on a copy: a rejected form must not leave half-applied changes in the stored route.
         // A route that another tool (Mattiverse) writes keeps its mark when it is edited by hand, and so does the route of a binding (web.route).
         var route = new RouteConfig { Id = existing?.Id ?? 0, ManagedBy = existing?.ManagedBy, Binding = existing?.Binding };
         var passthrough = Target == RouteEditor.PassthroughTarget;
-        if (passthrough) return await SavePassthroughAsync(route);
+        // The switch of the Logging section holds for the plain-HTTP side of a passthrough route (Caddy never sees its HTTPS).
+        if (passthrough) { route.NoLog = !LogRequests; return await SavePassthroughAsync(route); }
         var (access, accessError) = ReadAccess(existing);
         if (accessError != null) return Fail(accessError);
         var healthStatus = RouteBalancing.ParseStatus(HealthStatus);
@@ -177,9 +228,12 @@ public class EditModel : PageModel
             // What is said to the upstream belongs to a reverse proxy; the fields are still on the page when the type is switched to a redirect.
             UpstreamHost: Target == "redirect" ? null : UpstreamHost, UpstreamHeaders: Target == "redirect" ? null : access.UpstreamHeaders,
             RequireHeader: access.RequireHeader, AllowedIps: RouteGuards.SplitIps(AllowedIpsText),
-            Options: new RouteExtras(RedirectKeepPath, Hsts, Compress, BlockExploits, RouteGuards.SplitIps(BlockedIpsText), keepMethod, ReadResponseHeaders(), locations, balancing));
-        var error = RouteEditor.Apply(form, route);
+            Options: new RouteExtras(RedirectKeepPath, Hsts, Compress, BlockExploits, RouteGuards.SplitIps(BlockedIpsText), keepMethod, ReadResponseHeaders(), locations, balancing,
+                NoLog: !LogRequests,
+                Region: new RegionPolicy { Mode = RegionMode ?? "default", Countries = RouteGuards.SplitCountries(RegionCountriesText), AllowPrivate = RegionAllowPrivate }));
+        var error = RouteEditor.Apply(form, route, _caddy.AdminPorts);
         if (error != null) return Fail(error);
+        if (!User.IsAdmin() && IsMatcadHost(route.Host)) return Fail(MatcadHostRefused);
         if (!_store.TryUpsertRoute(route, User.GetUserId(), updateSameTarget: false))
             return Fail($"A route for '{route.Host}' already exists.");
 
@@ -204,6 +258,15 @@ public class EditModel : PageModel
                     "set 'Matcad host' (or a portal URL) under Settings, otherwise the login page won't load.");
         }
 
+        // A country rule needs the GeoIP database; without it the route answers 503 (fail closed): say so, and fetch it now.
+        if (RouteGuards.EffectiveRegion(route, _store.Settings) != null && _geo.CaddyPath == null)
+        {
+            _geoUpdate.RequestCheck();
+            warnings.Add(_geoUpdate.DownloadsEnabled
+                ? "The country rule needs the GeoIP database, which is not loaded yet: the route answers 503 until it is. The download has started (Settings -> Region)."
+                : "The country rule needs the GeoIP database, which is not loaded: the route answers 503 until it is. Downloads are off, see Settings -> Region.");
+        }
+
         if (warnings.Count > 0) TempData["FlashWarn"] = string.Join(" ", warnings);
 
         await ApplyAndFlash($"Route '{route.Host}' saved.");
@@ -219,7 +282,7 @@ public class EditModel : PageModel
             PassthroughUpstream: PassthroughUpstream, PassthroughCatchAll: PassthroughCatchAll);
         if (PassthroughCatchAll && _store.Routes.Any(r => r.PassthroughCatchAll && r.IsPassthrough && r.Id != route.Id))
             return Fail("Another passthrough route already takes the names no route serves.");
-        var error = RouteEditor.Apply(form, route);
+        var error = RouteEditor.Apply(form, route, _caddy.AdminPorts);
         if (error != null) return Fail(error);
         if (!_store.TryUpsertRoute(route, User.GetUserId(), updateSameTarget: false))
             return Fail($"A route for '{route.Host}' already exists.");
@@ -227,6 +290,13 @@ public class EditModel : PageModel
         return RedirectToPage("Index");
     }
 
+    // A manual route of Matcad's own host wins over the system route: whoever sets one up decides what the administrators' sign-in page is.
+    private const string MatcadHostRefused = "Only an administrator can set up a route for Matcad's own host.";
+
+    private bool IsMatcadHost(string? host) =>
+        !string.IsNullOrWhiteSpace(host) && string.Equals(host.Trim(), _store.Settings.MatcadHost?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Shows the form again with what was typed and the message at its field (and in the summary at the top).</summary>
     private IActionResult Fail(string message, int? portBinding = null)
     {
         Error = message;
@@ -235,7 +305,36 @@ public class EditModel : PageModel
         ResponseRows = ReadResponseHeaders();
         LocationRows = PostedLocationRows();
         BuildOptions();
+        var field = portBinding is null ? RouteFormErrors.FieldOf(message) : "";
+        // Only the error of this page: the binder's own notes (the implicit "field is required" of an empty optional text such as Name) are no
+        // error here - every real check comes back as a message of RouteEditor or RouteGuards.
+        ModelState.Clear();
+        ModelState.AddModelError(field, message);
+        Problems.Add(new Problem(field, AnchorOf(field, message), message));
         return Page();
+    }
+
+    /// <summary>The id of the control the summary links to: the field itself, the first input of the row of a table that the message names,
+    /// or the button the picker draws for its hidden input.</summary>
+    private string? AnchorOf(string field, string message)
+    {
+        int Row(IEnumerable<string> names)
+        {
+            var quoted = RouteFormErrors.QuotedName(message);
+            var index = quoted == null ? -1 : names.ToList().FindIndex(n => n.Equals(quoted, StringComparison.OrdinalIgnoreCase));
+            return Math.Max(index, 0);
+        }
+
+        return field switch
+        {
+            "" => null,
+            nameof(HeaderNames) => HeaderRows.Count > 0 ? $"{field}_{Row(HeaderRows.Select(h => h.Name))}" : "add-upstream-header",
+            nameof(ResponseNames) => ResponseRows.Count > 0 ? $"{field}_{Row(ResponseRows.Select(h => h.Name))}" : "add-response-header",
+            nameof(LocationPaths) => LocationRows.Count > 0 ? $"{field}_{Row(LocationRows.Select(l => l.Path))}" : "add-location",
+            nameof(RegionCountriesText) => field + "-trigger",
+            nameof(RegionMode) => "region-mode-" + (RegionMode is "off" or "allow" or "block" ? RegionMode : "default"),
+            _ => field,
+        };
     }
 
     /// <summary>The header rows and the required header the form posted. A row without a value keeps the saved one (matched by name);
@@ -357,7 +456,10 @@ public class EditModel : PageModel
     {
         AuthOptions.Add(("", "- none -"));
         foreach (var a in _store.Authentications.OrderBy(a => a.Name))
-            AuthOptions.Add((a.Id.ToString(), $"{a.Name} ({a.Type})"));
+            AuthOptions.Add((a.Id.ToString(), $"{a.Name} ({AuthTypes.DisplayName(a.Type)})"));
+
+        DefaultRegionText = Countries.Describe(_store.Settings.DefaultRegion);
+        DefaultHasRegion = RouteGuards.EffectiveRegion(new RouteConfig(), _store.Settings) != null;
 
         ProviderOptions.Add(("", "- none -"));
         foreach (var p in _store.Providers.OrderBy(p => p.Name))

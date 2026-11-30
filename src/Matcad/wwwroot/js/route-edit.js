@@ -1,10 +1,11 @@
 /* The route editor: explains what the chosen type means, offers a wildcard where a single host would get a certificate of its own,
-   and lets a redirect target be picked from the existing domains. The domains that a wildcard covers come with the form (data-wildcard-parents). */
+   lets a redirect target be picked from the existing domains, names the chosen countries and opens a folded block that holds a field
+   with an error. The domains that a wildcard covers come with the form (data-wildcard-parents). */
 (function () {
   'use strict';
 
   var form = document.getElementById('route-form');
-  var host = document.getElementById('host-input');
+  var host = document.getElementById('Host');
   if (!form || !host) { return; }
 
   var $ = function (id) { return document.getElementById(id); };
@@ -38,7 +39,15 @@
 
   function applyRouteType() {
     if (target() === 'passthrough') {
-      // A passthrough zone: every name below the domain, at any depth. No certificate, so no type and no nudge.
+      // A passthrough zone: every name below the domain, at any depth. No certificate, so no type and no nudge. The Type radios are only
+      // hidden with their fieldset, not unchecked: a Wildcard chosen before would keep the DNS provider and the ACME e-mail (they follow the
+      // checked radio) on the page and in the validation. Back to Single, and the change tells the toolkit to hide them.
+      var single = $('route-type-single');
+      if (routeType() === 'wildcard' && single) {
+        single.checked = true;
+        single.dispatchEvent(new Event('change', { bubbles: true }));
+        return; // the change runs this again, now with the single type
+      }
       var z = host.value.trim();
       if (z && z.indexOf('*.') !== 0) { host.value = '*.' + z.replace(/^[*.]+/, ''); }
       host.placeholder = '*.my.example.com';
@@ -66,7 +75,8 @@
     wildcard.dispatchEvent(new Event('change', { bubbles: true }));
   });
 
-  // Redirect target: a picker of existing domains fills the address; "Another address" reveals the field for free text.
+  // Redirect target: a picker of existing domains fills the address; "Another address" reveals the field for free text. A target the server
+  // refused is shown in its field, with its message, whatever the picker would say.
   var url = $('FallbackUrl'), preset = $('redirect-preset'), urlGroup = $('redirect-url-group');
   function applyPreset() {
     var v = preset.value;
@@ -75,14 +85,27 @@
   }
   function initPreset() {
     var value = (url.value || '').trim();
-    if (!value) { preset.value = ''; urlGroup.hidden = true; }
-    else if (Array.prototype.some.call(preset.options, function (o) { return o.value === value; })) { preset.value = value; urlGroup.hidden = true; }
+    var refused = !!url.closest('.mat-field.is-invalid');
+    if (!value && !refused) { preset.value = ''; urlGroup.hidden = true; }
+    else if (!refused && Array.prototype.some.call(preset.options, function (o) { return o.value === value; })) { preset.value = value; urlGroup.hidden = true; }
     else { preset.value = '__other__'; urlGroup.hidden = false; }
   }
+
+  // The countries: the picker names one or two and counts more, so the codes of all of them stand under it.
+  var countries = $('RegionCountriesText'), chosen = $('region-chosen');
+  function showCountries() { if (countries && chosen) { chosen.textContent = countries.value; } }
+
+  // A field with an error inside a folded block (the extra upstreams) cannot take the focus: the block opens first. checkValidity, which
+  // the toolkit calls on submit, fires "invalid" on every field that is wrong.
+  form.addEventListener('invalid', function (e) {
+    var folded = e.target.closest && e.target.closest('details:not([open])');
+    if (folded) { folded.open = true; }
+  }, true);
 
   Array.prototype.forEach.call(form.querySelectorAll('input[name="RouteType"], input[name="Target"]'), function (r) { r.addEventListener('change', applyRouteType); });
   host.addEventListener('input', checkWildcard);
   preset.addEventListener('change', applyPreset);
+  if (countries) { countries.addEventListener('change', showCountries); }
   applyRouteType();
   initPreset();
 

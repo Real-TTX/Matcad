@@ -1,0 +1,30 @@
+@model Matcad.Pages.Settings.IndexModel
+@{
+    // The summary of a refused settings form (FORM-03): a link to every field with an error; the fields show the same message. Hidden while
+    // there is none, so the toolkit can fill it when it checks the form before sending.
+    var labels = new Dictionary<string, string>
+    {
+        ["BaseDomain"] = "Base domain", ["MatcadHost"] = "Matcad host", ["AuthPortalUrl"] = "Login portal address",
+        ["UnknownHost"] = "Answer for a host without a route", ["UnknownHostRedirect"] = "Redirect to",
+        ["LogRetentionDays"] = "Keep for (days)", ["LogRetentionMaxRows"] = "Keep at most (rows)",
+        ["CaddyAdminUrl"] = "Caddy admin address", ["AcmeEmail"] = "ACME e-mail address",
+        ["AcmePropagationDelaySeconds"] = "DNS propagation delay", ["AcmePropagationTimeoutSeconds"] = "DNS propagation timeout",
+        ["RawCaddyJson"] = "Extra JSON", ["DockerEndpoint"] = "Docker endpoint", ["DockerBaseDomain"] = "Base domain for names",
+        ["DefaultRegionMode"] = "Rule", ["DefaultRegionCountriesText"] = "Countries",
+    };
+    // A group of radio buttons is reached through its first button.
+    var anchors = new Dictionary<string, string> { ["DefaultRegionMode"] = "default-region-off" };
+    var errors = ViewContext.ViewData.ModelState.Where(e => e.Value is { Errors.Count: > 0 }).ToList();
+}
+<div class="mat-alert mat-alert--danger" role="alert" data-validation-summary hidden="@(errors.Count == 0)">
+    @Ui.Icon("x-circle")
+    <div class="mat-alert__body">
+        <strong>Nothing was saved. Please check the form.</strong>
+        <ul class="mat-alert__list">
+            @foreach (var (key, entry) in errors)
+            {
+                <li><a href="#@(anchors.GetValueOrDefault(key, key))">@(labels.GetValueOrDefault(key, key)): @entry!.Errors[0].ErrorMessage</a></li>
+            }
+        </ul>
+    </div>
+</div>

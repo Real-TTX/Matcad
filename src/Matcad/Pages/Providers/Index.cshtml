@@ -11,21 +11,24 @@
 
     @if (Model.Items.Count == 0)
     {
-        <div class="mat-empty">
-            <span class="mat-empty__icon">@Ui.Icon(Model.Toolbar.SearchActive ? "search" : "cloud")</span>
-            @if (Model.Toolbar.SearchActive)
-            {
+        if (Model.Toolbar.SearchActive)
+        {
+            <div class="mat-empty">
+                <span class="mat-empty__icon">@Ui.Icon("search")</span>
                 <div class="mat-empty__title">Nothing matches</div>
                 <p>Change the search, or reset it.</p>
                 <a class="mat-btn mat-btn--primary" asp-page="Index">@Ui.Icon("refresh")<span>Reset the tools</span></a>
-            }
-            else
-            {
+            </div>
+        }
+        else
+        {
+            <div class="mat-empty mat-empty--first">
+                <span class="mat-empty__icon">@Ui.Icon("cloud")</span>
                 <div class="mat-empty__title">No DNS provider yet</div>
                 <p>You only need one for wildcard certificates (<code>*.domain</code>). Single hosts get theirs without.</p>
-                <a class="mat-btn mat-btn--primary" asp-page="Edit">@Ui.Icon("plus")<span>Add your first provider</span></a>
-            }
-        </div>
+                <a class="mat-btn mat-btn--primary" asp-page="Edit">@Ui.Icon("plus")<span>New provider</span></a>
+            </div>
+        }
     }
     else
     {
@@ -36,15 +39,18 @@
                     <tr>
                         <th scope="col">Name</th>
                         <th scope="col">Type</th>
+                        <th scope="col">Used by</th>
                         <th scope="col" class="mat-hide-sm">Credentials</th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach (var p in Model.Items)
                     {
+                        var routes = Model.RouteCount(p);
                         <tr>
-                            <td data-label="Name"><div class="mat-table__name mat-row"><a asp-page="Edit" asp-route-id="@p.Id">@p.Name</a>@Ui.ManagedBy(p.ManagedBy)</div></td>
+                            <td data-label="Name" class="mat-table__primary"><div class="mat-table__name mat-row"><a asp-page="Edit" asp-route-id="@p.Id">@p.Name</a>@Ui.ManagedBy(p.ManagedBy)</div></td>
                             <td data-label="Type"><span class="mat-tag">@Matcad.Config.ProviderTypes.DisplayName(p.Type)</span></td>
+                            <td data-label="Used by" class="mat-muted">@(routes == 0 ? "No route" : routes == 1 ? "1 route" : $"{routes} routes")</td>
                             <td data-label="Credentials" class="mat-hide-sm mat-muted mat-mono">@string.Join(", ", p.Credentials.Keys)</td>
                         </tr>
                     }

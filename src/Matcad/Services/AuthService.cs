@@ -30,12 +30,14 @@ public class AuthService
     private readonly MatcadDbContext _db;
     private readonly ILogger<AuthService> _log;
     private readonly AuditLog? _audit;
+    private readonly MatPlatform.MatAccess? _access;
 
-    public AuthService(MatcadDbContext db, ILogger<AuthService> log, AuditLog? audit = null)
+    public AuthService(MatcadDbContext db, ILogger<AuthService> log, AuditLog? audit = null, MatPlatform.MatAccess? access = null)
     {
         _db = db;
         _log = log;
         _audit = audit;
+        _access = access;
     }
 
     /// <summary>Without a logger (unit tests, tools).</summary>
@@ -146,6 +148,16 @@ public class AuthService
         await _db.SaveChangesAsync();
         SessionCache.Clear(); // drop any cached sessions of the removed user
         _audit?.Record("User", "deleted", user.Username);
+        if (_access is not null && !string.IsNullOrEmpty(user.ExternalSubject))
+        {
+            // What MatIdentity said about the person (MatPlatform's people.json) goes with the account. Only bookkeeping: Matcad decides
+            // nothing by it and the next sign-in writes it again, so a file that cannot be written does not undo the deletion.
+            try { await _access.ForgetAsync(user.ExternalSubject); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+            {
+                _log.LogWarning(ex, "The MatIdentity values of the deleted user {User} could not be removed", user.Username);
+            }
+        }
     }
 
     /// <summary>Replaces all users (backup restore). Password hashes are taken as-is.</summary>

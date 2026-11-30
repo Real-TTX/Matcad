@@ -23,6 +23,8 @@ public sealed class MatcadFactory : WebApplicationFactory<Program>
         builder.UseSetting("Matcad:ApiKey", ApiKey);
         // Nothing listens there: the pushes to Caddy fail fast and the tests do not wait for them.
         builder.UseSetting("Matcad:Caddy:AdminUrl", "http://127.0.0.1:1");
+        // A country rule wakes the GeoIP updater: a test must not download from the internet.
+        builder.UseSetting("Matcad:GeoIpUrl", "");
     }
 
     protected override void Dispose(bool disposing)
@@ -241,8 +243,9 @@ public class WebAppTests : IClassFixture<MatcadFactory>
         var login = await browser.PostFormAsync($"/auth/portal?auth={authId}", $"/auth/portal?auth={authId}",
             new() { ["Auth"] = authId.ToString(), ["Username"] = "KUNDE", ["Password"] = "first-password", ["Rd"] = "https://evil.example/" });
         Assert.Equal("/", Location(login)); // not an address this portal may send people to
-        Assert.Contains($"matcad_auth_{authId}", login.Headers.GetValues("Set-Cookie").Single());
-        Assert.Contains("httponly", login.Headers.GetValues("Set-Cookie").Single(), StringComparison.OrdinalIgnoreCase);
+        // The forward-auth cookie (the known-device cookie of the portal comes along, see SecurityFixTests).
+        Assert.Contains($"matcad_auth_{authId}", login.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith("matcad_auth_", StringComparison.Ordinal)));
+        Assert.Contains("httponly", login.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith("matcad_auth_", StringComparison.Ordinal)), StringComparison.OrdinalIgnoreCase);
 
         var allowed = await CallVerify();
         Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
@@ -320,7 +323,7 @@ public class OnboardingTests : IClassFixture<MatcadFactory>
 
         var login = await browser.LoginAsync("admin", "admin");
         Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);
-        Assert.Contains("matcad_session", login.Headers.GetValues("Set-Cookie").Single());
+        Assert.Contains("matcad_session", login.Headers.GetValues("Set-Cookie").Single(c => !c.StartsWith("matcad_device", StringComparison.Ordinal)));
 
         Assert.Equal("/Setup?step=account", Location((await browser.GetAsync("/")).Response));
         Assert.Equal("/Setup?step=account", Location((await browser.GetAsync("/Routes")).Response));

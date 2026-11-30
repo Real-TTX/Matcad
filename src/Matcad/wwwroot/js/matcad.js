@@ -20,11 +20,15 @@
   root.addEventListener('mat:theme', syncBarColor);
   if (window.matchMedia) { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncBarColor); }
 
-  // ------------------------------------------------------------------ bars of a chart: <div data-mc-value="40"> is 40 % high
+  // ------------------------------------------------------------------ bars of a chart: <span data-mc-value="40" data-mc-err="25"> is 40 % high,
+  // and the lower 25 % of it are the errors (--mc-value and --mc-err, in percent, for the CSS)
 
-  $$('[data-mc-value]').forEach(function (bar) {
-    var value = Math.max(0, Math.min(100, parseFloat(bar.getAttribute('data-mc-value')) || 0));
-    bar.style.setProperty('--mc-value', value + '%');
+  $$('[data-mc-value], [data-mc-err]').forEach(function (bar) {
+    [['data-mc-value', '--mc-value'], ['data-mc-err', '--mc-err']].forEach(function (pair) {
+      if (!bar.hasAttribute(pair[0])) { return; }
+      var value = Math.max(0, Math.min(100, parseFloat(bar.getAttribute(pair[0])) || 0));
+      bar.style.setProperty(pair[1], value + '%');
+    });
   });
 
   // ------------------------------------------------------------------ times in the browser's time zone: <time data-local datetime="...Z">
@@ -33,7 +37,10 @@
     var d = new Date(el.getAttribute('datetime'));
     if (isNaN(d.getTime())) { return; }
     var kind = el.getAttribute('data-local');
-    el.textContent = kind === 'short'
+    // 'time': the hour and minute of today, with the date on another day.
+    if (kind === 'time' && d.toDateString() === new Date().toDateString()) { kind = 'clock'; } else if (kind === 'time') { kind = 'short'; }
+    el.textContent = kind === 'clock' ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : kind === 'short'
       ? d.toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
       : kind === 'date' ? d.toLocaleDateString() : d.toLocaleString();
     el.title = d.toISOString();
@@ -41,7 +48,16 @@
 
   // ------------------------------------------------------------------ editable table rows
   // <button data-add-row="#table tbody" data-template="row-template-id"> appends a copy of the <template>;
-  // <button data-remove-row> inside a row removes it.
+  // <button data-remove-row> inside a row removes it. The focus never falls to the top of the page (A11Y-09): after a removal it goes to
+  // the first field of the next row, else of the row before, else to the button that adds a row to that table.
+
+  function firstField(row) { return row ? row.querySelector('input:not([type="hidden"]), select, textarea, button') : null; }
+
+  function addButtonFor(body) {
+    return $$('[data-add-row]').filter(function (b) {
+      try { return $(b.getAttribute('data-add-row')) === body; } catch (err) { return false; }
+    })[0] || null;
+  }
 
   document.addEventListener('click', function (e) {
     var add = e.target.closest('[data-add-row]');
@@ -55,7 +71,18 @@
       }
     }
     var remove = e.target.closest('[data-remove-row]');
-    if (remove) { remove.closest('tr').remove(); }
+    if (remove) {
+      var row = remove.closest('tr');
+      if (!row) { return; }
+      var rowBody = row.parentNode;
+      var next = firstField(row.nextElementSibling) || firstField(row.previousElementSibling);
+      row.remove();
+      var target = next || addButtonFor(rowBody);
+      if (target) { target.focus(); }
+      // the form changed: an automatic refresh after a reconnect must not throw that away (told by the form itself, which every listener can take)
+      var form = rowBody.closest('form');
+      if (form) { form.dispatchEvent(new Event('input', { bubbles: true })); }
+    }
   });
 
   // ------------------------------------------------------------------ connection state
@@ -142,59 +169,9 @@
     showBanner('offline', 'No connection. Your changes were not sent; they stay on this page until Matcad is reachable again.', 'Retry');
   }, true);
 
-  window.matcadConnection = { markOffline: goOffline, probe: probe };
+  window.matcadConnection = { markOffline: goOffline, probe: probe, isOffline: function () { return offline; } };
 
-  // ------------------------------------------------------------------ live request log (dashboard)
-
-  var stream = document.getElementById('log-stream');
-  if (stream && window.EventSource) {
-    var statusEl = document.getElementById('log-status');
-    var empty = stream.querySelector('.mc-log__empty');
-    var setStatus = function (live) {
-      if (!statusEl) { return; }
-      statusEl.className = 'mat-pill mc-log__status ' + (live ? 'mat-pill--ok' : 'mat-pill--warn');
-      statusEl.textContent = live ? 'Live' : 'Reconnecting';
-    };
-    var pad = function (n) { return (n < 10 ? '0' : '') + n; };
-    var cell = function (text, cls) {
-      var span = document.createElement('span');
-      span.textContent = text == null ? '' : String(text);
-      if (cls) { span.className = cls; }
-      return span;
-    };
-
-    var addLine = function (e) {
-      var d = new Date(e.timestamp + (/[zZ]|[+-]\d\d:?\d\d$/.test(e.timestamp) ? '' : 'Z'));
-      var row = document.createElement('div');
-      row.className = 'mc-log__line';
-      row.appendChild(cell(pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()), 'mc-log__muted'));
-      row.appendChild(cell(e.status, 'mc-log__st-' + Math.floor(e.status / 100)));
-      row.appendChild(cell(e.method));
-      row.appendChild(cell((e.host || '') + (e.path || '')));
-      row.appendChild(cell(e.remoteIp, 'mc-log__muted'));
-      row.appendChild(cell(Math.round(e.durationMs) + ' ms', 'mc-log__muted'));
-      stream.insertBefore(row, stream.firstChild);
-      while (stream.childElementCount > 200) { stream.removeChild(stream.lastChild); }
-    };
-
-    document.addEventListener('matcad:offline', function () { setStatus(false); });
-    var es = new EventSource('/logs/stream');
-    // Every (re)connection starts with the server's latest entries again: begin from an empty list, so nothing shows twice.
-    es.onopen = function () {
-      stream.textContent = '';
-      if (empty) { stream.appendChild(empty); }
-      setStatus(true);
-      if (offline) { probe(); }
-    };
-    es.onmessage = function (ev) {
-      try { addLine(JSON.parse(ev.data)); if (empty && empty.parentNode) { empty.remove(); } } catch (err) { /* skip a damaged line */ }
-    };
-    es.onerror = function () {
-      setStatus(false);
-      // EventSource retries by itself; the probe tells whether the whole server is gone or just this stream.
-      probe();
-    };
-  }
+  // The live request log (dashboard, /Logs) is js/live-log.js; it uses window.matcadConnection.
 
   // ------------------------------------------------------------------ service worker (installable app, offline page)
   // Needs a secure context (HTTPS or localhost); elsewhere the app still works as a normal website.

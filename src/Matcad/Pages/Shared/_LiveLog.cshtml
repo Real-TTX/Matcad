@@ -1,0 +1,81 @@
+@model LiveLogModel
+@inject ConfigStore ConfigStore
+@*
+    The requests as Caddy answers them (js/live-log.js; the page loads that script): compact on the dashboard, the whole page on /Logs (a text filter,
+    the column names, the attribution of the GeoIP data once a country shows). While the live log is switched off there is no #log-stream, so the
+    script opens no stream at all.
+*@
+@{
+    var full = Model.Full;
+    var on = ConfigStore.Settings.LiveLogEnabled;
+    var isAdmin = User.IsInRole("Admin");
+}
+@if (!on)
+{
+    <section class="mat-card" aria-labelledby="log-title">
+        @if (!full)
+        {
+            <div class="mat-card__head">@Ui.Icon("activity")<h2 class="mat-card__title" id="log-title">Live requests</h2></div>
+        }
+        <div class="mat-card__body">
+            <div class="mat-empty">
+                <span class="mat-empty__icon">@Ui.Icon("pause")</span>
+                <div class="mat-empty__title" id="@(full ? "log-title" : null)">The live log is off</div>
+                <p>Requests are not shown as they arrive.@(isAdmin ? "" : " An administrator can turn it on.")</p>
+                @if (isAdmin)
+                {
+                    <a class="mat-btn mat-btn--secondary" href="/Settings?tab=logs">@Ui.Icon("settings")<span>Turn it on</span></a>
+                }
+            </div>
+        </div>
+    </section>
+}
+else
+{
+    <section class="mat-card mc-livelog @(full ? "mc-livelog--full" : "")" aria-labelledby="log-title">
+        <div class="mat-card__head">
+            @Ui.Icon("activity")<h2 class="mat-card__title" id="log-title">@(full ? "Requests as they arrive" : "Live requests")</h2>
+            <span class="mat-pill mat-pill--busy" id="log-status">Connecting</span>
+            @if (!full)
+            {
+                <a class="mat-btn mat-btn--ghost mat-btn--sm mc-livelog__open" href="/Logs" aria-label="Open the live log"><span class="mat-hide-sm">Open the live log</span>@Ui.Icon("arrow-right")</a>
+            }
+        </div>
+        <div class="mat-card__body">
+            <div class="mc-livelog__tools">
+                @if (full)
+                {
+                    <div class="mat-input-icon mc-livelog__search">
+                        @Ui.Icon("search")
+                        <input class="mat-input" type="search" id="log-q" placeholder="Host, path or address" aria-label="Show only the requests whose host, path or address contains" autocomplete="off" enterkeyhint="search" data-shortcut="/" />
+                    </div>
+                }
+                <div class="mat-seg" role="group" aria-label="Show">
+                    <button type="button" class="mat-seg__btn" aria-pressed="true" data-log-filter="all">All</button>
+                    <button type="button" class="mat-seg__btn" aria-pressed="false" data-log-filter="errors">Errors</button>
+                </div>
+                <span class="mc-livelog__spacer"></span>
+                <button type="button" class="mat-btn mat-btn--secondary mat-btn--sm" id="log-pause" aria-pressed="false">@Ui.Icon("pause")<span>Pause</span></button>
+                <button type="button" class="mat-btn mat-btn--ghost mat-btn--sm" id="log-clear" aria-label="Clear the list">@Ui.Icon("x")<span class="mat-hide-sm">Clear</span></button>
+            </div>
+
+            <div class="mc-log @(full ? "mc-log--full" : "")" id="log-stream" data-max-lines="@(full ? 500 : 200)">
+                @if (full)
+                {
+                    <div class="mc-log__line mc-log__head" aria-hidden="true">
+                        <span class="mc-log__time">Time</span><span class="mc-log__method">Method</span><span class="mc-log__url"><span class="mc-log__host">Host</span><span class="mc-log__path">Path</span></span><span class="mc-log__status">Status</span><span class="mc-log__dur">Duration</span><span class="mc-log__ip">Client</span><span class="mc-log__cc">Country</span>
+                    </div>
+                }
+                <div class="mc-log__lines" role="log" aria-live="off" aria-label="Requests, newest first">
+                    <div class="mc-log__empty">Waiting for requests...</div>
+                </div>
+                <p class="mc-log__empty" id="log-none" hidden>No request matches the filter.</p>
+            </div>
+            @if (full)
+            {
+                @* DB-IP Lite asks for this link wherever its data is shown. *@
+                <p class="mat-hint mc-livelog__credit" id="log-attribution" hidden><a href="https://db-ip.com" target="_blank" rel="noopener">IP geolocation by DB-IP</a></p>
+            }
+        </div>
+    </section>
+}
