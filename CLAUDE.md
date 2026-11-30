@@ -269,8 +269,10 @@ and Settings -> Region only, like `BlockedIps`). Things to keep true:
 - Lookups (`ICountryLookup` = `GeoIpDatabase.CountryOf`, MaxMind.Db with `FileAccessMode.Memory`, the reader swapped when the file changes): null
   unless `LogCountries` or a rule needs it, a mapped IPv6 address as IPv4, any error null. `/api/health` has a `geoip` check: degraded while a rule of
   an enabled route has no usable database or Caddy refused it.
-- Tests build a small MMDB themselves (`TestMmdb` in `GeoIpTests.cs`). Not checked yet against a real Caddy with the module (needs the image of
-  `caddy/Dockerfile` with it, the file on /caddy-logs/geoip and a public client address - behind Docker Desktop the peer is the gateway).
+- Tests build a small MMDB themselves (`TestMmdb` in `GeoIpTests.cs`). Checked against a real Caddy (the image of `caddy/Dockerfile`) with the real
+  DB-IP download: behind Docker Desktop the peer is the gateway, so the check put `trusted_proxies` (0.0.0.0/0) into the extra JSON and sent
+  `X-Forwarded-For` (81.169.145.1 = DE, 8.8.8.8 = US): allow DE 200/403, block US the inverse, AllowPrivate off refuses the private gateway; a plain
+  `caddy:2` without the module took the config again without the matchers (those routes 503) and recovered on the module image.
 
 **HTTP -> HTTPS:** the main server listens on :80 and :443; Caddy inserts its automatic redirects after the last route with a host matcher,
 which never got a request because the host routes match both schemes. So `Build` puts a first route `{host: [all hosts], protocol: "http"}`
