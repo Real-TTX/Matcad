@@ -114,6 +114,10 @@
                         }
                     </ol>
                 </nav>
+                <div class="mat-topbar__actions">
+                    @* A page adds its own buttons here (the route editor: the index of its sections, SHELL-16). *@
+                    @await RenderSectionAsync("TopbarActions", required: false)
+                </div>
             </header>
 
             <main class="mat-page @(width == "narrow" ? "mat-page--narrow" : width == "wide" ? "mat-page--wide" : "")" id="main">
