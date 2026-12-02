@@ -32,8 +32,8 @@
     {
       "name": "css/matui.tokens.css",
       "url": "css/matui.tokens.css",
-      "bytes": 21350,
-      "sha256": "4e0f1c951260883f30047e645b1ea27055283d2060dbcb59611d940a9c69487a"
+      "bytes": 28485,
+      "sha256": "eec8eef621ebb78c23f20a24963cf4b4a4678d1844d3292620519ecd8d15f473"
     },
     {
       "name": "css/matui.base.css",
@@ -74,8 +74,8 @@
     {
       "name": "css/matui.dialogs.css",
       "url": "css/matui.dialogs.css",
-      "bytes": 6217,
-      "sha256": "4805b733236ca30c377e219d1fcdb729626f7e1754bcfc5f2f68bf06e2aeaf39"
+      "bytes": 9106,
+      "sha256": "66c00e68dc14e4c7c56e9def40e16ac153d0ff1900233ce5f5e0a532bef639d3"
     },
     {
       "name": "css/matui.layout.css",
@@ -86,14 +86,14 @@
     {
       "name": "css/matui.apps.css",
       "url": "css/matui.apps.css",
-      "bytes": 4215,
-      "sha256": "972bac87321ea5498e06d568f29ca1c4462e71aaf446be48d6726d8307f4bb05"
+      "bytes": 4271,
+      "sha256": "c4b0bcdf2199d3db035dce74974d7a927810c3b610948830815c3c99f5f6ff87"
     },
     {
       "name": "CHANGELOG.md",
       "url": "CHANGELOG.md",
-      "bytes": 52796,
-      "sha256": "d85b747e87340755db63f6a6d3006ce96385805f4fbe9c2c96f171fcadca218a"
+      "bytes": 54589,
+      "sha256": "b38dff776eff0115b8438db2ae18d6c9189075d35d2e34da3f0b21614fef0118"
     }
   ]
 }
