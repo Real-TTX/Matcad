@@ -204,7 +204,7 @@ public class MatUiPagesTests : IClassFixture<MatcadFactory>
         var (response, body) = await browser.GetAsync(url);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains("<html lang=\"en\" data-app=\"matcad\"", body);
+        Assert.Contains("<html lang=\"en\" data-app=\"matcad\" data-look=\"airy\"", body);
         Assert.Contains("class=\"mat-skip\"", body);
         Assert.Contains("<aside class=\"mat-nav\"", body);
         Assert.Contains("aria-label=\"Breadcrumb\"", body);
@@ -365,7 +365,7 @@ public class MatUiPagesTests : IClassFixture<MatcadFactory>
         var (_, body) = await new Browser(_factory).GetAsync($"/auth/portal?auth={id}");
 
         Assert.DoesNotContain("data-accent", body);
-        Assert.Matches(@"<html lang=""en"" data-app=""matcad""\s*>", body);
+        Assert.Matches(@"<html lang=""en"" data-app=""matcad"" data-look=""airy""\s*>", body);
     }
 
     [Fact]

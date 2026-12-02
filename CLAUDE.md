@@ -340,7 +340,7 @@ free, else a warning; a failure never blocks the start): an older image empties 
 **UI:** the design system of the Mat apps, **MatUi** (the toolkit of the MatDesign project; rules and live examples are on its site,
 the rule ids such as SHELL-08 are in `MatDesign/src/MatDesign.Core/RuleBook.cs`). `wwwroot/matui/` is a *copy* of one toolkit version
 (`matui.css`, `matui.js`, `matui.boot.js`, `matui-icons.svg`, with its `matui.manifest.json` and `CHANGELOG.md`); `scripts/update-matui.ps1`
-fetches a newer one (all six files) from a running MatDesign, then look at every page.
+fetches a newer one (all six files) from a running MatDesign, then look at every page. The look is `airy` (`data-look` on `<html>` in every layout, MatDesign rule COLOR-12).
 The only colour Matcad chooses is the accent: `data-app="matcad"` on `<html>` (rust `#9a3412`, registered in MatDesign's `AppRegistry` and set in
 `matui.css`, kept in `Ui.App.Accent`; the blue `#2f6feb` before 0.15.1 was too close to MatCMS, Matstat and MatFile, IDENT-04). The logo
 (`img/logo.svg`, the same as `favicon.svg` and `docs/images/logo.svg`) is a tile in that accent (IDENT-03): a shield with a route in the open ring
