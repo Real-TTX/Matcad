@@ -68,7 +68,7 @@ public sealed class ShellTests(ShellFactory factory) : IClassFixture<ShellFactor
 
         var (_, body) = await browser.GetAsync("/Statistics");
 
-        Assert.Contains("<html lang=\"en\" data-app=\"matcad\" data-density=\"compact\"", body);
+        Assert.Contains("<html lang=\"en\" data-app=\"matcad\" data-look=\"airy\" data-density=\"compact\"", body);
         var menu = Menu(body);
         Assert.Matches("^\\s*<li><a class=\"mat-nav__item mat-nav__item--primary\" href=\"/Routes/Edit\">", menu);
         var groups = Regex.Matches(menu, "<li class=\"mat-nav__group\" role=\"presentation\">([^<]+)</li>").Select(m => m.Groups[1].Value).ToList();

@@ -7,7 +7,7 @@
     var v = Uri.EscapeDataString(Ui.Version);
 }
 <!DOCTYPE html>
-<html lang="en" data-app="@Ui.App.Id" @(accent is null ? null : Html.Raw($"data-accent=\"custom\" style=\"--mat-custom-accent:{accent};--mat-custom-on-accent:{BrandAccent.OnAccent(accent)}\""))>
+<html lang="en" data-app="@Ui.App.Id" data-look="airy" @(accent is null ? null : Html.Raw($"data-accent=\"custom\" style=\"--mat-custom-accent:{accent};--mat-custom-on-accent:{BrandAccent.OnAccent(accent)}\""))>
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
