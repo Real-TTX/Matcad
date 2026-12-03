@@ -341,7 +341,7 @@ and, after the routes of the extra JSON and before the unknown-host answer, `{ "
 
 ### Statistics
 
-![The statistics of the last 7 days: requests, error rate, duration, clients, traffic per day, status codes and the top hosts, paths, clients and countries](docs/images/statistics.png)
+![The statistics of the last 7 days: requests, error rate, duration, clients, traffic per day, status codes and the top hosts, paths and clients](docs/images/statistics.png)
 
 Filter by time range, host, status class, method, path, country or client address, then read the key figures (requests,
 error rate, server errors, duration, clients), traffic over time with its errors, the status codes as shares of all
@@ -351,7 +351,7 @@ before and says so.
 
 ### Live log
 
-![The live log: every request as Caddy answers it, newest first, with its status, duration, client and country](docs/images/live-log.png)
+![The live log: every request as Caddy answers it, newest first, with its status, duration and client](docs/images/live-log.png)
 
 Every request as Caddy answers it, newest first: pause to read, show only the errors, or filter by host, path or address.
 
@@ -745,7 +745,7 @@ always gets in with its password.
   table (time, host, method, path without query, status, duration, client, country) and streams new entries
   to the dashboard and the live log over **Server-Sent Events** - each only while it is switched on.
 - The interface is server-rendered with a little plain JavaScript - **no build step**.
-  It is built on **MatUi**, the toolkit of the Mat apps' design system (MatDesign): flat surfaces, light and dark, a drawer menu on
+  It is built on **MatUi**, the toolkit of the Mat apps' design system (MatDesign): the airy look with rounded cards and soft shadows, light and dark, a drawer menu on
   phones. The toolkit is copied into `src/Matcad/wwwroot/matui`; `scripts/update-matui.ps1` brings a newer one.
 - Images are **multi-arch** (`linux/amd64` + `linux/arm64`), cross-compiled so both
   build without emulation.
