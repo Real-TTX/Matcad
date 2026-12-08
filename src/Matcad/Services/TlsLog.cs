@@ -37,8 +37,11 @@ public static class TlsLog
     /// <summary>A reason is cut to about this many characters.</summary>
     public const int MaxReason = 300;
 
-    /// <summary>The loggers Caddy writes into the TLS log (<c>include</c> of the log; a name covers the loggers below it too).</summary>
-    public static readonly string[] Loggers = ["tls.obtain", "tls.renew", "tls.issuance.acme", "tls.issuance.acme.acme_client"];
+    /// <summary>
+    /// The loggers Caddy writes into the TLS log (<c>include</c> of the log; a name covers the loggers below it too). Caddy 2.11 names acmez's client
+    /// <c>http.acme_client</c> (seen in a real Caddy: the automation of the http app runs it); <c>tls.issuance.acme.acme_client</c> stays for other versions.
+    /// </summary>
+    public static readonly string[] Loggers = ["tls.obtain", "tls.renew", "tls.issuance.acme", "tls.issuance.acme.acme_client", "http.acme_client"];
 
     /// <summary>One line, or null when it is no line about a certificate that Matcad understands.</summary>
     public static TlsLogEvent? Parse(string line, DateTimeOffset? now = null)
@@ -52,7 +55,7 @@ public static class TlsLog
             if (root.ValueKind != JsonValueKind.Object) return null;
             var logger = Text(root, "logger");
             var msg = Text(root, "msg");
-            if (logger == null || msg == null || !logger.StartsWith("tls.", StringComparison.Ordinal)) return null;
+            if (logger == null || msg == null || !Loggers.Any(l => logger == l || logger.StartsWith(l + ".", StringComparison.Ordinal))) return null;
             var at = TimeOf(root) ?? now ?? DateTimeOffset.UtcNow;
             var identifier = Text(root, "identifier")?.Trim();
             var challenge = Text(root, "challenge_type")?.Trim();

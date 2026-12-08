@@ -314,7 +314,7 @@ invalid stored redirect target falls back to the 404 page; a restored backup is 
 
 **Certificate reasons** (why Caddy could not get a certificate; capability `certificateReasons`): `CaddyConfigGenerator` ALWAYS adds the log `tls`
 (whatever the request log switches say): JSON to `<Matcad:CaddyLogDir>/tls.log` (`TlsLogIngestService.PathOf`, the shared caddy-logs volume, `roll_size_mb` 5,
-`roll_keep` 1), level INFO, `include` `TlsLog.Loggers` = `tls.obtain`, `tls.renew`, `tls.issuance.acme`, `tls.issuance.acme.acme_client` (Caddy matches
+`roll_keep` 1), level INFO, `include` `TlsLog.Loggers` = `tls.obtain`, `tls.renew`, `tls.issuance.acme`, `tls.issuance.acme.acme_client`, `http.acme_client` (Caddy 2.11.9 names acmez's client so: seen in a real Caddy; Caddy matches
 by prefix; no `exclude`, the default stderr log keeps these lines). `TlsLogIngestService` tails it every 3 s like the access log (whole lines, offset in
 `<data>/tlsingest.offset`, a smaller file starts over). `TlsLog.Parse` knows only these lines (checked against certmagic and acmez sources): `tls.obtain`/`tls.renew`
 "could not get certificate from issuer" (`identifier`, `error`), "will retry" and "final attempt; giving up" (`error` only: the name from its leading

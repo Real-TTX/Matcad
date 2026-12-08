@@ -258,7 +258,7 @@ public sealed class CertificateReasonTests : IDisposable
         Assert.Equal(Path.GetDirectoryName(generator.AccessLogPath), Path.GetDirectoryName(generator.TlsLogPath));
         Assert.Equal("json", tls["encoder"]!["format"]!.GetValue<string>());
         Assert.Equal("INFO", tls["level"]!.GetValue<string>());
-        Assert.Equal(["tls.obtain", "tls.renew", "tls.issuance.acme", "tls.issuance.acme.acme_client"],
+        Assert.Equal(["tls.obtain", "tls.renew", "tls.issuance.acme", "tls.issuance.acme.acme_client", "http.acme_client"],
             tls["include"]!.AsArray().Select(x => x!.GetValue<string>()));
         Assert.Null(tls["exclude"]);
     }
@@ -484,5 +484,23 @@ public sealed class CertificateReasonTests : IDisposable
 
         Assert.Contains("HTTP challenge: HTTP 403 urn:ietf:params:acme:error:unauthorized - Invalid response", page);
         Assert.Matches("(?s)why\\.<wbr>page\\.<wbr>example.*?mat-pill--error\">Failed</span>.*?data-mc-reason>HTTP challenge:", page);
+    }
+
+    [Fact]
+    public void The_acme_client_as_a_real_Caddy_names_it_and_lines_of_other_loggers()
+    {
+        // Caddy 2.11.9 logs acmez's client as http.acme_client (seen in a real Caddy); the challenge failed there is read like the other name.
+        var real = TlsLog.Parse("""{"level":"error","ts":1765180002,"logger":"http.acme_client","msg":"challenge failed","identifier":"*.files.example.org","challenge_type":"dns-01","problem":{"type":"urn:ietf:params:acme:error:dns","title":"","detail":"No TXT record found at _acme-challenge.files.example.org"}}""");
+        Assert.NotNull(real);
+        Assert.Equal(TlsLogKind.Failure, real!.Kind);
+        Assert.Equal("*.files.example.org", real.Identifier);
+
+        // A real line of tls.obtain as Caddy 2.11.9 wrote it without internet.
+        var obtain = TlsLog.Parse("""{"level":"error","ts":1796734168.7083464,"logger":"tls.obtain","msg":"will retry","error":"[*.files.example.org] Obtain: registering account [] with server: provisioning client: performing request: Get \"https://acme-staging-v02.api.letsencrypt.org/directory\": dial tcp: lookup acme-staging-v02.api.letsencrypt.org on 127.0.0.11:53: server misbehaving","attempt":2,"retrying_in":120}""");
+        Assert.Equal("*.files.example.org", obtain!.Identifier);
+
+        // Other loggers of the http app (the access log, a lookalike name) are not read.
+        Assert.Null(TlsLog.Parse("""{"level":"error","ts":1,"logger":"http.log.access.matcad","msg":"challenge failed","identifier":"a.example.org","error":"x"}"""));
+        Assert.Null(TlsLog.Parse("""{"level":"error","ts":1,"logger":"http.acme_clientx","msg":"challenge failed","identifier":"a.example.org","error":"x"}"""));
     }
 }
