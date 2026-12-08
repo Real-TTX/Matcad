@@ -25,7 +25,7 @@ public class EditModel : PageModel
     /// <summary>The tool that manages the provider (Mattiverse), shown on the page: a change by hand may be overwritten.</summary>
     public string? ManagedBy { get; private set; }
     /// <summary>Result of a "Test credentials" run (Ok = true/false, or null = no test for this type).</summary>
-    public (bool? Ok, string Message)? TestResult { get; private set; }
+    public DnsTestResult? TestResult { get; private set; }
     /// <summary>The type picker and the credential fields (stored secrets are never put into the page).</summary>
     public ProviderFieldsModel Fields { get; private set; } = new() { TypeFieldName = nameof(Type), Type = "netcup" };
 

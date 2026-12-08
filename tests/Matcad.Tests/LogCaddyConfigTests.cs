@@ -99,7 +99,7 @@ public sealed class LogCaddyConfigTests : IDisposable
         var config = Build();
 
         var logs = config["logging"]!["logs"]!.AsObject();
-        Assert.Equal(["default"], logs.Select(l => l.Key)); // stderr still leaves the admin API out
+        Assert.Equal(["default", "tls"], logs.Select(l => l.Key)); // stderr still leaves the admin API out; the TLS log stays (no requests in it)
         Assert.All(Servers(config), s => Assert.Null(s.Value!["logs"]));
     }
 

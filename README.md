@@ -183,7 +183,9 @@ Every certificate Caddy manages for the active routes: the wildcard ones with th
 provider, the individual ones with the HTTP challenge. Matcad asks Caddy for each one every six hours (or on *Check now*)
 and shows when it expires; one that runs out within 14 days or has a problem comes first. A certificate added since the
 last check says *Not checked yet* until Matcad checks it by itself, 30 seconds after the routes stop changing. (The demo
-has no Caddy that serves the certificates, so all of them say so there.)
+has no Caddy that serves the certificates, so all of them say so there.) When Caddy could not get a certificate, the row says
+why, in Caddy's own words with a short prefix (*DNS challenge: ...*, *HTTP challenge: ...*, *ACME: ...*): Matcad reads it from
+Caddy's TLS log (`tls.log` beside the access log) and keeps the last failure per name until Caddy gets the certificate.
 
 ### Creating a route
 
@@ -231,7 +233,7 @@ REST (`X-Api-Key`): `POST /api/v1/routes` takes the optional fields `upstreamHos
 On an update a field that is **missing** stays as it is, `null` removes it, a value replaces it (the older fields keep meaning "this is the
 whole route"). Invalid values answer 400 with the field and the reason, and nothing is saved. Responses show `upstreamHost` and `allowedIps`
 as they are and the headers as `{"name": "X-Edge", "valueSet": true}` - never the value. `GET /api/v1/status` lists
-`"capabilities": ["routeGuards", "responseHeaders", "passthrough", "passthroughCatchAll"]`; a client that sets a guard has to check for it, because an older Matcad ignores fields it does not
+`"capabilities": ["routeGuards", "responseHeaders", "passthrough", "passthroughCatchAll", "certificateReasons", "providerTestReason"]`; a client that sets a guard has to check for it, because an older Matcad ignores fields it does not
 know and would leave the route open. `GET /api/v1/routes/{id}` returns one editable route.
 
 ### Country rules (region block)
@@ -496,7 +498,7 @@ reaches a Docker socket proxy instead (Matcad only lists containers: `CONTAINERS
 | `4433` | Matcad UI (`/healthz` answers `ok`; the image has a Docker health check) |
 | `matcad-data` -> `/data` | SQLite database, JSON config, DataProtection keys |
 | `caddy-data` -> `/data` | TLS certificates |
-| `caddy-logs` (shared) | access logs Caddy writes and Matcad reads, and the GeoIP database (`geoip/`) Matcad downloads and Caddy reads; mounted at `/caddy-logs` in both containers, since Caddy is told the file's path as Matcad sees it |
+| `caddy-logs` (shared) | access logs and the TLS log (`tls.log`: why a certificate could not be made) Caddy writes and Matcad reads, and the GeoIP database (`geoip/`) Matcad downloads and Caddy reads; mounted at `/caddy-logs` in both containers, since Caddy is told the file's path as Matcad sees it |
 
 The images carry sensible defaults, so no environment variables are required.
 Everything else is configured in the UI under *Settings* and stored on the data
@@ -600,6 +602,18 @@ docker run -d -p 4433:4433 -v matcad-data:/data \
   ("Created by Mattiverse. Manual changes may be overwritten."). Leave the field out
   of an update to keep the stored value, send `""` to clear it. Editing the object in
   the UI keeps it.
+- **DNS provider secrets:** `GET /api/v1/providers` (and the answer of the `POST`) shows every
+  secret credential as `"(hidden)"` (the fields the type marks `secret` in `/api/v1/provider-types`; for
+  a type Matcad does not know, every key that contains key, secret, password or token). Sent back
+  on `POST /api/v1/providers` with the `id`, `"(hidden)"` keeps the stored value of that key; a new
+  provider (or a key the provider does not have) refuses it with `400`.
+- **Testing a DNS account:** `POST /api/v1/providers/test` answers `{ok, message, reason}`: `reason`
+  is `credentials` (the provider refused the account, or a field is missing), `unreachable` (the
+  provider could not be asked: network, timeout, 5xx, rate limit, maintenance), `untested` (no
+  test for this type, `ok` is `null`) or `null` when `ok` is true. Capability `providerTestReason`.
+- **Why a certificate is missing:** `GET /api/v1/certificates` also has `problems`:
+  `[{host, error, at}]`, the last failure Caddy logged for each name of the current plan (a host
+  or `*.domain`), in plain words; a later success clears it. Capability `certificateReasons`.
 
 ### Platform API and sign-in through MatIdentity
 
@@ -623,7 +637,9 @@ engine API above, which does not change:
   not be reached in the last hour (Caddy answered `502`/`504`, from the access log; no value,
   "Request log off", while both logs are switched off),
   certificates Caddy manages, the next certificate expiry (warning under 14 days,
-  error under 3), certificate errors, DNS providers and Caddy's state (admin API
+  error under 3), certificate errors (its text names the first one with the reason Caddy logged, such as
+  `*.example.org: DNS challenge: timed out waiting for record to fully propagate (and 1 more)`, and a failure Caddy logged
+  for a certificate the check has not seen yet counts too), DNS providers and Caddy's state (admin API
   reachable, last config taken). The certificates are checked by a TLS handshake with
   Caddy for each of them every six hours, on request, and 30 seconds after a change of the
   routes brought a new one (`Matcad__Caddy__TlsAddress`, default: the host of the admin API

@@ -73,4 +73,19 @@ public static class ProviderTypes
     public static ProviderType? Find(string id) => All.FirstOrDefault(t => t.Id == id);
 
     public static string DisplayName(string id) => Find(id)?.DisplayName ?? id;
+
+    /// <summary>The words of a key that make it a secret when the type does not say (an unknown type, a key the type does not list).</summary>
+    private static readonly string[] SecretWords = ["key", "secret", "password", "token"];
+
+    /// <summary>
+    /// Whether the value of <paramref name="key"/> is a secret: what the type says of a field it lists (<see cref="CredentialField.Secret"/>),
+    /// else - an unknown type (a custom module) or a key the type does not list - every key that contains key, secret, password or token.
+    /// Such a value never comes out of the API (<c>SecretRedaction.Hidden</c>).
+    /// </summary>
+    public static bool IsSecretField(string? type, string key)
+    {
+        var field = Find((type ?? "").Trim())?.Fields.FirstOrDefault(f => string.Equals(f.Key, key, StringComparison.OrdinalIgnoreCase));
+        if (field != null) return field.Secret;
+        return SecretWords.Any(w => key.Contains(w, StringComparison.OrdinalIgnoreCase));
+    }
 }

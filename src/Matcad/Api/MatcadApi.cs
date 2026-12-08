@@ -45,8 +45,10 @@ public static class MatcadApi
 
     /// <summary>"routeGuards": the route fields upstreamHost, upstreamHeaders, requireHeader and allowedIps. "responseHeaders": the route field
     /// responseHeaders. "passthrough": the target "passthrough" with passthroughUpstream (TLS passed on by SNI, caddy-l4 in the Caddy image).
-    /// "passthroughCatchAll": catchAll on a passthrough route (the names no route serves go to it too).</summary>
-    public static readonly string[] Capabilities = ["routeGuards", "responseHeaders", "passthrough", "passthroughCatchAll"];
+    /// "passthroughCatchAll": catchAll on a passthrough route (the names no route serves go to it too). "certificateReasons": <c>problems</c> in
+    /// <c>/certificates</c> (why Caddy could not get a certificate, from its TLS log) and the reason in the platform state <c>certificateErrors</c>.
+    /// "providerTestReason": <c>reason</c> in the answer of <c>/providers/test</c> (credentials, unreachable, untested).</summary>
+    public static readonly string[] Capabilities = ["routeGuards", "responseHeaders", "passthrough", "passthroughCatchAll", "certificateReasons", "providerTestReason"];
 
     public static void MapMatcadApi(this WebApplication app)
     {
@@ -101,10 +103,12 @@ public static class MatcadApi
             if (string.IsNullOrWhiteSpace(inp.Name)) return Results.BadRequest(new { error = "Name is required." });
             if (string.IsNullOrWhiteSpace(inp.Type)) return Results.BadRequest(new { error = "Type (Caddy DNS module, e.g. netcup) is required." });
             // The type and the keys go into Caddy's JSON as a module name and object keys: refuse what could not be one.
-            var credentials = inp.Credentials ?? new();
+            var stored = inp.Id is > 0 ? s.Providers.FirstOrDefault(x => x.Id == inp.Id) : null;
+            // A secret comes out as "(hidden)" (GET /providers); sent back, it keeps the stored value of its key. A provider without one refuses it.
+            if (KeepHidden(inp.Credentials ?? new(), stored, out var credentials) is { } hiddenError) return Results.BadRequest(new { error = hiddenError });
             if (ProviderRules.Check(inp.Type.Trim(), credentials.Keys) is { } invalid) return Results.BadRequest(new { error = invalid });
             var p = new ProviderConfig { Id = inp.Id ?? 0, Name = inp.Name.Trim(), Type = inp.Type.Trim(), Credentials = credentials };
-            p.ManagedBy = ResolveManagedBy(inp.ManagedBy, s.Providers.FirstOrDefault(x => x.Id == p.Id && p.Id != 0));
+            p.ManagedBy = ResolveManagedBy(inp.ManagedBy, stored);
             s.UpsertProvider(p, null);
             // A wildcard route that uses the provider needs the new credentials in Caddy (the answer keeps its shape).
             await caddy.ApplyAsync();
@@ -119,8 +123,9 @@ public static class MatcadApi
         });
         api.MapPost("/providers/test", async (DnsCredentialTester t, ProviderTestInput inp) =>
         {
-            var (ok, message) = await t.TestAsync(inp.Type ?? "", inp.Credentials ?? new());
-            return Results.Ok(new { ok, message });
+            var result = await t.TestAsync(inp.Type ?? "", inp.Credentials ?? new());
+            // reason (added): "credentials", "unreachable", "untested", null when ok.
+            return Results.Ok(new { ok = result.Ok, message = result.Message, reason = result.Reason });
         });
 
         // ---- authentications (basic-auth / Matcad forward-auth) --------------
@@ -284,7 +289,7 @@ public static class MatcadApi
         });
 
         // ---- certificates (what Caddy will actually manage) ------------------
-        api.MapGet("/certificates", (RouteProvider rp, ConfigStore s) =>
+        api.MapGet("/certificates", (RouteProvider rp, ConfigStore s, CertificateFailures failures) =>
         {
             var plan = CertificatePlanner.Plan(rp.All(), s.Providers);
             return Results.Ok(new
@@ -297,7 +302,9 @@ public static class MatcadApi
                     coveredHosts = w.CoveredHosts
                 }),
                 individual = plan.Individual,
-                internalHosts = plan.Internal
+                internalHosts = plan.Internal,
+                // Added: why Caddy could not get the certificate of a name of the plan, the last time it tried (its TLS log); a success clears it.
+                problems = failures.ProblemsOf(plan).Select(f => new { host = f.Identifier, error = f.Error, at = f.At })
             });
         });
 
@@ -352,14 +359,37 @@ public static class MatcadApi
         : string.IsNullOrWhiteSpace(requested) ? null
         : requested.Trim();
 
+    /// <summary>A provider as the API shows it: a secret value (<see cref="ProviderTypes.IsSecretField"/>) is "(hidden)", an empty one stays empty.</summary>
     private static object ToProviderDto(ProviderConfig p) => new
     {
         id = p.Id,
         name = p.Name,
         type = p.Type,
-        credentials = p.Credentials,
+        credentials = p.Credentials.ToDictionary(c => c.Key,
+            c => ProviderTypes.IsSecretField(p.Type, c.Key) && !string.IsNullOrEmpty(c.Value) ? SecretRedaction.Hidden : c.Value),
         managedBy = p.ManagedBy
     };
+
+    /// <summary>The credentials to store: a value "(hidden)" is the stored value of the same key of <paramref name="stored"/> (the provider of the id).
+    /// An error when there is none to keep (a new provider, or a key it does not have): "(hidden)" must never become a credential.</summary>
+    internal static string? KeepHidden(Dictionary<string, string> sent, ProviderConfig? stored, out Dictionary<string, string> credentials)
+    {
+        credentials = new Dictionary<string, string>(sent.Comparer);
+        foreach (var (key, value) in sent)
+        {
+            if (value != SecretRedaction.Hidden)
+            {
+                credentials[key] = value;
+                continue;
+            }
+            if (stored == null)
+                return $"credentials.{key}: \"{SecretRedaction.Hidden}\" keeps a stored value, and a new provider has none. Send the value.";
+            if (!stored.Credentials.TryGetValue(key, out var kept))
+                return $"credentials.{key}: \"{SecretRedaction.Hidden}\" keeps a stored value, and this provider has none for this key. Send the value.";
+            credentials[key] = kept;
+        }
+        return null;
+    }
 
     private static object ToRouteDto(RouteConfig r) => new
     {

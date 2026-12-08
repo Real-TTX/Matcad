@@ -67,6 +67,9 @@ builder.Services.AddSingleton<DnsCredentialTester>();
 builder.Services.AddSingleton<LogBroadcaster>();
 builder.Services.AddSingleton<RecentTraffic>();
 builder.Services.AddHostedService<LogIngestService>();
+// Why a certificate could not be made: Caddy's TLS log, kept per name across restarts.
+builder.Services.AddSingleton<CertificateFailures>();
+builder.Services.AddHostedService<TlsLogIngestService>();
 builder.Services.AddSingleton<DockerEngineClient>();
 builder.Services.AddSingleton<DockerService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DockerService>());
