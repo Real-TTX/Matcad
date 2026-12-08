@@ -499,7 +499,7 @@ public sealed class PassthroughApiTests(MatcadFactory factory) : IClassFixture<M
     {
         var status = JsonNode.Parse(await Api().GetStringAsync("/api/v1/status"))!;
 
-        Assert.Equal(["routeGuards", "responseHeaders", "passthrough", "passthroughCatchAll"], status["capabilities"]!.AsArray().Select(x => x!.GetValue<string>()));
+        Assert.Equal(["routeGuards", "responseHeaders", "passthrough", "passthroughCatchAll", "certificateReasons", "providerTestReason"], status["capabilities"]!.AsArray().Select(x => x!.GetValue<string>()));
     }
 
     [Fact]

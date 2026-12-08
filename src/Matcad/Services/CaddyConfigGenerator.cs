@@ -8,7 +8,7 @@ namespace Matcad.Services;
 ///
 /// Structure produced:
 ///   admin        -> keep the admin API reachable on the docker network
-///   logging      -> JSON access log to the shared volume (Matcad ingests it)
+///   logging      -> JSON access log and TLS log to the shared volume (Matcad ingests both)
 ///   apps.http    -> one route per enabled Matcad route (host matcher +
 ///                   optional guard (IP lists, required header, country rule) + auth handler +
 ///                   reverse_proxy / fallback redirect)
@@ -32,6 +32,9 @@ public class CaddyConfigGenerator
 
     public string AccessLogPath =>
         (_cfg["Matcad:CaddyLogDir"] ?? "/caddy-logs").TrimEnd('/') + "/access.log";
+
+    /// <summary>The TLS log (certificate management) in the same folder: <see cref="TlsLogIngestService"/> reads it.</summary>
+    public string TlsLogPath => TlsLogIngestService.PathOf(_cfg);
 
     /// <summary>The URL Caddy uses to reach Matcad for forward-auth verification.</summary>
     private string MatcadUpstream => _cfg["Matcad:SelfUpstream"] ?? "matcad:4433";
@@ -144,6 +147,22 @@ public class CaddyConfigGenerator
                 ["encoder"] = BuildAccessEncoder(),
                 ["include"] = new[] { AccessLoggerName }
             };
+        // Why a certificate could not be made: what Caddy's certificate management says (INFO and above), as JSON in a file of its own beside the
+        // access log, whatever the request log switches say; TlsLogIngestService reads it. Caddy's stderr keeps these lines too (not excluded there).
+        logs["tls"] = new Dictionary<string, object?>
+        {
+            ["writer"] = new Dictionary<string, object?>
+            {
+                ["output"] = "file",
+                ["filename"] = TlsLogPath,
+                ["roll"] = true,
+                ["roll_size_mb"] = 5,
+                ["roll_keep"] = 1
+            },
+            ["encoder"] = new Dictionary<string, object?> { ["format"] = "json" },
+            ["level"] = "INFO",
+            ["include"] = TlsLog.Loggers
+        };
 
         var config = new Dictionary<string, object?>
         {

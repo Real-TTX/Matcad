@@ -42,7 +42,7 @@ public class SetupModel : PageModel
     [BindProperty] public int PropagationTimeout { get; set; } = -1;
 
     public string? Error { get; private set; }
-    public (bool? Ok, string Message)? TestResult { get; private set; }
+    public DnsTestResult? TestResult { get; private set; }
 
     /// <summary>The user still has the default or an administrator-set password and has to choose their own first.</summary>
     public bool MustChange => User.MustChangePassword();

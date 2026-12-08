@@ -58,13 +58,30 @@
                             <td data-label="State">
                                 @switch (r.Tone)
                                 {
+                                    case "ok" or "warn" when r.Failure is { } renewal:
+                                        @* The certificate is served, but Caddy's last try to get a new one failed (a renewal it keeps trying). *@
+                                        <div class="mc-cert-state">
+                                            @if (r.Tone == "ok") { <span class="mat-pill mat-pill--ok">Valid</span> }
+                                            else { <span class="mat-pill mat-pill--warn">Expires soon</span> }
+                                            <span class="mat-muted mat-text-break" data-mc-reason>Last try failed: @renewal.Error</span>
+                                        </div>
+                                        break;
                                     case "ok": <span class="mat-pill mat-pill--ok">Valid</span> break;
                                     case "warn": <span class="mat-pill mat-pill--warn">Expires soon</span> break;
                                     case "error":
-                                        @* A word in the pill; what went wrong stands beside it, in full (TABLE-03). *@
+                                        @* A word in the pill; what went wrong stands beside it, in full (TABLE-03): why Caddy could not get it when its
+                                           TLS log says so, else what the check saw. *@
                                         <div class="mc-cert-state">
                                             <span class="mat-pill mat-pill--error">Failed</span>
-                                            <span class="mat-text-danger mat-text-break">@r.Check!.Error</span>
+                                            @if (r.Failure is { } failure)
+                                            {
+                                                <span class="mat-text-danger mat-text-break" data-mc-reason>@failure.Error</span>
+                                                <span class="mat-muted">Caddy tried @Ui.LocalTime(failure.At.UtcDateTime, "short")@(r.Check?.Error is { } seen ? $"; the check saw: {seen}" : "")</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="mat-text-danger mat-text-break">@r.Check!.Error</span>
+                                            }
                                         </div>
                                         break;
                                     default: <span class="mat-pill">Not checked yet</span> break;

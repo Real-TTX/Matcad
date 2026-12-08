@@ -178,11 +178,33 @@ public sealed class MatcadPlatform(
             ["certificates"] = new(s.Certificates),
             ["certificateExpiry"] = new(s.SoonestExpiry, expiryLevel,
                 s.CertificatesChecked ? null : call.T("Noch nicht geprüft", "Not checked yet")),
-            ["certificateErrors"] = new(s.CertificatesChecked ? s.CertificateErrors : null, s.CertificatesChecked ? (s.CertificateErrors > 0 ? "error" : "ok") : null,
-                s.CertificatesChecked ? null : call.T("Noch nicht geprüft", "Not checked yet")),
+            ["certificateErrors"] = CertificateErrors(s, call),
             ["providers"] = new(s.Providers),
             ["caddy"] = CaddyStatus(s, call),
         };
+    }
+
+    /// <summary>
+    /// The certificate errors: the problems of the last TLS check plus the failures Caddy logged for planned certificates the check has not seen
+    /// yet. The text names the first problem with its reason (<c>*.example.org: DNS challenge: ... (and 1 more)</c>); before any check and without
+    /// a known failure there is no number, "Not checked yet".
+    /// </summary>
+    internal static MatStateValue CertificateErrors(ProxyStatus s, MatPlatformCall call)
+    {
+        var problems = s.CertificateProblems ?? [];
+        if (!s.CertificatesChecked && problems.Count == 0) return new(null, null, call.T("Noch nicht geprüft", "Not checked yet"));
+        var count = s.CertificateErrorsWithKnownFailures;
+        return new(count, count > 0 ? "error" : "ok", ProblemText(problems, count, call));
+    }
+
+    /// <summary>"name: reason", and "(and n more)" when <paramref name="count"/> is larger than one; null without a problem.</summary>
+    internal static string? ProblemText(IReadOnlyList<CertificateProblem> problems, int count, MatPlatformCall call)
+    {
+        if (problems.Count == 0) return null;
+        var first = problems[0];
+        var more = Math.Max(count, problems.Count) - 1;
+        var text = $"{first.Certificate}: {first.Reason}";
+        return more > 0 ? text + call.T($" (und {more} weitere)", $" (and {more} more)") : text;
     }
 
     private static MatStateValue CaddyStatus(ProxyStatus s, MatPlatformCall call)

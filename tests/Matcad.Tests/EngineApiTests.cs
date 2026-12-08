@@ -83,7 +83,7 @@ public sealed class EngineApiTests(PlatformFactory site) : IClassFixture<Platfor
 
         using (var doc = JsonDocument.Parse(await api.GetStringAsync("/api/v1/certificates")))
         {
-            Assert.Equal(["wildcards", "individual", "internalHosts"], Names(doc.RootElement));
+            Assert.Equal(["wildcards", "individual", "internalHosts", "problems"], Names(doc.RootElement));
         }
 
         var bad = await api.PostAsJsonAsync("/api/v1/routes", new { host = "", enabled = true });

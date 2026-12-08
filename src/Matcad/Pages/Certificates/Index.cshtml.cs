@@ -18,17 +18,21 @@ public class IndexModel : PageModel
     private readonly ConfigStore _store;
     private readonly RouteProvider _routes;
     private readonly ProxyMonitor _monitor;
-    public IndexModel(ConfigStore store, RouteProvider routes, ProxyMonitor monitor) { _store = store; _routes = routes; _monitor = monitor; }
+    private readonly CertificateFailures _failures;
+    public IndexModel(ConfigStore store, RouteProvider routes, ProxyMonitor monitor, CertificateFailures failures)
+    { _store = store; _routes = routes; _monitor = monitor; _failures = failures; }
 
     [BindProperty(SupportsGet = true)] public string? Q { get; set; }
     [BindProperty(SupportsGet = true)] public string? State { get; set; }
 
-    /// <summary>One certificate: what it is for, and how the last check found it.</summary>
-    public sealed record Row(string Subject, bool Wildcard, string? Provider, IReadOnlyList<string> Covers, CertificateCheck? Check)
+    /// <summary>One certificate: what it is for, how the last check found it, and why Caddy could not get it the last time it tried
+    /// (<see cref="Failure"/>, from Caddy's TLS log; null when nothing failed, or a later success cleared it).</summary>
+    public sealed record Row(string Subject, bool Wildcard, string? Provider, IReadOnlyList<string> Covers, CertificateCheck? Check,
+        CertificateFailure? Failure = null)
     {
         public int? DaysLeft => Check?.NotAfter is { } end ? (int)Math.Floor((end - DateTimeOffset.Now).TotalDays) : null;
-        /// <summary>ok, warn, error or unknown (not checked yet).</summary>
-        public string Tone => Check == null ? "unknown" : Check.Error != null ? "error" : DaysLeft < WarnDays ? "warn" : "ok";
+        /// <summary>ok, warn, error or unknown (not checked yet). A certificate the check has not seen but Caddy failed to get is an error.</summary>
+        public string Tone => Check == null ? (Failure != null ? "error" : "unknown") : Check.Error != null ? "error" : DaysLeft < WarnDays ? "warn" : "ok";
     }
 
     public List<Row> Rows { get; private set; } = new();
@@ -44,13 +48,14 @@ public class IndexModel : PageModel
     /// <summary>Every certificate of the plan with what the last check found for it (null: the check did not include it), as the monitor
     /// keeps it per certificate (<see cref="ProxyMonitor.CheckOf"/>: it knows which name it asked for a wildcard, the apex too). The dashboard
     /// counts the same rows, so the two pages never disagree about what was checked.</summary>
-    public static List<Row> RowsOf(CertificatePlanner.CertPlan plan, Func<string, CertificateCheck?> checkOf)
+    public static List<Row> RowsOf(CertificatePlanner.CertPlan plan, Func<string, CertificateCheck?> checkOf,
+        Func<string, CertificateFailure?>? failureOf = null)
     {
         var all = new List<Row>();
         foreach (var w in plan.Wildcards)
-            all.Add(new Row(w.Subjects, true, w.Provider, w.CoveredHosts, checkOf(w.WildcardHost)));
+            all.Add(new Row(w.Subjects, true, w.Provider, w.CoveredHosts, checkOf(w.WildcardHost), failureOf?.Invoke(w.Subjects)));
         foreach (var host in plan.Individual)
-            all.Add(new Row(host, false, null, [], checkOf(host)));
+            all.Add(new Row(host, false, null, [], checkOf(host), failureOf?.Invoke(host)));
         return all;
     }
 
@@ -58,7 +63,7 @@ public class IndexModel : PageModel
     {
         _requested = TempData[CheckRequested] as string == "1";
         var plan = CertificatePlanner.Plan(_routes.All(), _store.Providers);
-        var all = RowsOf(plan, _monitor.CheckOf);
+        var all = RowsOf(plan, _monitor.CheckOf, _failures.OfCertificate);
         UncheckedCount = all.Count(r => r.Check == null);
         Internal = plan.Internal;
 

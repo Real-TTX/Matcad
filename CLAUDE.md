@@ -18,6 +18,11 @@ calls the REST API (`/api/v1`, header `X-Api-Key`). Keep those contracts: seeded
 `GET/PUT /settings`, and `managedBy` on routes, providers and authentications (missing = keep, `""` = clear; the lists show it with
 `Ui.ManagedBy`, the edit pages keep it). New fields are only ever ADDED. The **MatCMS Cloud** (another repo) chains two proxies through the route access properties below and reads
 `GET /api/v1/status` -> `capabilities` (`["routeGuards", ...]`) to know that this Matcad enforces them. MatOS (Services) uses `responseHeaders` and the TLS passthrough routes (`passthrough`, `passthroughCatchAll`).
+MatOS also relies on package 3 (capabilities `certificateReasons`, `providerTestReason`): `POST /providers/test` answers `{ok, message, reason}` (`credentials` |
+`unreachable` | `untested` | null when ok; `DnsTestResult`), `GET /providers` (and the POST answer) shows every secret credential as `"(hidden)"`
+(`SecretRedaction.Hidden`; `ProviderTypes.IsSecretField`: the type's `secret` flag, for an unknown type or key every key with key/secret/password/token; an
+empty value stays empty), and `"(hidden)"` posted back with the id keeps the stored value of that key (`MatcadApi.KeepHidden`; a new provider or a key
+it does not have: 400, so `(hidden)` never becomes a credential); `GET /certificates` has `problems: [{host, error, at}]` (see "Certificate reasons").
 
 ## Build / run / test
 
@@ -60,6 +65,8 @@ src/Matcad
                         (a wildcard by `*.domain`), and a row without one says "Not checked yet" on the certificates page and in the dashboard's
                         figure - both count the same rows, `Certificates.IndexModel.RowsOf`), upstream errors for the platform tiles),
                         RequestLogQueries (dashboard + statistics: pages never hold the DbContext), AuditLog (who changed what),
+                        TlsLog (Caddy's TLS log lines read, a reason in plain words) + TlsLogIngestService (tails tls.log) + CertificateFailures (the last failure
+                        per name, certificate-failures.json; see "Certificate reasons"), DnsCredentialTester (DnsTestResult with its reason),
                         UpstreamHealthService (health checks of the routes for the routes list),
                         GeoIpDatabase (the country database: file, checks, ICountryLookup) + GeoIpUpdateService (its monthly download)
   Pages/                Razor Pages; Shared/ has the layouts (_Layout app, _PlainLayout sign-in/setup, _PortalLayout login portal) and _Toolbar;
@@ -304,6 +311,28 @@ Real check: `docker build caddy/`, run it with the admin API published, Matcad l
 General only, `/api/v1/settings` keeps its shape): a route without matcher that `CaddyService.BuildNode` appends AFTER the merge of the extra
 JSON (its routes would be hidden otherwise). Only plain HTTP and names with a certificate get there; for others the TLS handshake fails. An
 invalid stored redirect target falls back to the 404 page; a restored backup is sanitised (`BackupRestore.SanitizeSettings`).
+
+**Certificate reasons** (why Caddy could not get a certificate; capability `certificateReasons`): `CaddyConfigGenerator` ALWAYS adds the log `tls`
+(whatever the request log switches say): JSON to `<Matcad:CaddyLogDir>/tls.log` (`TlsLogIngestService.PathOf`, the shared caddy-logs volume, `roll_size_mb` 5,
+`roll_keep` 1), level INFO, `include` `TlsLog.Loggers` = `tls.obtain`, `tls.renew`, `tls.issuance.acme`, `tls.issuance.acme.acme_client`, `http.acme_client` (Caddy 2.11.9 names acmez's client so: seen in a real Caddy; Caddy matches
+by prefix; no `exclude`, the default stderr log keeps these lines). `TlsLogIngestService` tails it every 3 s like the access log (whole lines, offset in
+`<data>/tlsingest.offset`, a smaller file starts over). `TlsLog.Parse` knows only these lines (checked against certmagic and acmez sources): `tls.obtain`/`tls.renew`
+"could not get certificate from issuer" (`identifier`, `error`), "will retry" and "final attempt; giving up" (`error` only: the name from its leading
+`[name]`), "certificate obtained successfully" / "certificate renewed successfully" (`identifier`: clears the name), acme_client "challenge failed"
+(`identifier`, `challenge_type`, `problem.detail|title|type`) and "trying to solve challenge" (remembers the challenge type of the name, memory only); a wildcard is
+`*.domain` in all of them. Anything else, or a line of another shape, is skipped (null, never an exception). `TlsLog.Plain`: "DNS challenge: " (dns-01),
+"HTTP challenge: " (http-01, tls-alpn-01), else guessed from the text (`_acme-challenge`, `propagat`, `/.well-known/acme-challenge`, an ACME problem of a
+challenge: a wildcard DNS, else HTTP), else "ACME: "; Caddy's text kept without the leading `[name]`, `Obtain:`, the challenge wrappers and the
+`(order=...)`/`(ca=...)` URLs, cut to 300; the secret credential values of every provider and anything after key=/password:/token: or Bearer are
+`(hidden)` BEFORE the cut. `CertificateFailures` (singleton): per name the newest failure (an older line read late changes nothing), a newer success clears
+it, at most 500 names, `<data>/certificate-failures.json` (tmp + move; unreadable = start empty). `/certificates` `problems` = the failures of the names of
+the current plan only (`PlannedNames`: the wildcard subjects, then the hosts). `ProxyStatus.CertificateProblems` (`ProxyStatusService.ProblemsOf`): a planned
+certificate with a check error (reason: the log's, else the check's word) or with a failure and no check result yet; one the check found fine is not a problem
+(a renewal Caddy keeps trying: the page says "Last try failed"). The platform state `certificateErrors` = the check's count as before +
+the unchecked known failures (`CertificateErrorsWithKnownFailures`), a value also before the first check when a failure is known; its text
+`<certificate>: <reason> (and n more)` (`MatcadPlatform.CertificateErrors`). The certificates page shows the reason on the row (`Row.Failure`,
+`data-mc-reason`); a row without a check result but with a failure is an error. The file `tls.log` can carry Caddy's raw error texts: it stays on the
+caddy-logs volume like the access log.
 
 **Settings pages:** `/Settings?tab=` general | caddy | logs | region | docker | backup; the tabs are links (`nav.mat-tabs`, `aria-current`;
 `js/settings.js` scrolls the current one into view on a phone), only the
