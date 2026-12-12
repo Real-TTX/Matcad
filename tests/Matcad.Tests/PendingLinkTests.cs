@@ -27,7 +27,7 @@ public sealed class PendingLinkTests(IdentityFactory site) : IClassFixture<Ident
         var count = await CountUsersAsync();
         var browser = new Browser(site);
 
-        var target = await browser.SignInThroughIdentityAsync(new MatIdentityPerson("sub-victim", "victim@example.com", "Victim", "victim", null, "victim.id.token", new ClaimsPrincipal()));
+        var target = await browser.SignInThroughIdentityAsync(new MatIdentityPerson("sub-victim", "victim@example.com", "Victim", "victim", null, "victim.id.token", new ClaimsPrincipal()) { EmailVerified = true });
 
         Assert.Equal(LinkTarget, target);
         Assert.Null((await FindAsync(mallory.Id)).ExternalSubject);
@@ -255,7 +255,7 @@ public sealed class PendingLinkTests(IdentityFactory site) : IClassFixture<Ident
     }
 
     private static MatIdentityPerson Person(string subject, string email, string? role, string? preferred = null)
-        => new(subject, email, subject, preferred, role, subject + ".id.token", new ClaimsPrincipal());
+        => new(subject, email, subject, preferred, role, subject + ".id.token", new ClaimsPrincipal()) { EmailVerified = true };
 
     private async Task<User> AddUserAsync(string username, string password, string? email = null)
     {

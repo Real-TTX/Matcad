@@ -38,8 +38,8 @@ public sealed class DepsMatAccessTests(IdentityFactory site) : IClassFixture<Ide
     {
         var access = site.Services.GetRequiredService<MatAccess>();
         var people = Path.Combine(site.Services.GetRequiredService<MatPlatformOptions>().DataDirectory!, "matplatform", MatAccess.FileName);
-        await SignInThroughIdentityAsync(new MatIdentityPerson("sub-deps-ida", null, "Ida", "ida", null, "id.token", new ClaimsPrincipal()));
-        await SignInThroughIdentityAsync(new MatIdentityPerson("sub-deps-jan", null, "Jan", "jan", null, "id.token", new ClaimsPrincipal()));
+        await SignInThroughIdentityAsync(new MatIdentityPerson("sub-deps-ida", null, "Ida", "ida", null, "id.token", new ClaimsPrincipal()) { EmailVerified = true });
+        await SignInThroughIdentityAsync(new MatIdentityPerson("sub-deps-jan", null, "Jan", "jan", null, "id.token", new ClaimsPrincipal()) { EmailVerified = true });
         Assert.NotNull(await access.GetAsync("sub-deps-ida"));
         Assert.Contains("sub-deps-ida", await File.ReadAllTextAsync(people), StringComparison.Ordinal);
 
