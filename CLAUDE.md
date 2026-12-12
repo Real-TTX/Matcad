@@ -31,7 +31,7 @@ it does not have: 400, so `(hidden)` never becomes a credential); `GET /certific
 - **Run locally:** from `src/Matcad`, `Matcad__DataDir=<dir> Matcad__ConfigDir=<dir>/config Matcad__Port=4466 dotnet bin/Release/net10.0/Matcad.dll`.
   Port 4433 is often taken by a Docker stack on the dev PC. Razor views are compiled at build time: rebuild and restart after a
   `.cshtml` change (CSS and JS are read from disk).
-- **End to end:** the Docker stack (Caddy + Matcad) driven by Playwright with the installed Edge (see the `screenshots` skill).
+- **End to end:** the Docker stack (Caddy + Matcad) driven by Playwright's own headless shell (see the `screenshots` skill).
   A very long path breaks the native SQLite library on Windows (`e_sqlite3`): run scratch projects from a short path.
 - **Images:** Matcad runs on `aspnet:10.0-noble-chiseled` (no shell, no tzdata: local times are UTC; `USER 0` because existing volumes and
   the Docker socket are root's; `ASPNETCORE_HTTP_PORTS=` empty, Matcad listens on `Matcad__Port` itself) and carries no Caddy. `caddy/Dockerfile`
