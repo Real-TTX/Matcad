@@ -120,7 +120,8 @@
         </form>
         @if (Model.Address is { } asked)
         {
-            <div class="mat-alert mat-alert--@asked.Tone" role="status">@Ui.Icon(asked.Tone == "success" ? "check-circle" : asked.Tone == "danger" ? "x-circle" : "alert")<div class="mat-alert__body">@asked.Answer</div></div>
+            var toneIcon = asked.Tone switch { "success" => "check-circle", "danger" => "x-circle", _ => "alert" };
+            <div class="mat-alert mat-alert--@asked.Tone" role="status">@Ui.Icon(toneIcon)<div class="mat-alert__body">@asked.Answer</div></div>
             @if (asked.Different.Count > 0)
             {
                 <div>
