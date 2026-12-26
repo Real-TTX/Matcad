@@ -153,19 +153,14 @@ public sealed class UxAdminTests(QuietFactory factory) : IClassFixture<QuietFact
     // ---- the setup ------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task The_last_step_of_the_setup_leads_to_the_first_route()
+    public async Task The_provider_step_of_the_setup_can_be_left_out()
     {
         var browser = await AdminAsync();
 
         var (_, provider) = await browser.GetAsync("/Setup?step=provider");
-        var (_, done) = await browser.GetAsync("/Setup?step=done");
 
         Assert.Contains("Only needed for wildcard certificates.", provider);
-        Assert.DoesNotContain("Skip the setup", provider);
-        Assert.Matches("<a class=\"mat-btn mat-btn--primary\" href=\"/Routes/Edit\">", done);
-        Assert.Matches("<a class=\"mat-btn mat-btn--secondary\" href=\"/Settings/Import\">", done);
-        Assert.Contains("Go to the dashboard", done);
-        Assert.Single(Regex.Matches(done, "mat-btn--primary"));
+        Assert.DoesNotContain("Skip the setup", provider); // the last step: CaddyPushPageTests (it needs a Caddy that answers)
     }
 
     // ---- the users ------------------------------------------------------------------------------------

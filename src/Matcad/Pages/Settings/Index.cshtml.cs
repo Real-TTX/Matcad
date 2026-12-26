@@ -1,5 +1,6 @@
 using Matcad.Auth;
 using Matcad.Config;
+using Matcad.Controls;
 using Matcad.Data;
 using Matcad.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -23,12 +24,18 @@ public class IndexModel : PageModel
     private readonly AuditLog _audit;
     private readonly ProxyMonitor _monitor;
     private readonly IConfiguration _cfg;
+    private readonly RouteProvider _routes;
+    private readonly GeoIpDatabase _geo;
+    private readonly RegionQueries _region;
+    private readonly RefusalQueries _refusals;
 
     public IndexModel(ConfigStore store, CaddyService caddy, AuthService auth, DockerService docker, DockerRouteCache dockerRoutes,
-        RequestLogQueries requestLog, AuditLog audit, ProxyMonitor monitor, IConfiguration cfg)
+        RequestLogQueries requestLog, AuditLog audit, ProxyMonitor monitor, IConfiguration cfg, RouteProvider routes, GeoIpDatabase geo,
+        RegionQueries region, RefusalQueries refusals)
     {
         _store = store; _caddy = caddy; _auth = auth; _docker = docker; _dockerRoutes = dockerRoutes;
         _requestLog = requestLog; _audit = audit; _monitor = monitor; _cfg = cfg;
+        _routes = routes; _geo = geo; _region = region; _refusals = refusals;
     }
 
     /// <summary>The tabs in their order: the value of <c>?tab=</c>, the title and the icon.</summary>
@@ -75,6 +82,9 @@ public class IndexModel : PageModel
     [BindProperty] public bool DefaultRegionAllowPrivate { get; set; } = true;
     [BindProperty] public bool LogCountries { get; set; }
 
+    /// <summary>The address of "Check an address" (Region, <c>?ip=</c>).</summary>
+    [BindProperty(SupportsGet = true)] public string? Ip { get; set; }
+
     private const long MaxBackupBytes = 20 * 1024 * 1024;
 
     [BindProperty] public IFormFile? BackupFile { get; set; }
@@ -83,6 +93,15 @@ public class IndexModel : PageModel
 
     /// <summary>How many requests are stored (Logs; also for the question before they are deleted).</summary>
     public int StoredRequests { get; private set; }
+
+    /// <summary>The time of the oldest stored request (UTC, Logs); null without any.</summary>
+    public DateTime? OldestRequest { get; private set; }
+
+    /// <summary>The whole days the stored requests reach back.</summary>
+    public int DaysStored => OldestRequest is { } oldest ? (int)(DateTime.UtcNow - oldest).TotalDays : 0;
+
+    /// <summary>The limit on the requests cuts the log before the days are over (the cleanup runs once an hour and leaves exactly that many).</summary>
+    public bool CutByLimit => _store.Settings is { LogRetentionMaxRows: > 0 } s && StoredRequests >= s.LogRetentionMaxRows && DaysStored < s.LogRetentionDays;
 
     /// <summary>The size of the database file with its write-ahead log (Logs); null when it cannot be read.</summary>
     public long? DatabaseBytes { get; private set; }
@@ -112,10 +131,32 @@ public class IndexModel : PageModel
     /// <summary>The example data writes over the settings: only while there is nothing to lose.</summary>
     public bool CanLoadExample => ExampleData.IsEmpty(_store);
 
+    /// <summary>The requests the country rules refused in the last 7 days (Region).</summary>
+    public int BlockedByCountry { get; private set; }
+
+    /// <summary>What "Check an address" found; null = nothing was asked.</summary>
+    public AddressCheck? Address { get; private set; }
+
+    /// <summary>What a link to let a country in (<c>?country=BE</c>, from the page "Blocked") changed in the form. Nothing is saved.</summary>
+    public string? CountryNote { get; private set; }
+
+    /// <summary>A country rule exists, so the countries are looked up and logged whatever the switch says (<see cref="GeoIpDatabase.RuleExists"/>).</summary>
+    public bool CountriesNeeded => _geo.RuleExists;
+
+    /// <summary>The names of the chosen countries in the order of the picker.</summary>
+    public IReadOnlyList<string> ChosenCountries
+    {
+        get
+        {
+            var codes = RouteGuards.SplitCountries(DefaultRegionCountriesText).Select(c => c.ToUpperInvariant()).ToHashSet(StringComparer.Ordinal);
+            return RouteUi.CountryOptions.Where(c => codes.Contains(c.Key)).Select(c => c.Value).ToList();
+        }
+    }
+
     /// <summary>Routes with a country rule of their own: the default does not apply to them.</summary>
     public int RoutesWithOwnRule => _store.Routes.Count(r => r.Region?.Mode is RegionModes.Allow or RegionModes.Block);
 
-    public async Task<IActionResult> OnGetAsync()
+    public async Task<IActionResult> OnGetAsync(string? country = null)
     {
         switch (Tab?.Trim().ToLowerInvariant())
         {
@@ -127,8 +168,49 @@ public class IndexModel : PageModel
         Tab = Known(Tab);
         ModelState.Clear(); // a page that is only shown has no errors (the binder would note the fields of the forms that a GET does not send)
         LoadForms();
+        if (Tab == "region")
+        {
+            LetIn(Countries.CodeOf(country));
+            CheckAddress();
+        }
         await LoadTabAsync();
         return Page();
+    }
+
+    /// <summary>Changes the country rule in the form (not the stored one) so that it lets a country in, and says so; an unknown code changes nothing.</summary>
+    private void LetIn(string? code)
+    {
+        if (code == null) return;
+        var name = Countries.NameOf(code);
+        var codes = RouteGuards.SplitCountries(DefaultRegionCountriesText);
+        var listed = codes.RemoveAll(c => c.Equals(code, StringComparison.OrdinalIgnoreCase)) > 0;
+        switch (DefaultRegionMode)
+        {
+            case RegionModes.Allow when !listed:
+                codes.Add(code);
+                CountryNote = $"{name} added. Save to let it in.";
+                break;
+            case RegionModes.Block when listed && codes.Count == 0:
+                // A rule that blocks nobody cannot be saved.
+                DefaultRegionMode = RegionModes.Off;
+                CountryNote = $"{name} was the only country, so there is no rule left. Save to let it in.";
+                break;
+            case RegionModes.Block when listed:
+                CountryNote = $"{name} removed. Save to let it in.";
+                break;
+            default:
+                CountryNote = $"The default rule already lets {name} in.";
+                return;
+        }
+        codes.Sort(StringComparer.Ordinal);
+        DefaultRegionCountriesText = string.Join(' ', codes);
+    }
+
+    private void CheckAddress()
+    {
+        if (string.IsNullOrWhiteSpace(Ip)) return;
+        if (RouteGuards.ParseAddress(Ip) is { } address) Address = new AddressCheck(address, _store.Settings, _routes.All(), _geo);
+        else ModelState.AddModelError(nameof(Ip), "An IP address like 203.0.113.7.");
     }
 
     /// <summary>The tab of an address: "system" is the old name of Backup, anything unknown is General.</summary>
@@ -189,7 +271,11 @@ public class IndexModel : PageModel
                 break;
             case "logs":
                 StoredRequests = await _requestLog.CountAsync(HttpContext.RequestAborted);
+                OldestRequest = await _refusals.StoredSinceAsync(HttpContext.RequestAborted);
                 DatabaseBytes = DatabaseSize();
+                break;
+            case "region":
+                BlockedByCountry = await _region.BlockedAsync(DateTimeOffset.UtcNow.AddDays(-7), HttpContext.RequestAborted);
                 break;
         }
     }
@@ -329,7 +415,11 @@ public class IndexModel : PageModel
             var raw = RawCaddyJson?.Trim() ?? "";
             if (raw.Length > 0)
             {
-                try { System.Text.Json.Nodes.JsonNode.Parse(raw); }
+                try
+                {
+                    if (System.Text.Json.Nodes.JsonNode.Parse(raw) is not System.Text.Json.Nodes.JsonObject)
+                        Fail(nameof(RawCaddyJson), "This must be a JSON object: { ... }.");
+                }
                 catch (Exception ex) { Fail(nameof(RawCaddyJson), "This is not valid JSON: " + ex.Message); }
             }
             s.RawCaddyJson = raw;
@@ -337,8 +427,16 @@ public class IndexModel : PageModel
 
         if (failed) return await RefusedAsync(tab);
 
+        var extraJson = _store.Settings.RawCaddyJson;
         _store.SaveSettings(s); // the Docker part and the region rule are kept (their own forms)
-        var (ok, error, failure) = await _caddy.ApplyAsync();
+        var push = await _caddy.ApplyExtraJsonAsync(extraJson);
+        if (push.Refused != null)
+        {
+            ExtraJsonRefused = true;
+            ModelState.AddModelError(nameof(RawCaddyJson), $"Caddy refused this, {(extraJson.Length > 0 ? "the old text is still in use" : "it is not in use")}: {push.Refused}");
+            return await RefusedAsync("caddy");
+        }
+        var (ok, error, failure) = push.Push;
         TempData[ok ? "Flash" : "FlashError"] = ok ? "Settings saved." : failure switch
         {
             CaddyApplyFailure.Unreachable => $"Settings saved, but Caddy could not be reached at {_caddy.AdminUrl}.",
@@ -347,6 +445,9 @@ public class IndexModel : PageModel
         };
         return BackTo(tab);
     }
+
+    /// <summary>Everything of the form was saved but the extra JSON, which Caddy refused (the summary says so).</summary>
+    public bool ExtraJsonRefused { get; private set; }
 
     /// <summary>The tab after a post (General is the page itself).</summary>
     private RedirectToPageResult BackTo(string tab) => tab == "general" ? RedirectToPage("Index") : RedirectToPage("Index", new { tab });
@@ -506,7 +607,7 @@ public class IndexModel : PageModel
 
         var s = _store.Settings.Clone();
         s.DefaultRegion = region;
-        s.LogCountries = LogCountries;
+        if (Posted(nameof(LogCountries))) s.LogCountries = LogCountries; // the switch is off the form while a rule decides it: the choice stays
         _store.SaveSettings(s);
 
         var (ok, error) = await _caddy.ApplyAsync();

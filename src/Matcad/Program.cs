@@ -92,6 +92,7 @@ builder.Services.AddScoped<RequestLogQueries>();
 builder.Services.AddScoped<RefusalQueries>();
 builder.Services.AddScoped<RouteRefusals>();
 builder.Services.AddScoped<TargetFailures>();
+builder.Services.AddScoped<RegionQueries>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<AuditLog>();
 builder.Services.AddScoped<AuditSubjects>();

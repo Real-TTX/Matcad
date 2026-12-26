@@ -186,6 +186,19 @@ public class SetupModel : PageModel
         return RedirectToPage(new { step = "done" });
     }
 
+    /// <summary>The last push of the configuration (the last step says whether Caddy took it); null = none since the start.</summary>
+    public CaddyApplyResult? LastPush => _caddy.LastApply;
+
+    /// <summary>The address Matcad really asks.</summary>
+    public string AdminUrl => _caddy.AdminUrl;
+
+    /// <summary>"Try again" of the last step: pushes once more and shows the step again.</summary>
+    public async Task<IActionResult> OnPostTryAgainAsync()
+    {
+        await _caddy.ApplyAsync();
+        return RedirectToPage(new { step = "done" });
+    }
+
     /// <summary>Skip the rest of the wizard entirely (keeps whatever is set so far).</summary>
     public async Task<IActionResult> OnPostSkipAsync()
     {

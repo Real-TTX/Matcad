@@ -72,6 +72,16 @@ public static class Countries
     /// <summary>True for a code of the table (upper case, as <see cref="RouteGuards.NormalizeRegion"/> writes it).</summary>
     public static bool IsKnown(string code) => Names.ContainsKey(code);
 
+    /// <summary>A code as somebody typed it or a link carries it ("be"), in the way it is stored; null when it is none of the table. Checked for ASCII
+    /// letters before it is upper-cased (<see cref="RouteGuards.NormalizeRegion"/>).</summary>
+    public static string? CodeOf(string? text)
+    {
+        var code = text?.Trim() ?? "";
+        if (code.Length != 2 || !char.IsAsciiLetter(code[0]) || !char.IsAsciiLetter(code[1])) return null;
+        code = code.ToUpperInvariant();
+        return IsKnown(code) ? code : null;
+    }
+
     /// <summary>The English name of a code, or the code itself when it is not in the table.</summary>
     public static string NameOf(string code) => Names.TryGetValue(code, out var name) ? name : code;
 

@@ -35,6 +35,8 @@ public sealed class ProxyMonitor : BackgroundService
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
     /// <summary>How long the plan must stay the same before its new certificates are checked.</summary>
     internal static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(30);
+    /// <summary>How long Caddy gets for the new orders of "Try again" before its certificates are looked at.</summary>
+    internal static readonly TimeSpan RetryTime = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan[] FollowUps = [TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(30)];
 
     private readonly CaddyService _caddy;
@@ -45,6 +47,8 @@ public sealed class ProxyMonitor : BackgroundService
     private readonly SemaphoreSlim _wake = new(0, 1);
     private volatile bool _certificatesRequested = true;
     private int _checking;
+    // When the check after "Try again" is due (UTC ticks), 0 = none.
+    private long _retryCheckAt;
     // The result of the last check per certificate of the plan (swapped whole).
     private volatile IReadOnlyDictionary<string, CertificateCheck> _byCertificate = new Dictionary<string, CertificateCheck>(StringComparer.OrdinalIgnoreCase);
     // The loop only: the certificates of the plan at its last look and since when, the plan its last check of new certificates was for, the follow-ups.
@@ -72,7 +76,31 @@ public sealed class ProxyMonitor : BackgroundService
     /// <summary>When the certificates were last checked; null = not yet.</summary>
     public DateTimeOffset? CertificatesCheckedAt { get; private set; }
 
-    public bool CheckingCertificates => Volatile.Read(ref _checking) == 1;
+    /// <summary>A check runs, or one is due after Caddy was asked to try again (<see cref="Retrying"/>).</summary>
+    public bool CheckingCertificates => Volatile.Read(ref _checking) == 1 || Retrying;
+
+    /// <summary>Caddy was asked to order the missing certificates again; the check follows in a moment.</summary>
+    public bool Retrying => Interlocked.Read(ref _retryCheckAt) != 0;
+
+    /// <summary>Caddy just started new orders: checks the certificates once it had <see cref="RetryTime"/> for them, and looks at a problem again later
+    /// (<see cref="FollowUps"/>), as for a new route.</summary>
+    public void CheckAfterRetry()
+    {
+        Interlocked.Exchange(ref _retryCheckAt, (DateTimeOffset.UtcNow + RetryTime).UtcTicks);
+        Wake(); // the loop sleeps no longer than until then
+    }
+
+    /// <summary>How long the loop may sleep: until its next look at Caddy, or until the check after "Try again" is due.</summary>
+    internal TimeSpan Pause(DateTimeOffset now)
+    {
+        var at = Interlocked.Read(ref _retryCheckAt);
+        if (at == 0) return CaddyInterval;
+        var left = TimeSpan.FromTicks(Math.Max(0, at - now.UtcTicks));
+        return left < CaddyInterval ? left : CaddyInterval;
+    }
+
+    /// <summary>True when the check after "Try again" is due.</summary>
+    internal bool RetryCheckDue(DateTimeOffset now) => Interlocked.Read(ref _retryCheckAt) is var at and not 0 && now.UtcTicks >= at;
 
     /// <summary>Checks the certificates now (in the background). False when a check is running already.</summary>
     public bool RequestCertificateCheck()
@@ -119,16 +147,19 @@ public sealed class ProxyMonitor : BackgroundService
                 var first = CertificatesCheckedAt == null;
                 var fresh = NewCertificatesDue(ProbeTargets(_routes.All(), _store.Providers), now);
                 var followUp = _followUpAt <= now;
-                if (_certificatesRequested || now >= nextCertificates || fresh || followUp)
+                var retry = RetryCheckDue(now);
+                if (_certificatesRequested || now >= nextCertificates || fresh || followUp || retry)
                 {
                     _certificatesRequested = false;
-                    if (fresh) _followUps = 0;
+                    if (fresh || retry) _followUps = 0;
                     if (followUp) _followUpAt = null; // a check that throws is not repeated every ten seconds
                     nextCertificates = DateTimeOffset.Now + CertificateRetry; // the same when the check throws: it waits, then tries again
-                    await CheckCertificatesAsync(stoppingToken);
+                    var check = CheckCertificatesAsync(stoppingToken);
+                    if (retry) Interlocked.Exchange(ref _retryCheckAt, 0); // after the start of the check: the page sees no gap between the two
+                    await check;
                     nextCertificates = DateTimeOffset.Now + CertificateInterval;
                     // A certificate just added (or one of a Caddy started together with Matcad) may not be issued yet: a problem is looked at again.
-                    if (first || fresh || followUp)
+                    if (first || fresh || followUp || retry)
                         _followUpAt = Certificates.Any(c => c.Error != null) && _followUps < FollowUps.Length ? DateTimeOffset.Now + FollowUps[_followUps++] : null;
                 }
             }
@@ -141,7 +172,7 @@ public sealed class ProxyMonitor : BackgroundService
                 _log.LogWarning(ex, "The proxy check failed");
             }
 
-            try { await _wake.WaitAsync(CaddyInterval, stoppingToken); } catch (OperationCanceledException) { return; }
+            try { await _wake.WaitAsync(Pause(DateTimeOffset.UtcNow), stoppingToken); } catch (OperationCanceledException) { return; }
         }
     }
 

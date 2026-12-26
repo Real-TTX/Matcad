@@ -19,8 +19,10 @@ public class IndexModel : PageModel
     private readonly RouteProvider _routes;
     private readonly ProxyMonitor _monitor;
     private readonly CertificateFailures _failures;
-    public IndexModel(ConfigStore store, RouteProvider routes, ProxyMonitor monitor, CertificateFailures failures)
-    { _store = store; _routes = routes; _monitor = monitor; _failures = failures; }
+    private readonly CaddyService _caddy;
+    private readonly AuditLog _audit;
+    public IndexModel(ConfigStore store, RouteProvider routes, ProxyMonitor monitor, CertificateFailures failures, CaddyService caddy, AuditLog audit)
+    { _store = store; _routes = routes; _monitor = monitor; _failures = failures; _caddy = caddy; _audit = audit; }
 
     [BindProperty(SupportsGet = true)] public string? Q { get; set; }
     [BindProperty(SupportsGet = true)] public string? State { get; set; }
@@ -48,6 +50,10 @@ public class IndexModel : PageModel
     /// <summary>A check runs, or was just asked for on this page (the monitor starts it a moment later).</summary>
     public bool Checking => _monitor.CheckingCertificates || _requested;
     private bool _requested;
+    /// <summary>Caddy was asked to order the failed certificates again and has not been looked at since.</summary>
+    public bool Retrying => _monitor.Retrying;
+    /// <summary>A certificate failed (a shown one or not) for a reason another try can solve: not when the authority wants no more tries for now.</summary>
+    public bool CanRetry { get; private set; }
     public ToolbarModel Toolbar { get; private set; } = null!;
 
     public bool IsAdmin => User.IsInRole("Admin");
@@ -56,7 +62,10 @@ public class IndexModel : PageModel
 
     /// <summary>The id of the route a certificate is for, where its problem is solved: the host's own route or the wildcard route. Null for a route
     /// without an editor (Matcad's own, Docker).</summary>
-    public long? RouteOf(Row row) => _routeOf.TryGetValue(row.Name, out var route) && !route.IsDerived ? route.Id : null;
+    public long? RouteOf(Row row) => RouteOf(row.Name);
+
+    /// <summary>The id of the route of a host that a wildcard certificate covers, as above.</summary>
+    public long? RouteOf(string host) => _routeOf.TryGetValue(host, out var route) && !route.IsDerived ? route.Id : null;
 
     /// <summary>The DNS provider that proves a wildcard certificate, or null when its route names none (or one that is gone).</summary>
     public ProviderConfig? ProviderOf(Row row) =>
@@ -76,6 +85,8 @@ public class IndexModel : PageModel
         return all;
     }
 
+    private static bool Retryable(IEnumerable<Row> rows) => rows.Any(r => r.Tone == "error" && !CertificateText.IsRateLimit(r.Failure?.Error));
+
     public void OnGet()
     {
         _requested = TempData[CheckRequested] as string == "1";
@@ -85,6 +96,7 @@ public class IndexModel : PageModel
         _routeOf = routes.Where(r => r.Enabled && !string.IsNullOrWhiteSpace(r.Host)).GroupBy(r => r.Host, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         var all = RowsOf(plan, _monitor.CheckOf, _failures.OfCertificate);
+        CanRetry = Retryable(all);
         UncheckedCount = all.Count(r => r.Check == null);
         Internal = plan.Internal;
 
@@ -115,6 +127,26 @@ public class IndexModel : PageModel
     {
         _monitor.RequestCertificateCheck(); // false: one is running already, which the page shows the same way
         TempData[CheckRequested] = "1";
+        return RedirectToPage();
+    }
+
+    /// <summary>"Try again": Caddy orders the certificates it does not have anew; the check follows once it had a moment for that.</summary>
+    public async Task<IActionResult> OnPostRetryAsync()
+    {
+        // The page offers it only then; a second press on an old page must not cost a try at the authority.
+        if (!Retryable(RowsOf(CertificatePlanner.Plan(_routes.All(), _store.Providers), _monitor.CheckOf, _failures.OfCertificate))) return RedirectToPage();
+        if (await _caddy.RetryCertificatesAsync() is not { } push)
+        {
+            TempData["FlashWarn"] = "Caddy tried again less than a minute ago.";
+            return RedirectToPage();
+        }
+        if (!push.Ok)
+        {
+            TempData["FlashError"] = push.Failure == CaddyApplyFailure.Unreachable ? $"Caddy could not be reached at {_caddy.AdminUrl}." : $"Caddy did not try again: {push.Reason}";
+            return RedirectToPage();
+        }
+        _audit.Record("Certificates", "tried again", "every certificate Caddy does not have");
+        _monitor.CheckAfterRetry();
         return RedirectToPage();
     }
 

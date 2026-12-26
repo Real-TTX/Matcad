@@ -18,11 +18,17 @@
         </details>
     }
 
-    // A host covers itself; a name breaks only after a dot (mc-hosts): never "example.c / om".
+    // Each host leads to its route (Docker's and Matcad's own have no page); a name breaks only after a dot (mc-hosts): never "example.c / om".
     void Hosts(IEnumerable<string> hosts)
     {
         <ul class="mc-list mc-hosts">
-            @foreach (var h in hosts) { <li class="mat-mono">@HostText.Breakable(h)</li> }
+            @foreach (var h in hosts)
+            {
+                <li class="mat-mono">
+                    @if (Model.RouteOf(h) is { } id) { <a href="/Routes/Edit?id=@id">@HostText.Breakable(h)</a> }
+                    else { @HostText.Breakable(h) }
+                </li>
+            }
         </ul>
     }
 }
@@ -103,13 +109,14 @@
                                 }
                                 else { @Ui.None }
                             </td>
-                            <td data-label="Challenge" class="mat-hide-sm">
+                            @* On a phone only a wildcard shows these two: who proves it, and which sites it stands for. *@
+                            <td data-label="Challenge" class="@(r.Wildcard ? "mc-cert-line" : "mat-hide-sm")">
                                 @if (!r.Wildcard) { <text>HTTP</text> }
                                 else if (Model.ProviderOf(r) is not { } provider) { <text>DNS </text><span class="mat-muted">(no provider)</span> }
-                                else if (Model.IsAdmin) { <text>DNS (</text><a asp-page="/Providers/Edit" asp-route-id="@provider.Id">@provider.Name</a><text>)</text> }
+                                else if (Model.IsAdmin) { <text>DNS (</text><a asp-page="/Providers/Edit" asp-route-id="@provider.Id">@provider.Name</a><span>)</span> }
                                 else { <text>DNS (@provider.Name)</text> }
                             </td>
-                            <td data-label="Covers" class="mat-hide-sm">
+                            <td data-label="Covers" class="@(r.Covers.Count > 0 ? "mc-cert-line" : "mat-hide-sm")">
                                 @if (r.Covers.Count == 0) { @Ui.None }
                                 else { Hosts(r.Covers.Take(shownHosts)); }
                                 @if (r.Covers.Count > shownHosts)
@@ -132,11 +139,12 @@
         {
             @* The check runs in the background: the button waits with it, and the page looks again in a few seconds (certificates.js). *@
             <button type="submit" class="mat-btn mat-btn--primary is-loading" aria-busy="true" aria-disabled="true" disabled>@Ui.Icon("refresh")<span>Check now</span></button>
-            <span class="mat-muted" role="status" data-mc-reload="5">Checking the certificates. The page updates by itself.</span>
+            <span class="mat-muted" role="status" data-mc-reload="5">@(Model.Retrying ? "Caddy tries again." : "Checking the certificates.") The page updates by itself.</span>
         }
         else
         {
             <button type="submit" class="mat-btn mat-btn--primary">@Ui.Icon("refresh")<span>Check now</span></button>
+            if (Model.CanRetry) { <button type="submit" asp-page-handler="Retry" class="mat-btn mat-btn--secondary">@Ui.Icon("play")<span>Try again</span></button> }
             <span class="mat-muted" role="status">
                 @if (Model.CheckedAt is { } at)
                 {

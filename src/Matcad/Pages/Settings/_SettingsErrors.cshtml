@@ -14,12 +14,13 @@
     };
     // A group of radio buttons is reached through its first button.
     var anchors = new Dictionary<string, string> { ["DefaultRegionMode"] = "default-region-off" };
-    var errors = ViewContext.ViewData.ModelState.Where(e => e.Value is { Errors.Count: > 0 }).ToList();
+    // "Check an address" is a form of its own and shows its error itself.
+    var errors = ViewContext.ViewData.ModelState.Where(e => e.Value is { Errors.Count: > 0 } && e.Key != "Ip").ToList();
 }
 <div class="mat-alert mat-alert--danger" role="alert" data-validation-summary hidden="@(errors.Count == 0)">
     @Ui.Icon("x-circle")
     <div class="mat-alert__body">
-        <strong>Nothing was saved. Please check the form.</strong>
+        <strong>@(Model.ExtraJsonRefused ? "Saved without the extra JSON." : "Nothing was saved. Please check the form.")</strong>
         <ul class="mat-alert__list">
             @foreach (var (key, entry) in errors)
             {

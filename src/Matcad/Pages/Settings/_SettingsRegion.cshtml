@@ -6,12 +6,18 @@
     // A missing database is only a problem while something needs it: a rule in effect closes its routes, the log just shows no countries.
     var closed = Geo.RulesInEffect;
     var needed = Geo.Needed;
-    // A–Z by name; the Å of Åland sorts with the A.
-    var countries = Countries.Names.OrderBy(c => c.Value.Replace('Å', 'A'), StringComparer.Ordinal).ToList();
+    // The picker names one or two countries and only counts more: from three on their names stand under it (settings.js keeps them current).
+    const int namedByPicker = 2, named = 12;
+    var chosen = Model.ChosenCountries;
+    var chosenText = chosen.Count <= namedByPicker ? "" : string.Join(", ", chosen.Take(named)) + (chosen.Count > named ? $" and {chosen.Count - named} more" : "");
 }
 
 <form method="post" asp-page-handler="Region" class="mat-form" novalidate>
     <partial name="_SettingsErrors" />
+    @if (Model.CountryNote != null)
+    {
+        <div class="mat-alert mat-alert--info" role="status">@Ui.Icon("info")<div class="mat-alert__body">@Model.CountryNote</div></div>
+    }
 
     <section class="mat-card" aria-label="Region settings">
         <div class="mat-card__body">
@@ -45,14 +51,15 @@
                     <div class="mat-stack" data-show-if="#default-region-allow" data-show-value="allow,block">
                         <mat-field label="Countries" asp-for="DefaultRegionCountriesText" hint="Behind another proxy or NAT, its address counts.">
                             <div class="mat-picker" data-picker="select" data-multiple data-search data-clearable data-sep=" " data-placeholder="Choose countries">
-                                <input class="mat-picker__input" asp-for="DefaultRegionCountriesText" autocomplete="off" />
+                                <input class="mat-picker__input" asp-for="DefaultRegionCountriesText" autocomplete="off" aria-describedby="region-chosen" />
                                 <div class="mat-picker__options" hidden>
-                                    @foreach (var (code, name) in countries)
+                                    @foreach (var (code, name) in RouteUi.CountryOptions)
                                     {
-                                        <button type="button" class="mat-picker__option" data-value="@code">@name (@code)</button>
+                                        <button type="button" class="mat-picker__option" data-value="@code" data-keywords="@code">@name</button>
                                     }
                                 </div>
                             </div>
+                            <span class="mc-chosen" id="region-chosen" data-mc-chosen="DefaultRegionCountriesText" data-mc-chosen-from="@(namedByPicker + 1)" data-mc-chosen-max="@named" hidden="@(chosenText.Length == 0)">@chosenText</span>
                         </mat-field>
                         <div class="mat-setting">
                             <label class="mat-setting__text" for="DefaultRegionAllowPrivate"><strong>Always allow private networks</strong><small>LAN, VPN and Docker addresses have no country.</small></label>
@@ -66,6 +73,10 @@
                             }
                         </p>
                     </div>
+                    @if (Model.BlockedByCountry > 0)
+                    {
+                        <p class="mat-hint"><a href="/Blocked?reason=country&amp;range=7d">@Model.BlockedByCountry.ToString("N0") @(Model.BlockedByCountry == 1 ? "request" : "requests") blocked</a> in the last 7 days</p>
+                    }
                 </div>
             </div>
 
@@ -74,8 +85,16 @@
                     <h2 class="mat-fs-lg">Log</h2>
                 </div>
                 <div class="mat-setting">
-                    <label class="mat-setting__text" for="LogCountries"><strong>Countries in the log</strong><small>Shows where the requests come from, in the live log and the statistics.</small></label>
-                    <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="LogCountries" /><span class="mat-switch__track"></span><span class="mat-sr-only">Countries in the log</span></label>
+                    <label class="mat-setting__text" for="LogCountries"><strong>Countries in the log</strong><small>@(Model.CountriesNeeded ? "On, because a country rule needs it." : "Shows where the requests come from, in the live log and the statistics.")</small></label>
+                    @if (Model.CountriesNeeded)
+                    {
+                        @* No name: nothing is sent, so what was chosen without a rule stays stored. *@
+                        <label class="mat-switch mat-switch--bare"><input type="checkbox" id="LogCountries" checked disabled /><span class="mat-switch__track"></span><span class="mat-sr-only">Countries in the log</span></label>
+                    }
+                    else
+                    {
+                        <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="LogCountries" /><span class="mat-switch__track"></span><span class="mat-sr-only">Countries in the log</span></label>
+                    }
                 </div>
             </div>
         </div>
@@ -85,6 +104,48 @@
         <button type="submit" class="mat-btn mat-btn--primary">@Ui.Icon("save")<span>Save</span></button>
     </mat-form-buttons>
 </form>
+
+<section class="mat-card mat-anchor" id="check-address" aria-labelledby="check-title">
+    <div class="mat-card__head">@Ui.Icon("search")<h2 class="mat-card__title" id="check-title">Check an address</h2></div>
+    <div class="mat-card__body mat-stack">
+        @* A GET with the address in the page's own, so the page "Blocked" can link here; the answer stands where the eye is (#check-address). *@
+        <form method="get" action="/Settings#check-address" novalidate>
+            <input type="hidden" name="tab" value="region" />
+            <mat-field label="IP address" asp-for="Ip">
+                <div class="mat-input-group mc-check">
+                    <input id="Ip" name="ip" value="@Model.Ip" class="mat-input mat-mono" placeholder="203.0.113.7" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="Ip-err" />
+                    <button type="submit" class="mat-btn mat-btn--secondary">@Ui.Icon("search")<span>Check</span></button>
+                </div>
+            </mat-field>
+        </form>
+        @if (Model.Address is { } asked)
+        {
+            <div class="mat-alert mat-alert--@asked.Tone" role="status">@Ui.Icon(asked.Tone == "success" ? "check-circle" : asked.Tone == "danger" ? "x-circle" : "alert")<div class="mat-alert__body">@asked.Answer</div></div>
+            @if (asked.Different.Count > 0)
+            {
+                <div>
+                    <p class="mat-muted">@(asked.Different.Count == 1 ? "1 route decides differently:" : $"{asked.Different.Count} routes decide differently:")</p>
+                    <ul class="mc-list mc-check__routes">
+                        @foreach (var other in asked.Different)
+                        {
+                            var name = other.Route.Host.Length > 0 ? other.Route.Host : $":{other.Route.ListenPort}";
+                            <li>
+                                <a class="mat-mono" asp-page="/Routes/Edit" asp-route-id="@other.Route.Id">@HostText.Breakable(name)</a>
+                                @switch (other.Verdict)
+                                {
+                                    case RegionVerdict.Allowed: <span class="mat-pill mat-pill--ok">Allowed</span> break;
+                                    case RegionVerdict.Blocked: <span class="mat-pill mat-pill--error">Blocked</span> break;
+                                    default: <span class="mat-pill mat-pill--warn">Answers 503</span> break;
+                                }
+                                <span class="mat-muted">@other.Rule</span>
+                            </li>
+                        }
+                    </ul>
+                </div>
+            }
+        }
+    </div>
+</section>
 
 <section class="mat-card" aria-labelledby="geoip-title">
     <div class="mat-card__head">

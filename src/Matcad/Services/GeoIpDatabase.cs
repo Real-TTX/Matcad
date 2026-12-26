@@ -107,12 +107,16 @@ public sealed partial class GeoIpDatabase : ICountryLookup
 
     /// <summary>True when something needs the database: the countries in the log, a default rule, or a route with a rule (enabled or not, so it
     /// works when it is switched on).</summary>
-    public bool Needed
+    public bool Needed => _store.Settings.LogCountries || RuleExists;
+
+    /// <summary>True when there is a country rule, the default or one of a route (enabled or not). The countries are looked up for it anyway, so they are
+    /// in the log whatever <see cref="MatcadSettings.LogCountries"/> says.</summary>
+    public bool RuleExists
     {
         get
         {
             var settings = _store.Settings;
-            if (settings.LogCountries || RouteGuards.EffectiveRegion(new RouteConfig(), settings) != null) return true;
+            if (RouteGuards.EffectiveRegion(new RouteConfig(), settings) != null) return true;
             return _routes.All().Any(r => RouteGuards.EffectiveRegion(r, settings) != null);
         }
     }
@@ -148,15 +152,29 @@ public sealed partial class GeoIpDatabase : ICountryLookup
         {
             if (string.IsNullOrWhiteSpace(ip) || !InUse()) return null;
             if (!IPAddress.TryParse(ip.Trim(), out var address)) return null;
-            // The database keeps IPv4 under its own numbers: a mapped address (::ffff:1.2.3.4) is looked up as the IPv4 address.
-            if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
-            var reader = Current()?.Reader;
-            var code = reader?.Find<CountryRecord>(address)?.Country?.IsoCode;
+            var code = Look(address).Code;
             return code is { Length: 2 } && char.IsAsciiLetter(code[0]) && char.IsAsciiLetter(code[1]) ? code.ToUpperInvariant() : null;
         }
         catch (Exception)
         {
-            return null; // an IPv6 address in an IPv4 database, a damaged file: no country, never a broken log
+            return null; // never a broken log
+        }
+    }
+
+    /// <summary>The country of one address, whether something needs the database or not ("Check an address"). A lookup that fails (an IPv6 address in an
+    /// IPv4 database, a damaged file) is told from an address the database has no country for: Caddy's matcher refuses the first in both kinds of rules.</summary>
+    public CountryAnswer Look(IPAddress address)
+    {
+        try
+        {
+            // The database keeps IPv4 under its own numbers: a mapped address (::ffff:1.2.3.4) is looked up as the IPv4 address.
+            if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+            var code = Current()?.Reader?.Find<CountryRecord>(address)?.Country?.IsoCode;
+            return new CountryAnswer(string.IsNullOrEmpty(code) ? null : code, false);
+        }
+        catch (Exception)
+        {
+            return new CountryAnswer(null, true);
         }
     }
 

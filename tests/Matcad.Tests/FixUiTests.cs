@@ -195,7 +195,7 @@ public sealed class FixUiPageTests(QuietFactory factory) : IClassFixture<QuietFa
         var (_, html) = await browser.GetAsync("/Certificates?q=covers");
 
         Assert.Contains("<ul class=\"mc-list mc-hosts\">", html);
-        Assert.Contains("<li class=\"mat-mono\">cloud.<wbr>covers.<wbr>example</li>", html);
+        Assert.Matches("<li class=\"mat-mono\">\\s*<a href=\"/Routes/Edit\\?id=\\d+\">cloud\\.<wbr>covers\\.<wbr>example</a>\\s*</li>", html);
         Assert.DoesNotContain("mat-text-break\">cloud", html);
     }
 
