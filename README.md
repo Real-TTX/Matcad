@@ -107,12 +107,12 @@ lose the YAML-in-your-head part.
   reconnect on their own, and nothing you typed is thrown away
 
 **Insight**
-- A **dashboard** with Caddy's state, the requests and server errors of the last 24 hours (one bar an hour), what
+- A **dashboard** with Caddy's state, the requests, blocked requests and server errors of the last 24 hours (one bar an hour, each opens its requests), what
   **needs attention** (failing health checks, routes that answer 503 because Matcad keeps them closed, certificates that
   fail or run out soon, country rules without their GeoIP database, hosts whose upstream answered 502/504) and the live
   requests; a fresh install shows its first steps in place of the traffic
-- A **live log** (*Live log* in the menu): every request as Caddy answers it, newest first, with pause, only the 4xx or the 5xx, a text
-  filter and the client's country. It says *Off* only when the live log is switched off; after a sign-out the page goes to
+- A **live log** (*Live log* in the menu): every request as Caddy answers it, newest first, with pause, only the 4xx, the 5xx or the blocked ones, a text
+  filter and the client's country; host, client and country open their statistics. It says *Off* only when the live log is switched off; after a sign-out the page goes to
   the sign-in, a lost connection shows *Disconnected* and comes back by itself, and a tab in the background gives its
   connection back until it is shown again
 - In the top bar: the state of Caddy (a dot when it cannot be reached or refused the last config), and a badge on
@@ -122,7 +122,10 @@ lose the YAML-in-your-head part.
   a route can be left out of the log (*Logging* in the route editor). Headers are never written; the stored requests and the
   live log keep the path without its query string (Caddy's own `access.log` on the `caddy-logs` volume - the current file and
   one rolled file of 10 MB - still has the whole address until it rolls over)
-- **Statistics** for the last hour, day, 7 or 30 days or everything, with filters (host, status class, method, path, country, client): key figures, traffic over
+- **Blocked** (in the menu): what your rules turned away - **every country with its number**, its share and what was let through, the
+  rule behind it (with the way to change it), over time, by host, client and path, and the requests themselves. A blocked request
+  is no error in the statistics
+- **Statistics** for the last hour, day, 7 or 30 days or everything, with filters (host, status class or code, method, path, country, client): key figures, traffic over
   time with its errors (the hours in your browser's time zone, with a table of the numbers), status codes as shares of all requests and
   **top hosts, paths, clients and countries**, each of which filters the page; the routes list opens the requests of a host.
   Countries need *Countries in the log* (*Settings -> Region*)
@@ -350,17 +353,27 @@ and, after the routes of the extra JSON and before the unknown-host answer, `{ "
 
 ![The statistics of the last 7 days: requests, error rate, duration, clients, traffic per day, status codes and the top hosts, paths and clients](docs/images/statistics.png)
 
-Choose the period, filter by host, status class, method, path, country or client address, then read the key figures (requests,
-error rate, server errors, duration, clients), traffic over time with its errors, the status codes as shares of all
+Choose the period or click a bar, filter by host, status class or code, method, path, country or client address, then read the key figures (requests,
+error rate, server errors, duration, clients), traffic over time with its errors and what was blocked, the status codes as shares of all
 requests and the top hosts, paths, clients and countries - each of them filters the page, and a chosen host
-leads to its route. The latest matching requests are listed below (25, up to 100 on request). While the request history is off the page shows what was stored
+leads to its route. The latest matching requests are listed below, 25 at a time, back to the oldest. While the request history is off the page shows what was stored
 before and says so.
+
+### Blocked
+
+![Blocked requests: every country with its number, share, what was let through, clients and the last time](docs/images/blocked.png)
+
+What a country rule, a list of addresses, a required header or the exploit filter refused. **Countries** lists every country with its
+number of blocked requests, its share, the requests that were let through, the addresses and the last time; a click shows only that
+country, with *Allow ...* when the default rule is what refuses it. *Rules* names the rule behind the numbers and opens it. Search for a country, an address
+or a host. Countries are known while a country rule is set or *Countries in the log* is on. Requests stored before version 0.18 get their reason
+where it is certain: the refusals of the country rule. Refused requests of a route that is left out of the log are not counted; the page names such routes.
 
 ### Live log
 
 ![The live log: every request as Caddy answers it, newest first, with its status, duration and client](docs/images/live-log.png)
 
-Every request as Caddy answers it, newest first: pause to read, show only the 4xx or the 5xx, or filter by host, path, status or address.
+Every request as Caddy answers it, newest first: pause to read, show only the 4xx, the 5xx or the blocked ones, or filter by host, path, status, address or country.
 
 ### The login portal, branded per authentication
 
@@ -763,7 +776,7 @@ always gets in with its password.
   generates the full Caddy JSON config and pushes it through the **admin API** on
   every change and at startup, so Caddy always reflects the UI.
 - Caddy writes JSON access logs (without headers) to a shared volume; Matcad tails them into a lean SQLite
-  table (time, host, method, path without query, status, duration, client, country) and streams new entries
+  table (time, host, method, path without query, status, duration, client, country, the rule that refused it) and streams new entries
   to the dashboard and the live log over **Server-Sent Events** - each only while it is switched on.
 - The interface is server-rendered with a little plain JavaScript - **no build step**.
   It is built on **MatUi**, the toolkit of the Mat apps' design system (MatDesign): the airy look with rounded cards and soft shadows, light and dark, a drawer menu on

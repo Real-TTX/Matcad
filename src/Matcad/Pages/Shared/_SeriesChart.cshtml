@@ -1,0 +1,122 @@
+@model SeriesChartModel
+@using System.Globalization
+@* The bars open their span; they stay out of the tab order, the times of the table under the chart are the same links. *@
+@{
+    var series = Model.Series;
+    var unit = Model.Unit;
+    var first = series.FirstOrDefault();
+    var last = series.LastOrDefault();
+    var middle = series.Count > 2 ? series[(series.Count - 1) / 2] : null;
+    var peak = Model.Peak;
+    string N(long value) => SeriesChartModel.N(value);
+    var dense = series.Count > 150 ? "mc-bars--dense" : series.Count > 60 ? "mc-bars--tight" : "";
+    var errors = series.Sum(b => (long)b.Errors);
+    var refused = series.Sum(b => (long)b.Refused);
+    var what = Model.Blocked ? "Blocked requests" : "Requests";
+    var rest = Model.Blocked ? "" : (refused > 0 ? $", {N(refused)} blocked" : "") + $", {N(errors)} with an error";
+    var ariaTemplate = first == null || last == null || peak == null ? null
+        : $"{what} per {unit}, from {{0}} to {{1}}. {Model.PeakWord}: {{2}} with {N(peak.Count)} requests. Total: {N(Model.Total)} requests{rest}.";
+    var ariaLabel = ariaTemplate == null ? $"{what} per {unit}: none"
+        : string.Format(CultureInfo.InvariantCulture, ariaTemplate, Ui.UtcText(first!.At, Model.LongKind), Ui.UtcText(last!.At, Model.LongKind), Ui.UtcText(peak!.At, Model.LongKind));
+
+    // A part of a bar in percent of it; a part that is there is never invisible.
+    int Part(int part, int count) => part <= 0 || count == 0 ? 0 : Math.Max(1, (int)Math.Round(part * 100.0 / count));
+
+    void Fill(Matcad.Services.TrafficBucket b)
+    {
+        var h = b.Count == 0 ? 0 : Math.Max(1, (int)Math.Round(b.Count * 100.0 / Model.Highest));
+        var e = Model.Blocked ? 0 : Part(b.Errors, b.Count);
+        var r = Model.Blocked ? 0 : Part(b.Refused, b.Count);
+        @* a data- attribute is written even when its value is null, so a bar without errors has none at all *@
+        if (e > 0 && r > 0) { <span class="mc-bars__fill" data-mc-value="@h" data-mc-ref="@r" data-mc-err="@e"></span> }
+        else if (e > 0) { <span class="mc-bars__fill" data-mc-value="@h" data-mc-err="@e"></span> }
+        else if (r > 0) { <span class="mc-bars__fill" data-mc-value="@h" data-mc-ref="@r"></span> }
+        else { <span class="mc-bars__fill" data-mc-value="@h"></span> }
+    }
+}
+<section class="mat-card" aria-labelledby="series-title">
+    <div class="mat-card__head">@Ui.Icon("bar-chart")<h2 class="mat-card__title" id="series-title">@Model.Title</h2><span class="mat-card__sub">per @unit@(Model.ByDay ? " (UTC)" : "")</span></div>
+    <div class="mat-card__body mat-stack">
+        <figure class="mc-chart">
+            <div class="mc-chart__scale" aria-hidden="true"><span class="mat-mono">@N(Model.Highest)</span></div>
+            <div class="mc-chart__plot">
+                <div class="mc-bars @dense @(Model.Blocked ? "mc-bars--blocked" : "")" role="img" aria-label="@ariaLabel"
+                     data-mc-aria="@ariaTemplate" data-mc-aria-kind="@Model.LongKind"
+                     data-mc-aria-times="@(ariaTemplate == null ? "" : $"{Ui.Iso(first!.At)} {Ui.Iso(last!.At)} {Ui.Iso(peak!.At)}")">
+                    @foreach (var b in series)
+                    {
+                        if (Model.Href(b) is { } href)
+                        {
+                            <a class="mc-bars__bar" tabindex="-1" href="@href" data-mc-at="@Ui.Iso(b.At)" data-mc-kind="@Model.LongKind" data-mc-tip="@Model.Tip(b)">@{ Fill(b); }</a>
+                        }
+                        else
+                        {
+                            <span class="mc-bars__bar" data-mc-at="@Ui.Iso(b.At)" data-mc-kind="@Model.LongKind" data-mc-tip="@Model.Tip(b)">@{ Fill(b); }</span>
+                        }
+                    }
+                </div>
+            </div>
+            <div class="mc-bars__axis" aria-hidden="true">
+                @if (first != null) { @Ui.LocalTime(first.At, Model.AxisKind) }
+                @if (middle != null) { @Ui.LocalTime(middle.At, Model.AxisKind) }
+                @if (last != null && series.Count > 1) { @Ui.LocalTime(last.At, Model.AxisKind) }
+            </div>
+            <figcaption class="mc-chart__caption">
+                <span class="mc-chart__facts">
+                    @if (peak != null)
+                    {
+                        <span>@Model.PeakWord: <strong class="mat-mono">@N(peak.Count)</strong> @Model.Noun, @if (Model.Href(peak) is { } peakUrl) { <a href="@peakUrl">@Ui.LocalTime(peak.At, Model.LongKind)</a> } else { @Ui.LocalTime(peak.At, Model.LongKind) }</span>
+                    }
+                </span>
+                @if (!Model.Blocked)
+                {
+                    <span class="mc-chart__keys">
+                        <span class="mc-chart__key"><span class="mat-dot mc-dot--requests" aria-hidden="true"></span>Requests</span>
+                        @if (refused > 0)
+                        {
+                            <span class="mc-chart__key"><span class="mat-dot mc-dot--blocked" aria-hidden="true"></span>Blocked</span>
+                        }
+                        <span class="mc-chart__key"><span class="mat-dot mc-dot--errors" aria-hidden="true"></span>With an error (4xx or 5xx)</span>
+                    </span>
+                }
+            </figcaption>
+        </figure>
+
+        <details class="mat-collapse">
+            <summary>Show the numbers @Ui.Icon("chevron-down", "mat-accordion__chev")</summary>
+            <div class="mat-accordion__body mat-stack mat-stack--sm">
+                @{ var gaps = series.Any(b => b.Count == 0); }
+                @if (gaps)
+                {
+                    <p class="mat-hint">Only the @(unit)s with requests are listed.</p>
+                }
+                <div class="mat-table-wrap">
+                    <table class="mat-table mat-table--compact">
+                        <caption class="mat-sr-only">@what per @unit@(gaps ? $", only the {unit}s with requests" : "")</caption>
+                        <thead><tr><th scope="col">@(Model.ByDay ? "Day (UTC)" : unit == "minute" ? "Minute from" : "Hour from")</th><th scope="col" class="mat-num">@(Model.Blocked ? "Blocked" : "Requests")</th>
+                            @if (!Model.Blocked)
+                            {
+                                if (refused > 0) { <th scope="col" class="mat-num">Blocked</th> }
+                                <th scope="col" class="mat-num">With an error</th>
+                            }
+                        </tr></thead>
+                        <tbody>
+                            @foreach (var b in series.Where(b => b.Count > 0))
+                            {
+                                <tr>
+                                    <td data-label="Time" class="mat-table__primary mat-mono">@if (Model.Href(b) is { } url) { <a href="@url">@Ui.LocalTime(b.At, Model.LongKind)</a> } else { @Ui.LocalTime(b.At, Model.LongKind) }</td>
+                                    <td data-label="@(Model.Blocked ? "Blocked" : "Requests")" class="mat-num mat-mono mat-table__keep-label">@N(b.Count)</td>
+                                    @if (!Model.Blocked)
+                                    {
+                                        if (refused > 0) { <td data-label="Blocked" class="mat-num mat-mono mat-table__keep-label">@N(b.Refused)</td> }
+                                        <td data-label="With an error" class="mat-num mat-mono mat-table__keep-label">@N(b.Errors)</td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </details>
+    </div>
+</section>

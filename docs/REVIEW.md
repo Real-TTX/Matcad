@@ -55,7 +55,7 @@ Kept as is (deliberate): `GET /api/v1/providers` returns credentials in clear to
 | Custom config | has | extra Caddy JSON |
 | Users and permissions | has | admin / user, MatIdentity |
 | Audit log | **has (new)** | Settings -> Audit log |
-| Access log per host | has | statistics filtered by host (latest 100), **link from the routes list (new)**, live log on the dashboard |
+| Access log per host | has | statistics filtered by host (the requests page by page), **link from the routes list (new)**, live log on the dashboard |
 | Upstream health | **has (new)** | active health check per route (path, interval, expected status); the routes list shows how many upstreams answer, 502/504 hosts in the platform tile |
 | Load balancing over several upstreams | **has (new)** | route page: more upstreams, round robin / least connections / first available; the API keeps `upstream` as the first one |
 | Compression | **has (new)** | per route |

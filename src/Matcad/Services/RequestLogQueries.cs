@@ -4,16 +4,26 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Matcad.Services;
 
-/// <summary>What the statistics page filters by. Range: 1h, 24h, 7d, 30d or all; Status: the first digit of the status code (4 without what Matcad's rules
-/// refused), or "blocked" for just that; Country: an ISO code;
-/// Client: one client address, exactly as it is stored.</summary>
-public sealed record TrafficFilter(string Range, string? Host, string? Status, string? Method, string? PathContains, string? Country = null, string? Client = null);
+/// <summary>What the statistics page filters by. Range: 1h, 24h, 7d, 30d or all, unless From and To name a span of their own (<see cref="LogPeriod"/>);
+/// Host: a name, or "*.zone" for the names a wildcard route serves (<see cref="ActiveHosts"/> have a route of their own); Status: see
+/// <see cref="StatusFilter"/>; Country: an ISO code; Client: one client address, exactly as it is stored.</summary>
+public sealed record TrafficFilter(string Range, string? Host, string? Status, string? Method, string? PathContains, string? Country = null, string? Client = null)
+{
+    public long? From { get; init; }
+    public long? To { get; init; }
+    public IReadOnlyCollection<string> ActiveHosts { get; init; } = [];
+    /// <summary>The recent requests start behind this one (older ones); null = with the newest.</summary>
+    public LogCursor? Before { get; init; }
+}
 
 /// <summary>A bar of the series: <see cref="At"/> is the UTC instant it starts (the page can show it in local time), <see cref="Label"/> that instant in UTC;
 /// <see cref="Errors"/> of its <see cref="Count"/> were answered with 4xx or 5xx, and
 /// <see cref="Refused"/> were refused by a rule of Matcad (which is no error: the rule did its work).</summary>
 public sealed record TrafficBucket(DateTime At, string Label, int Count, int Errors = 0, int Refused = 0);
 public sealed record TrafficCount(string Key, int Value);
+/// <summary>A host or a path with its requests and how long a request took on average (without the refused ones and status 101; null without any).</summary>
+public sealed record TrafficTarget(string Key, int Value, double? AvgMs);
+public sealed record TrafficStatus(int Code, int Count);
 public sealed record TrafficRequest(DateTime At, string Host, string Method, string Path, int Status, double DurationMs, string RemoteIp, string? Country = null, string? Refusal = null);
 
 /// <summary>The statistics of the filtered request log.</summary>
@@ -27,18 +37,26 @@ public sealed class TrafficStatistics
     public int C5xx { get; init; }
     /// <summary>Refused by a rule of Matcad (<see cref="Refusals"/>).</summary>
     public int Refused { get; init; }
-    /// <summary>Without status 101 (a WebSocket is logged when it closes, after minutes or hours).</summary>
+    /// <summary>The codes that occur, the most frequent first, without the refused requests.</summary>
+    public IReadOnlyList<TrafficStatus> Codes { get; init; } = [];
+    /// <summary>Without status 101 (a WebSocket is logged when it closes, after minutes or hours) and without the refused requests (Caddy answers
+    /// them in no time: the more scanners are turned away, the faster the services would seem).</summary>
     public double AvgDurationMs { get; init; }
     public int DistinctHosts { get; init; }
     public int DistinctClients { get; init; }
     public IReadOnlyList<TrafficBucket> Series { get; init; } = [];
     public string SeriesUnit { get; init; } = "hour";
-    public IReadOnlyList<TrafficCount> TopHosts { get; init; } = [];
-    public IReadOnlyList<TrafficCount> TopPaths { get; init; } = [];
+    public IReadOnlyList<TrafficTarget> TopHosts { get; init; } = [];
+    public IReadOnlyList<TrafficTarget> TopPaths { get; init; } = [];
     public IReadOnlyList<TrafficCount> TopClients { get; init; } = [];
     /// <summary>The countries of the clients (ISO codes), for the requests whose country is known.</summary>
     public IReadOnlyList<TrafficCount> TopCountries { get; init; } = [];
+    /// <summary>At most <see cref="RequestLogQueries.RecentRows"/>, newest first.</summary>
     public IReadOnlyList<TrafficRequest> Recent { get; init; } = [];
+    /// <summary>Where the older ones go on; null at the end.</summary>
+    public LogCursor? Older { get; init; }
+    /// <summary>The oldest stored request of all, whatever the filter: the log reaches no further back. Null without any.</summary>
+    public DateTime? StoredSince { get; init; }
     /// <summary>The hosts in the log (for the host filter).</summary>
     public IReadOnlyList<string> Hosts { get; init; } = [];
 }
@@ -50,6 +68,9 @@ public sealed class TrafficStatistics
 public sealed class RequestLogQueries
 {
     private const long Minute = 60_000, Hour = 3_600_000, Day = 86_400_000;
+
+    /// <summary>How many recent requests a page shows at a time.</summary>
+    public const int RecentRows = 25;
 
     private readonly MatcadDbContext _db;
     private readonly RecentTraffic? _recent;
@@ -98,10 +119,8 @@ public sealed class RequestLogQueries
             long? last = null;
             if (route.StartsWith("*.", StringComparison.Ordinal))
             {
-                var suffix = route[1..]; // ".example.com"
                 foreach (var (name, at) in byName)
-                    if (name.Length > suffix.Length && name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)
-                        && name.IndexOf('.') == name.Length - suffix.Length && !exact.Contains(name))
+                    if (Config.RouteLookup.Catches(route, name) && !exact.Contains(name))
                         last = Math.Max(last ?? at, at);
             }
             else if (byName.TryGetValue(route, out var at))
@@ -116,17 +135,17 @@ public sealed class RequestLogQueries
     public async Task<TrafficStatistics> StatisticsAsync(TrafficFilter filter, CancellationToken ct = default)
     {
         var now = DateTimeOffset.UtcNow;
-        var from = StartOf(filter.Range, now);
+        var period = LogPeriod.Of(filter.Range, filter.From, filter.To);
+        var from = period.Start(now);
 
-        var hosts = (await LoggedHostsAsync(300, ct)).Select(h => h.Host).ToList();
+        var logged = (await LoggedHostsAsync(1000, ct)).Select(h => h.Host).ToList();
+        var hosts = logged.Take(300).ToList();
+        var stored = await _db.RequestLogs.MinAsync(r => (long?)r.Timestamp, ct);
 
         IQueryable<RequestLog> q = _db.RequestLogs.AsNoTracking();
         if (from is { } f) q = q.Where(r => r.Timestamp >= f);
-        if (!string.IsNullOrWhiteSpace(filter.Host))
-        {
-            var host = filter.Host.Trim().ToLowerInvariant();
-            q = q.Where(r => r.Host == host);
-        }
+        if (period.To is { } to) q = q.Where(r => r.Timestamp < to);
+        q = OfHost(q, filter.Host, filter.ActiveHosts, logged);
         if (!string.IsNullOrWhiteSpace(filter.Method)) q = q.Where(r => r.Method == filter.Method);
         if (!string.IsNullOrWhiteSpace(filter.PathContains)) q = q.Where(r => r.Path.Contains(filter.PathContains));
         if (!string.IsNullOrWhiteSpace(filter.Country))
@@ -139,15 +158,7 @@ public sealed class RequestLogQueries
             var client = filter.Client.Trim();
             q = q.Where(r => r.RemoteIp == client);
         }
-        q = filter.Status switch
-        {
-            "2" => q.Where(r => r.Status >= 200 && r.Status < 300),
-            "3" => q.Where(r => r.Status >= 300 && r.Status < 400),
-            "4" => q.Where(r => r.Status >= 400 && r.Status < 500 && r.Refusal == null),
-            "5" => q.Where(r => r.Status >= 500),
-            "blocked" => q.Where(r => r.Refusal != null),
-            _ => q
-        };
+        q = StatusFilter.Parse(filter.Status).Apply(q);
 
         // One pass over the filtered rows: the total, the split by status class, the average, the distinct hosts and clients, the first time.
         var totals = await q.GroupBy(_ => 1).Select(g => new
@@ -158,14 +169,18 @@ public sealed class RequestLogQueries
             C4 = g.Count(r => r.Status >= 400 && r.Status < 500 && r.Refusal == null),
             C5 = g.Count(r => r.Status >= 500),
             Refused = g.Count(r => r.Refusal != null),
-            Avg = g.Where(r => r.Status != 101).Average(r => (double?)r.DurationMs),
+            Avg = g.Where(r => r.Status != 101 && r.Refusal == null).Average(r => (double?)r.DurationMs),
             Hosts = g.Select(r => r.Host).Distinct().Count(),
             Clients = g.Select(r => r.RemoteIp).Distinct().Count(),
             First = g.Min(r => r.Timestamp),
         }).FirstOrDefaultAsync(ct);
-        if (totals is not { Total: > 0 }) return new TrafficStatistics { Hosts = hosts };
+        if (totals is not { Total: > 0 }) return new TrafficStatistics { Hosts = hosts, StoredSince = stored is { } s ? Utc(s) : null };
 
-        var (series, unit) = await SeriesAsync(q, from ?? totals.First, now.ToUnixTimeMilliseconds(), ct);
+        var (series, unit) = await SeriesAsync(q, SeriesStart(period, from, stored, totals.First), SeriesEnd(period, now), ct);
+        var recent = q;
+        if (filter.Before is { } before) recent = q.Where(r => r.Timestamp < before.Timestamp || (r.Timestamp == before.Timestamp && r.Id < before.Id));
+        var rows = await recent.OrderByDescending(r => r.Timestamp).ThenByDescending(r => r.Id).Take(RecentRows + 1)
+            .Select(r => new { r.Id, r.Timestamp, r.Host, r.Method, r.Path, r.Status, r.DurationMs, r.RemoteIp, r.Country, r.Refusal }).ToListAsync(ct);
         return new TrafficStatistics
         {
             Total = totals.Total,
@@ -177,35 +192,52 @@ public sealed class RequestLogQueries
             AvgDurationMs = totals.Avg ?? 0,
             DistinctHosts = totals.Hosts,
             DistinctClients = totals.Clients,
-            TopHosts = await TopAsync(q.GroupBy(r => r.Host), ct),
-            TopPaths = await TopAsync(q.GroupBy(r => r.Path), ct),
+            Codes = (await q.Where(r => r.Refusal == null).GroupBy(r => r.Status).Select(g => new { g.Key, C = g.Count() }).ToListAsync(ct))
+                .OrderByDescending(c => c.C).ThenBy(c => c.Key).Select(c => new TrafficStatus(c.Key, c.C)).ToList(),
+            TopHosts = await TargetsAsync(q.GroupBy(r => r.Host), ct),
+            TopPaths = await TargetsAsync(q.GroupBy(r => r.Path), ct),
             TopClients = await TopAsync(q.GroupBy(r => r.RemoteIp), ct),
             TopCountries = await TopAsync(q.Where(r => r.Country != null).GroupBy(r => r.Country!), ct),
-            Recent = (await q.OrderByDescending(r => r.Timestamp).Take(100)
-                    .Select(r => new { r.Timestamp, r.Host, r.Method, r.Path, r.Status, r.DurationMs, r.RemoteIp, r.Country, r.Refusal })
-                    .ToListAsync(ct))
-                .Select(r => new TrafficRequest(Utc(r.Timestamp), r.Host, r.Method, r.Path, r.Status, r.DurationMs, r.RemoteIp, r.Country, r.Refusal)).ToList(),
+            StoredSince = stored is { } first ? Utc(first) : null,
+            Older = rows.Count > RecentRows ? new LogCursor(rows[RecentRows - 1].Timestamp, rows[RecentRows - 1].Id) : null,
+            Recent = rows.Take(RecentRows).Select(r => new TrafficRequest(Utc(r.Timestamp), r.Host, r.Method, r.Path, r.Status, r.DurationMs, r.RemoteIp, r.Country, r.Refusal)).ToList(),
             Series = series,
             SeriesUnit = unit,
             Hosts = hosts,
         };
     }
 
-    /// <summary>Where a period (1h, 24h, 7d, 30d) starts, in UTC unix milliseconds; null = everything that is stored.</summary>
-    internal static long? StartOf(string range, DateTimeOffset now) => range switch
+    /// <summary>The requests of a host; "*.zone" = those of the names a wildcard route serves: one label below the zone, without a route of their own.</summary>
+    internal static IQueryable<RequestLog> OfHost(IQueryable<RequestLog> q, string? text, IReadOnlyCollection<string> activeHosts, IReadOnlyList<string> logged)
     {
-        "1h" => now.AddHours(-1).ToUnixTimeMilliseconds(),
-        "24h" => now.AddHours(-24).ToUnixTimeMilliseconds(),
-        "7d" => now.AddDays(-7).ToUnixTimeMilliseconds(),
-        "30d" => now.AddDays(-30).ToUnixTimeMilliseconds(),
-        _ => null // "all"
-    };
+        if (string.IsNullOrWhiteSpace(text)) return q;
+        var host = text.Trim().ToLowerInvariant();
+        if (!host.StartsWith("*.", StringComparison.Ordinal)) return q.Where(r => r.Host == host);
+        var names = logged.Where(h => Config.RouteLookup.WithoutPort(h) is var name && Config.RouteLookup.Catches(host, name)
+            && !activeHosts.Contains(name, StringComparer.OrdinalIgnoreCase)).ToList();
+        return q.Where(r => names.Contains(r.Host));
+    }
+
+    /// <summary>The names in the log, for <see cref="OfHost"/>.</summary>
+    internal async Task<IReadOnlyList<string>> LoggedHostNamesAsync(CancellationToken ct) => (await LoggedHostsAsync(1000, ct)).Select(h => h.Host).ToList();
+
+    /// <summary>Where the bars start: a week or a month of which the log knows only the last days begins with the first of them - the days before
+    /// would look like days without traffic.</summary>
+    internal static long SeriesStart(LogPeriod period, long? from, long? stored, long first) => from is not { } start ? first
+        : !period.IsSpan && period.Range is "7d" or "30d" ? Math.Max(start, stored ?? start) : start;
+
+    internal static long SeriesEnd(LogPeriod period, DateTimeOffset now) => period.To is { } to ? to - 1 : now.ToUnixTimeMilliseconds();
 
     private static DateTime Utc(long timestamp) => DateTimeOffset.FromUnixTimeMilliseconds(timestamp).UtcDateTime;
 
     internal static async Task<IReadOnlyList<TrafficCount>> TopAsync(IQueryable<IGrouping<string, RequestLog>> groups, CancellationToken ct) =>
         (await groups.Select(g => new { g.Key, C = g.Count() }).OrderByDescending(x => x.C).Take(10).ToListAsync(ct))
             .Select(x => new TrafficCount(x.Key, x.C)).ToList();
+
+    private static async Task<IReadOnlyList<TrafficTarget>> TargetsAsync(IQueryable<IGrouping<string, RequestLog>> groups, CancellationToken ct) =>
+        (await groups.Select(g => new { g.Key, C = g.Count(), Avg = g.Where(r => r.Status != 101 && r.Refusal == null).Average(r => (double?)r.DurationMs) })
+            .OrderByDescending(x => x.C).Take(10).ToListAsync(ct))
+        .Select(x => new TrafficTarget(x.Key, x.C, x.Avg)).ToList();
 
     /// <summary>Requests over time, with a bucket size that gives a readable number of bars (integer division of the timestamp: UTC
     /// minutes, hours or days). At most 400 bars, the latest ones.</summary>
@@ -254,8 +286,8 @@ public sealed class RequestLogQueries
     }
 
     /// <summary>
-    /// The last 24 hours as 24 bars of one hour each, counted back from now (the last bar ends now), each with its server errors (5xx): the
-    /// sparkline of the dashboard, whose sum is the exact count of the last 24 hours. One pass in SQL; a request stamped a moment after now
+    /// The last 24 hours as 24 bars of one hour each, counted back from now (the last bar ends now), each with its server errors (5xx) and
+    /// what the rules refused: the sparkline of the dashboard, whose sum is the exact count of the last 24 hours. One pass in SQL; a request stamped a moment after now
     /// (clocks of Caddy and Matcad) counts in the last bar.
     /// </summary>
     public async Task<IReadOnlyList<TrafficHour>> Last24HoursAsync(CancellationToken ct = default)
@@ -264,18 +296,20 @@ public sealed class RequestLogQueries
         var counts = await _db.RequestLogs
             .Where(r => r.Timestamp >= start)
             .GroupBy(r => (r.Timestamp - start) / Hour)
-            .Select(g => new { g.Key, Count = g.Count(), Errors = g.Count(r => r.Status >= 500) })
+            .Select(g => new { g.Key, Count = g.Count(), Errors = g.Count(r => r.Status >= 500), Refused = g.Count(r => r.Refusal != null) })
             .ToListAsync(ct);
 
         var hours = new int[24];
         var errors = new int[24];
+        var refused = new int[24];
         foreach (var c in counts)
         {
             var i = (int)Math.Min(23, c.Key);
             hours[i] += c.Count;
             errors[i] += c.Errors;
+            refused[i] += c.Refused;
         }
-        return Enumerable.Range(0, 24).Select(i => new TrafficHour(Utc(start + i * Hour), hours[i], errors[i])).ToList();
+        return Enumerable.Range(0, 24).Select(i => new TrafficHour(Utc(start + i * Hour), hours[i], errors[i], refused[i])).ToList();
     }
 
     /// <summary>The host with the most 5xx answers of the last 24 hours, with their number (the dashboard's figure says where they come from).</summary>
@@ -292,4 +326,4 @@ public sealed class RequestLogQueries
 }
 
 /// <summary>One hour of <see cref="RequestLogQueries.Last24HoursAsync"/>: <see cref="At"/> is the UTC instant it starts.</summary>
-public sealed record TrafficHour(DateTime At, int Count, int ServerErrors);
+public sealed record TrafficHour(DateTime At, int Count, int ServerErrors, int Refused);

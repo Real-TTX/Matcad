@@ -140,6 +140,29 @@ public sealed class LogIngestSwitchTests : IDisposable
     }
 
     [Fact]
+    public async Task After_a_start_the_live_log_begins_with_the_last_stored_requests()
+    {
+        await using (var db = _database.CreateContext())
+        {
+            for (var i = 0; i < 60; i++)
+                db.RequestLogs.Add(new RequestLog { Host = "a.example.com", Path = "/" + i, Method = "GET", Status = 403, RemoteIp = "198.51.100.1", Timestamp = 1_760_000_000_000 + i, Country = "US", Refusal = Refusals.Country });
+            await db.SaveChangesAsync();
+        }
+        Logs(history: true, live: false);
+        await Ingest().FillLiveLogAsync(default);
+        Assert.Empty(_broadcaster.Recent()); // switched off: nothing is kept
+
+        Logs(history: true, live: true);
+        _broadcaster.Enable();
+        await Ingest().FillLiveLogAsync(default);
+        await Ingest().FillLiveLogAsync(default); // never twice
+
+        var recent = _broadcaster.Recent();
+        Assert.Equal((50, "/59", "/10"), (recent.Count, recent[0].Path, recent[^1].Path));
+        Assert.Equal(("United States", "Country rule"), (recent[0].CountryName, recent[0].RefusalName));
+    }
+
+    [Fact]
     public async Task With_the_live_log_off_rows_are_stored_and_nothing_is_published()
     {
         _broadcaster.Publish(new LogEntry(DateTime.UtcNow, "old.example.com", "GET", "/", 200, "", 1));

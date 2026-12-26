@@ -16,13 +16,14 @@
     if (complete) { el.setAttribute('aria-label', label); }
   });
 
-  // A phone shows the first five entries of a top list (matcad.css); this shows the others and takes itself away, the focus goes to the first of them.
+  // A list shows its first entries (matcad.css: five of a top list on a phone, ten countries everywhere); this shows the others and takes itself
+  // away, the focus goes to the first of them.
   document.addEventListener('click', function (e) {
     var more = e.target.closest('[data-mc-more]');
     if (!more) { return; }
     more.setAttribute('aria-expanded', 'true');
     more.parentNode.hidden = true;
-    var next = document.querySelector('#' + more.getAttribute('aria-controls') + ' tbody > tr:nth-child(6) a');
+    var next = document.querySelector('#' + more.getAttribute('aria-controls') + ' tbody > tr:nth-child(' + ((+more.getAttribute('data-mc-more') || 5) + 1) + ') a');
     if (next) { next.focus({ preventScroll: true }); }
   });
 })();

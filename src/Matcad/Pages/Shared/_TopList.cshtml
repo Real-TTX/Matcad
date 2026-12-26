@@ -6,7 +6,7 @@
         <div class="mat-table-wrap">
             <table class="mat-table mat-table--compact" id="@(Model.Id)-table">
                 <caption class="mat-sr-only">@Model.Title</caption>
-                <thead><tr><th scope="col">@Model.Column</th><th scope="col" class="mat-num">Requests</th><th scope="col" class="mat-num">Share</th></tr></thead>
+                <thead><tr><th scope="col">@Model.Column</th><th scope="col" class="mat-num">@Model.Counted</th><th scope="col" class="mat-num">Share</th>@if (Model.Averages) { <th scope="col" class="mat-num">Average</th> }</tr></thead>
                 <tbody>
                     @foreach (var row in Model.Rows)
                     {
@@ -28,8 +28,12 @@
                                     @if (row.Note != null) { <span class="mat-muted mat-mono">@row.Note</span> }
                                 </span>
                             </td>
-                            <td data-label="Requests" class="mat-num mat-mono mat-table__keep-label">@row.Requests</td>
+                            <td data-label="@Model.Counted" class="mat-num mat-mono mat-table__keep-label">@row.Requests</td>
                             <td data-label="Share" class="mat-num"><div class="mc-share"><div class="mat-meter mat-meter--sm" aria-hidden="true"><div class="mat-meter__fill" data-value="@Matcad.Pages.StatisticsModel.MeterValue(row.Share)"></div></div><span class="mat-mono mc-share__pct">@Matcad.Pages.StatisticsModel.Percent(row.Share)</span></div></td>
+                            @if (Model.Averages)
+                            {
+                                <td data-label="Average" class="mat-num mat-mono mat-nowrap mat-table__keep-label @(row.Average == null ? "mat-hide-sm" : "")">@Ui.OrNone(row.Average)</td>
+                            }
                         </tr>
                     }
                 </tbody>

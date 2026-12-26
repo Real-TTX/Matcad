@@ -74,12 +74,13 @@ public sealed class ShellTests(ShellFactory factory) : IClassFixture<ShellFactor
         var groups = Regex.Matches(menu, "<li class=\"mat-nav__group\" role=\"presentation\">([^<]+)</li>").Select(m => m.Groups[1].Value).ToList();
         Assert.Equal(["Proxy", "Administration"], groups);
         var links = Regex.Matches(menu, "<a class=\"mat-nav__item[^\"]*\" href=\"([^\"]+)\"").Select(m => m.Groups[1].Value).ToList();
-        Assert.Equal(["/Routes/Edit", "/", "/Statistics", "/Logs", "/Routes", "/Authentications", "/Certificates", "/Providers",
+        Assert.Equal(["/Routes/Edit", "/", "/Statistics", "/Blocked", "/Logs", "/Routes", "/Authentications", "/Certificates", "/Providers",
             "/Settings", "/Settings/Users", "/Settings/Connections", "/Settings/Audit"], links);
     }
 
     [Theory]
     [InlineData("/Logs", "/Logs")]
+    [InlineData("/Blocked", "/Blocked")]
     [InlineData("/Settings", "/Settings")]
     [InlineData("/Settings/User", "/Settings/Users")]
     [InlineData("/Settings/Audit", "/Settings/Audit")]
@@ -152,6 +153,7 @@ public sealed class ShellTests(ShellFactory factory) : IClassFixture<ShellFactor
         Assert.Contains("id=\"log-pause\" aria-pressed=\"false\"", on);
         Assert.Contains("data-log-filter=\"4\"", on);
         Assert.Contains("data-log-filter=\"5\"", on);
+        Assert.Contains("data-log-filter=\"blocked\"", on);
         Assert.Contains("href=\"https://db-ip.com\"", on);
         Assert.Matches("<script src=\"/js/live-log\\.js\\?v=[^\"]+\"></script>", on);
 
@@ -171,8 +173,9 @@ public sealed class ShellTests(ShellFactory factory) : IClassFixture<ShellFactor
 
         var (_, fresh) = await browser.GetAsync("/");
 
-        Assert.Contains("<div class=\"mat-stats mc-stats6\"", fresh);
+        Assert.Contains("<div class=\"mat-stats mc-stats7\"", fresh);
         Assert.Contains("href=\"/Statistics?status=5\"", fresh);
+        Assert.Contains("href=\"/Blocked\"", fresh);
         Assert.Contains("Get started", fresh);
         Assert.Contains("mat-itemlist mat-itemlist--tasks", fresh);
         Assert.Contains("Add the first route", fresh);
@@ -219,8 +222,8 @@ public sealed class LastDayTests : IDisposable
         _database.Dispose();
     }
 
-    private void Add(int status, long agoMs) =>
-        _db.RequestLogs.Add(new RequestLog { Host = "a.example.com", Path = "/", Method = "GET", Status = status, Timestamp = _now - agoMs, RemoteIp = "10.0.0.1" });
+    private void Add(int status, long agoMs, string? refusal = null) =>
+        _db.RequestLogs.Add(new RequestLog { Host = "a.example.com", Path = "/", Method = "GET", Status = status, Timestamp = _now - agoMs, RemoteIp = "10.0.0.1", Refusal = refusal });
 
     [Fact]
     public async Task The_last_day_is_24_hours_with_their_server_errors()
@@ -228,7 +231,7 @@ public sealed class LastDayTests : IDisposable
         Add(200, 5 * Minute);
         Add(502, 10 * Minute);
         Add(404, 30 * Minute); // a client error is no server error
-        Add(200, 3 * Hour + 5 * Minute);
+        Add(403, 3 * Hour + 5 * Minute, Refusals.Country);
         Add(500, 23 * Hour + 50 * Minute); // the first hour
         Add(200, 25 * Hour); // older than a day
         Add(200, -2000); // stamped a moment after now: the last hour
@@ -242,6 +245,7 @@ public sealed class LastDayTests : IDisposable
         Assert.Equal(4, hours[23].Count);
         Assert.Equal(1, hours[23].ServerErrors);
         Assert.Equal(1, hours[20].Count);
+        Assert.Equal((0, 1), (hours[23].Refused, hours[20].Refused));
         Assert.Equal(1, hours[0].ServerErrors);
         Assert.True(hours.Zip(hours.Skip(1)).All(p => p.Second.At - p.First.At == TimeSpan.FromHours(1)));
         Assert.Equal(DateTimeKind.Utc, hours[0].At.Kind);

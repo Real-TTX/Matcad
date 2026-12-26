@@ -100,7 +100,10 @@ public sealed class ProxyStatusService
     /// <summary>Hosts whose upstream could not be reached (Caddy answered 502 Bad Gateway or 504 Gateway Timeout) in the last hour, from the
     /// access log: what the ingest saw since Matcad started, and the stored rows (they reach back past a restart). Null when neither log
     /// is on: Caddy then writes no access log, and 0 would claim that all is well.</summary>
-    public async Task<int?> CountUpstreamErrorHostsAsync(CancellationToken ct = default)
+    public async Task<int?> CountUpstreamErrorHostsAsync(CancellationToken ct = default) => (await UpstreamErrorHostsAsync(ct))?.Count;
+
+    /// <summary>The hosts of <see cref="CountUpstreamErrorHostsAsync"/> by name.</summary>
+    public async Task<IReadOnlyList<string>?> UpstreamErrorHostsAsync(CancellationToken ct = default)
     {
         var settings = _store.Settings;
         if (!settings.RequestLogEnabled && !settings.LiveLogEnabled) return null;
@@ -112,6 +115,6 @@ public sealed class ProxyStatusService
                 .Select(r => r.Host)
                 .Distinct()
                 .ToListAsync(ct));
-        return hosts.Count;
+        return hosts.Order(StringComparer.Ordinal).ToList();
     }
 }

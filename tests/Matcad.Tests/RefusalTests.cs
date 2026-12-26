@@ -90,7 +90,9 @@ public sealed class RefusalTests : IDisposable
         Assert.Equal((6, 7L, 4, 2), (day.Total, day.Requests, day.DistinctClients, day.DistinctHosts));
         Assert.Equal(new[] { ("AD", 3, 1, 0), ("US", 2, 2, 1), ("", 1, 1, 0) }, day.Countries.Select(c => (c.Code ?? "", c.Count, c.Clients, c.Passed)));
         Assert.Equal([("country", 4), ("address", 1), ("header", 1)],
-            day.Reasons.OrderByDescending(r => r.Value).ThenBy(r => r.Key, StringComparer.Ordinal).Select(r => (r.Key, r.Value)));
+            day.Rules.GroupBy(r => r.Reason).Select(g => (g.Key, Count: g.Sum(r => r.Count))).OrderByDescending(r => r.Count).ThenBy(r => r.Key, StringComparer.Ordinal));
+        Assert.Equal(new RefusedByRule(Refusals.Country, "cloud.example.com", 3), day.Rules[0]);
+        Assert.Equal(1, (await queries.StatisticsAsync(new RefusalFilter("24h", Country: RefusalFilter.NoCountry))).Total);
         Assert.Equal(("198.51.100.9", "AD", 3, 1), (day.TopClients[0].Address, day.TopClients[0].Country, day.TopClients[0].Count, day.TopClients[0].Hosts));
         Assert.Equal(6, day.Series.Sum(b => b.Count));
         Assert.Equal(6, day.Recent.Count);
@@ -105,7 +107,7 @@ public sealed class RefusalTests : IDisposable
         var today = await queries.TodayAsync();
         Assert.Equal((6, "AD", 3), (today.Total, today.TopCountry!.Key, today.TopCountry.Value));
         Assert.True(await queries.AnyAsync());
-        Assert.InRange((await queries.StoredSinceAsync())!.Value, DateTime.UtcNow.AddDays(-3.1), DateTime.UtcNow.AddDays(-2.9));
+        Assert.InRange(day.StoredSince!.Value, DateTime.UtcNow.AddDays(-3.1), DateTime.UtcNow.AddDays(-2.9));
     }
 
     [Fact]

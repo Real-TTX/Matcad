@@ -420,28 +420,39 @@ authentication (`data-accent="custom"`). Its heading is the title of the authent
 go back to, never a name out of the link alone), else "Sign in"; an unknown authentication gets no form.
 
 **Shell, dashboard, live log** (`_Layout`, `Pages/Index`, `Pages/Logs`, CSS section `ui:shell`): `data-density="compact"` on the `<html>` of `_Layout`
-only (not the plain or portal layouts). The menu: the primary "New route" first, then without a heading Dashboard, Statistics, Live log, then Proxy (Routes,
+only (not the plain or portal layouts). The menu: the primary "New route" first, then without a heading Dashboard, Statistics, Blocked, Live log, then Proxy (Routes,
 Authentications, Certificates, DNS providers for admins) and Administration for admins (Settings, Users, Connections, Audit log); `IsCurrent` gives the
 pages below /Settings that have an item of their own (Users = `/Settings/Users` and `/Settings/User`, Connections, Audit log) that item, not
 Settings. The frame reads memory only (`Controls/ShellUi.cs` `ShellStatus`; never the database or Caddy per page): the badge of Routes
 (red: active routes that answer 503), the badge of Certificates (red: failed; else a warning: under 14 days) and the Caddy button of the top bar (a dot when Caddy is unreachable or the last push
 failed; its name says which; a link to `/Settings?tab=caddy` for admins, a plain state for users), placed before a page's own `TopbarActions`.
 The dashboard: an alert (Caddy unreachable, else a failed push; the layout already shows config files that could not be read), a `mat-stats` strip
-of six `a.mat-stat` (`mc-stats6`: 2, 3 or 6 beside each other; `ProxyStatusService.GetAsync`; the server errors with the host that has the most of them, `TopServerErrorHostAsync`, red
+of seven `a.mat-stat` (`mc-stats7`: pairs, 4 + 3 or 7 beside each other; `ProxyStatusService.GetAsync`; the refusals with the country that has the most (`RefusalQueries.TodayAsync`); the server errors with the host that has the most of them, `TopServerErrorHostAsync`, red
 from 1 % of the requests), "Needs attention" first in the markup, the bars of the last 24 hours (`RequestLogQueries.Last24HoursAsync`: 24 one-hour buckets counted
-back from now, each with its 5xx; `.mc-bars--spark`, heights through `data-mc-value`; `matcad.js` gives each bar its tooltip from `data-mc-at` and `data-mc-tip`; requests in the soft `--mc-requests`, errors in the red of the toolkit). "Needs attention" has failing health checks, routes that fail
-closed (`FailClosed`, one entry), certificates (one entry per cause), country rules without a usable GeoIP database, hosts with 502/504; never a repeat of the alert. While there is no route of the user's own or
+back from now, each with its 5xx and its refusals, a link to the statistics of exactly that hour; `.mc-bars--spark`, heights through `data-mc-value`; `matcad.js` gives each bar its tooltip from `data-mc-at` and `data-mc-tip`; requests in the soft `--mc-requests`, errors in the red of the toolkit). "Needs attention" has failing health checks, routes that fail
+closed (`FailClosed`, one entry), certificates (one entry per cause), country rules without a usable GeoIP database, hosts with 502/504 (up to three by name, `UpstreamErrorHostsAsync`); never a repeat of the alert. While there is no route of the user's own or
 from Docker, "Get started" stands instead of the bars. The live log is the partial `_LiveLog` (`LiveLogModel(Full)`: compact on the dashboard, the whole
 page on `/Logs`) with `js/live-log.js` (it uses `window.matcadConnection` of `matcad.js`): a status pill, Pause/Resume (`aria-pressed`, the newest
-500 lines collected meanwhile), All/4xx/5xx, on /Logs a text filter (host, path, method, status, address), the host as a link to its statistics, two rows a line in a narrow card, and the DB-IP credit once a country shows. While the live log is off there is no
+500 lines collected meanwhile), All/4xx/5xx/Blocked (a refusal is no 4xx there; the reason is its tooltip), on /Logs a text filter (host, path, method, status, address, country) that lives in the address (`?q=&show=`), host, client and country as links to their statistics, an IPv6 address on a line of its own, two rows a line in a narrow card, and the DB-IP credit once a country shows. While the live log is off there is no
 `#log-stream` (no stream is opened). "Off" only for the server's `off` event or its 204; `signedout` reloads the page; any other stream the browser
 gives up on is asked once more without following redirects (204 = Off, a redirect = reload, else "Disconnected", tried again with a backoff once
 `/healthz` answers, never a reload loop). A tab hidden for 5 s closes its stream and opens it again when shown (six HTTP/1.1 connections per host).
 
 **Statistics (UI):** the period is a row of links (`nav.mat-seg`) under the toolbar, no filter: `ToolbarModel.Keep` carries it through the search form and every
 address (`UrlCleared` drops the tools and keeps it). A chosen host with a route of its own (or its wildcard) offers "Open the route". The top lists are the
-partial `_TopList` (`TopListModel`): one line per entry with a link that filters, on a phone the first five and "Show all" (`statistics.js`); "/" is no link,
-because the path search is "contains". 25 recent requests, `?recent=100` shows all that were read.
+partial `_TopList` (`TopListModel`, with the average where `Averages` says so): one line per entry with a link that filters, on a phone the first five and "Show all" (`statistics.js`); "/" is no link,
+because the path search is "contains". The list of the requests turns its page alone
+(`before=<ts>-<id>`, `LogCursor`, `_Older`: 25 each, the figures stay). `from`/`to` (unix ms, `LogPeriod`) is the span of a bar and wins over `range`. `status` takes classes, exact codes
+and `blocked` (`StatusFilter`); a class or a code never includes a refusal, and the error rate, the 4xx and the average duration leave refusals out. An IP address in the
+search redirects to `client=`. A host filter `*.zone` is a wildcard route without the names that have a route of their own (`RequestLogQueries.OfHost`).
+
+**Blocked** (`/Blocked`, `RefusalQueries`; what the rules of Matcad refused): in front of every 403 of the guard and the exploit filter the generator puts
+`{"handler": "log_append", "key": "matcad_refused", "value": <code>}` (`Refusals`: country, address, notallowed, header, exploit), so the reason comes from Caddy's own field, never
+from the status or anything a visitor sends; the ingest keeps only a known code (`RequestLog.Refusal`, partial index). Rows of before get `country` once, at the first start after
+the update, where it is certain (`RefusalBackfill`). The countries are listed completely ("No country" too, `country=none`), with what was let through from them in the same time. Which rule it was is
+read off the routes of today (`IndexModel.RulesOf`): the default country rule once, any other with its route and its place in the editor. "Allow <country>" shows only to an administrator and only
+while the default rule refuses it; it leads to the rule with the country filled in (`/Settings?tab=region&country=`), nothing changes before the save. Statistics and Blocked share `_Period`,
+`_SeriesChart`, `_TopList`, `_Older` and `PageAddress`. The colour of a refusal is the grey `--mc-blocked`: settled, no alarm.
 
 **Routes list and route editor (UI):** the list is one grouped table: a group per domain, then the port bindings as a group of their own
 (`data-group=":ports"`, no add row); "No routes yet" (`mat-empty--first`) only when there is no route at all. The name cell (`_RouteName`) shows

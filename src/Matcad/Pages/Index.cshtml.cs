@@ -14,6 +14,7 @@ namespace Matcad.Pages;
 public class IndexModel : PageModel
 {
     private readonly RequestLogQueries _log;
+    private readonly RefusalQueries _refusals;
     private readonly ProxyStatusService _status;
     private readonly RouteProvider _routes;
     private readonly ConfigStore _store;
@@ -21,10 +22,11 @@ public class IndexModel : PageModel
     private readonly UpstreamHealthService _health;
     private readonly GeoIpDatabase _geo;
 
-    public IndexModel(RequestLogQueries log, ProxyStatusService status, RouteProvider routes, ConfigStore store, ProxyMonitor monitor,
+    public IndexModel(RequestLogQueries log, RefusalQueries refusals, ProxyStatusService status, RouteProvider routes, ConfigStore store, ProxyMonitor monitor,
         UpstreamHealthService health, GeoIpDatabase geo)
     {
         _log = log;
+        _refusals = refusals;
         _status = status;
         _routes = routes;
         _store = store;
@@ -58,6 +60,8 @@ public class IndexModel : PageModel
     public int ServerErrors24h => Hours.Sum(h => h.ServerErrors);
     /// <summary>The host with the most 5xx answers of these hours and how many; null without any.</summary>
     public TrafficCount? TopErrorHost { get; private set; }
+    /// <summary>What the rules of Matcad refused in these hours, and the country with the most.</summary>
+    public RefusalsToday Blocked { get; private set; } = new(0, null);
     public int PeakHour => Hours.Count == 0 ? 0 : Hours.Max(h => h.Count);
 
     /// <summary>Whole days until the certificate that expires first; null before the first check.</summary>
@@ -83,6 +87,8 @@ public class IndexModel : PageModel
     /// <summary>No route of the user's own and none from Docker (the route of Matcad itself does not count): the first steps are shown.</summary>
     public bool FirstRun { get; private set; }
 
+    private IReadOnlyList<string> _failingHosts = [];
+
     public List<Attention> NeedsAttention { get; } = new();
     public List<SetupStep> GetStarted { get; } = new();
 
@@ -91,6 +97,8 @@ public class IndexModel : PageModel
         var ct = HttpContext.RequestAborted;
         Status = await _status.GetAsync(ct);
         if (RequestLogOn) Hours = await _log.Last24HoursAsync(ct);
+        if (Hours.Any(h => h.Refused > 0)) Blocked = await _refusals.TodayAsync(ct);
+        _failingHosts = await _status.UpstreamErrorHostsAsync(ct) ?? [];
         if (ServerErrors24h > 0) TopErrorHost = await _log.TopServerErrorHostAsync(ct);
 
         var routes = _routes.All();
@@ -184,15 +192,34 @@ public class IndexModel : PageModel
         }
 
         // Hosts whose upstream could not be reached through Caddy (502, 504) in the last hour.
-        if (Status.UpstreamErrorHosts is > 0 and var hosts)
+        if (_failingHosts.Count is > 0 and <= 3)
         {
-            warnings.Add(new Attention("warn", "alert",
-                hosts == 1 ? "A host could not reach its upstream" : $"{hosts} hosts could not reach their upstream",
-                "Caddy answered 502 or 504 in the last hour.", "/Statistics?status=5&range=1h"));
+            foreach (var host in _failingHosts)
+            {
+                var route = RouteLookup.Of(routes, host);
+                warnings.Add(new Attention("warn", "alert", $"{host} could not reach its upstream",
+                    route?.Upstream is { Length: > 0 } upstream ? $"{upstream} did not answer in the last hour (502 or 504)." : "Caddy answered 502 or 504 in the last hour.",
+                    PageAddress.Of("/Statistics", [("range", "1h"), ("host", host), ("status", UpstreamErrors)])));
+            }
+        }
+        else if (_failingHosts.Count > 3)
+        {
+            warnings.Add(new Attention("warn", "alert", $"{_failingHosts.Count} hosts could not reach their upstream",
+                $"{string.Join(", ", _failingHosts.Take(3))} and {_failingHosts.Count - 3} more: 502 or 504 in the last hour.", UpstreamErrorsUrl));
         }
 
         NeedsAttention.AddRange(errors);
         NeedsAttention.AddRange(warnings);
+    }
+
+    private const string UpstreamErrors = "502,504";
+    public static readonly string UpstreamErrorsUrl = PageAddress.Of("/Statistics", [("range", "1h"), ("status", UpstreamErrors)]);
+
+    /// <summary>The statistics of one bar.</summary>
+    public static string HourUrl(TrafficHour hour)
+    {
+        var from = new DateTimeOffset(hour.At).ToUnixTimeMilliseconds();
+        return PageAddress.Of("/Statistics", new LogPeriod(LogPeriod.Default, from, from + 3_600_000).Parameters.Select(p => (p.Name, (string?)p.Value)));
     }
 
     /// <summary>The monitor asks a wildcard certificate for a made-up name below it: shown as the wildcard.</summary>

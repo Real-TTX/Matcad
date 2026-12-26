@@ -1,0 +1,15 @@
+@model OlderModel
+@* The way through a list of requests, newest first: no page numbers, new requests arrive all the time. *@
+@if (Model.OlderUrl != null || Model.NewestUrl != null)
+{
+    <div class="mat-card__foot mc-older">
+        @if (Model.NewestUrl != null)
+        {
+            <a class="mat-btn mat-btn--secondary mat-btn--sm" href="@Model.NewestUrl">@Ui.Icon("arrow-up")<span>Newest</span></a>
+        }
+        @if (Model.OlderUrl != null)
+        {
+            <a class="mat-btn mat-btn--secondary mat-btn--sm" href="@Model.OlderUrl">@Ui.Icon("arrow-down")<span>Older</span></a>
+        }
+    </div>
+}

@@ -3,8 +3,20 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Matcad.Services;
 
-/// <summary>What the page "Blocked" filters by. Range: 24h, 7d, 30d or all; Reason: a code of <see cref="Refusals"/>; the rest exactly as stored.</summary>
-public sealed record RefusalFilter(string Range, string? Country = null, string? Reason = null, string? Host = null, string? Client = null);
+/// <summary>What the page "Blocked" filters by. The time as in <see cref="TrafficFilter"/>; Country: an ISO code, or <see cref="NoCountry"/> for the
+/// addresses without one; Reason: a code of <see cref="Refusals"/>; Host: a name or "*.zone"; Client: exactly as stored.</summary>
+public sealed record RefusalFilter(string Range, string? Country = null, string? Reason = null, string? Host = null, string? Client = null)
+{
+    public const string NoCountry = "none";
+
+    public long? From { get; init; }
+    public long? To { get; init; }
+    public IReadOnlyCollection<string> ActiveHosts { get; init; } = [];
+    public LogCursor? Before { get; init; }
+}
+
+/// <summary>How many requests to a host a kind of rule refused.</summary>
+public sealed record RefusedByRule(string Reason, string Host, int Count);
 
 /// <summary>A country with its refused requests. <see cref="Code"/> null = no country is known for the address. <see cref="Passed"/>: the
 /// requests of that country in the same time that were let through.</summary>
@@ -25,13 +37,17 @@ public sealed class RefusalStatistics
     public DateTime? LastAt { get; init; }
     public IReadOnlyList<TrafficBucket> Series { get; init; } = [];
     public string SeriesUnit { get; init; } = "hour";
-    public IReadOnlyList<TrafficCount> Reasons { get; init; } = [];
+    /// <summary>By reason and host, the most first: which rule it was, only the routes can tell.</summary>
+    public IReadOnlyList<RefusedByRule> Rules { get; init; } = [];
+    /// <summary>The oldest stored request of all, refused or not: the log reaches no further back.</summary>
+    public DateTime? StoredSince { get; init; }
     /// <summary>Every country, the most refused first.</summary>
     public IReadOnlyList<RefusedCountry> Countries { get; init; } = [];
     public IReadOnlyList<TrafficCount> TopHosts { get; init; } = [];
     public IReadOnlyList<TrafficCount> TopPaths { get; init; } = [];
     public IReadOnlyList<RefusedClient> TopClients { get; init; } = [];
     public IReadOnlyList<RefusedRequest> Recent { get; init; } = [];
+    public LogCursor? Older { get; init; }
 }
 
 /// <summary>The refusals of the last 24 hours for the dashboard: how many, and the country with the most.</summary>
@@ -48,10 +64,6 @@ public sealed class RefusalQueries(MatcadDbContext db)
     /// <summary>Anything was ever refused (and is still stored).</summary>
     public Task<bool> AnyAsync(CancellationToken ct = default) => db.RequestLogs.AnyAsync(r => r.Refusal != null, ct);
 
-    /// <summary>The time of the oldest stored request, refused or not: how far back the page can look. Null without any.</summary>
-    public async Task<DateTime?> StoredSinceAsync(CancellationToken ct = default) =>
-        await db.RequestLogs.MinAsync(r => (long?)r.Timestamp, ct) is { } first ? Utc(first) : null;
-
     public async Task<RefusalsToday> TodayAsync(CancellationToken ct = default)
     {
         var from = DateTimeOffset.UtcNow.AddHours(-24).ToUnixTimeMilliseconds();
@@ -64,14 +76,21 @@ public sealed class RefusalQueries(MatcadDbContext db)
     public async Task<RefusalStatistics> StatisticsAsync(RefusalFilter filter, CancellationToken ct = default)
     {
         var now = DateTimeOffset.UtcNow;
-        var from = RequestLogQueries.StartOf(filter.Range, now);
+        var period = LogPeriod.Of(filter.Range, filter.From, filter.To);
+        var from = period.Start(now);
+        var stored = await db.RequestLogs.MinAsync(r => (long?)r.Timestamp, ct);
+        DateTime? storedSince = stored is { } s ? Utc(s) : null;
 
         IQueryable<RequestLog> all = db.RequestLogs.AsNoTracking();
         if (from is { } f) all = all.Where(r => r.Timestamp >= f);
-        if (Text(filter.Host) is { } host) all = all.Where(r => r.Host == host.ToLowerInvariant());
+        if (period.To is { } to) all = all.Where(r => r.Timestamp < to);
+        if (Text(filter.Host) is { } host)
+            all = RequestLogQueries.OfHost(all, host, filter.ActiveHosts,
+                host.StartsWith("*.", StringComparison.Ordinal) ? await new RequestLogQueries(db).LoggedHostNamesAsync(ct) : []);
 
         var q = all.Where(r => r.Refusal != null);
-        if (Text(filter.Country) is { } country) q = q.Where(r => r.Country == country.ToUpperInvariant());
+        if (Text(filter.Country) is { } country)
+            q = country == RefusalFilter.NoCountry ? q.Where(r => r.Country == null) : q.Where(r => r.Country == country.ToUpperInvariant());
         if (Text(filter.Reason) is { } reason) q = q.Where(r => r.Refusal == reason);
         if (Text(filter.Client) is { } client) q = q.Where(r => r.RemoteIp == client);
 
@@ -84,7 +103,7 @@ public sealed class RefusalQueries(MatcadDbContext db)
             Last = g.Max(r => r.Timestamp),
         }).FirstOrDefaultAsync(ct);
         var requests = await all.LongCountAsync(ct);
-        if (totals is not { Total: > 0 }) return new RefusalStatistics { Requests = requests };
+        if (totals is not { Total: > 0 }) return new RefusalStatistics { Requests = requests, StoredSince = storedSince };
 
         var countries = await q.GroupBy(r => r.Country)
             .Select(g => new { g.Key, Count = g.Count(), Clients = g.Select(r => r.RemoteIp).Distinct().Count(), Last = g.Max(r => r.Timestamp) })
@@ -96,9 +115,12 @@ public sealed class RefusalQueries(MatcadDbContext db)
         var clients = await q.GroupBy(r => new { r.RemoteIp, r.Country })
             .Select(g => new { g.Key.RemoteIp, g.Key.Country, Count = g.Count(), Hosts = g.Select(r => r.Host).Distinct().Count(), Last = g.Max(r => r.Timestamp) })
             .OrderByDescending(c => c.Count).Take(Top).ToListAsync(ct);
-        var recent = await q.OrderByDescending(r => r.Timestamp).Take(25)
-            .Select(r => new { r.Timestamp, r.Refusal, r.Host, r.Method, r.Path, r.RemoteIp, r.Country }).ToListAsync(ct);
-        var (series, unit) = await RequestLogQueries.SeriesAsync(q, from ?? totals.First, now.ToUnixTimeMilliseconds(), ct);
+        var older = q;
+        if (filter.Before is { } before) older = q.Where(r => r.Timestamp < before.Timestamp || (r.Timestamp == before.Timestamp && r.Id < before.Id));
+        var recent = await older.OrderByDescending(r => r.Timestamp).ThenByDescending(r => r.Id).Take(RequestLogQueries.RecentRows + 1)
+            .Select(r => new { r.Id, r.Timestamp, r.Refusal, r.Host, r.Method, r.Path, r.RemoteIp, r.Country }).ToListAsync(ct);
+        var (series, unit) = await RequestLogQueries.SeriesAsync(q, RequestLogQueries.SeriesStart(period, from, stored, totals.First), RequestLogQueries.SeriesEnd(period, now), ct);
+        var rules = await q.GroupBy(r => new { r.Refusal, r.Host }).Select(g => new { g.Key.Refusal, g.Key.Host, Count = g.Count() }).ToListAsync(ct);
 
         return new RefusalStatistics
         {
@@ -109,12 +131,14 @@ public sealed class RefusalQueries(MatcadDbContext db)
             LastAt = Utc(totals.Last),
             Series = series,
             SeriesUnit = unit,
-            Reasons = await RequestLogQueries.TopAsync(q.GroupBy(r => r.Refusal!), ct),
+            StoredSince = storedSince,
+            Rules = rules.OrderByDescending(r => r.Count).ThenBy(r => r.Host, StringComparer.Ordinal).Select(r => new RefusedByRule(r.Refusal!, r.Host, r.Count)).ToList(),
             Countries = countries.Select(c => new RefusedCountry(c.Key, c.Count, c.Clients, c.Key == null ? 0 : passed.GetValueOrDefault(c.Key), Utc(c.Last))).ToList(),
             TopHosts = await RequestLogQueries.TopAsync(q.GroupBy(r => r.Host), ct),
             TopPaths = await RequestLogQueries.TopAsync(q.GroupBy(r => r.Path), ct),
             TopClients = clients.Select(c => new RefusedClient(c.RemoteIp, c.Country, c.Count, c.Hosts, Utc(c.Last))).ToList(),
-            Recent = recent.Select(r => new RefusedRequest(Utc(r.Timestamp), r.Refusal!, r.Host, r.Method, r.Path, r.RemoteIp, r.Country)).ToList(),
+            Older = recent.Count > RequestLogQueries.RecentRows ? new LogCursor(recent[^2].Timestamp, recent[^2].Id) : null,
+            Recent = recent.Take(RequestLogQueries.RecentRows).Select(r => new RefusedRequest(Utc(r.Timestamp), r.Refusal!, r.Host, r.Method, r.Path, r.RemoteIp, r.Country)).ToList(),
         };
     }
 
