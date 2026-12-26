@@ -58,7 +58,7 @@ public sealed class CertificatesPageTests(MatcadFactory factory) : IClassFixture
         Assert.Contains("*.certs.example.com", body);
         Assert.Contains("app.certs.example.com", body); // covered by the wildcard
         Assert.Contains("alone.example.org", body);
-        Assert.Contains("DNS (cert-dns)", Regex.Replace(body, "</?a[^>]*>", "")); // an administrator gets the name as a link
+        Assert.Contains("DNS (cert-dns)", Regex.Replace(body, "</?(a|span)[^>]*>", "")); // an administrator gets the name as a link
         Assert.DoesNotContain(">k<", body);
 
         var check = await browser.PostFormAsync("/Certificates", "/Certificates?handler=Check", new());

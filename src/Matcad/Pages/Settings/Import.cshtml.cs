@@ -109,8 +109,10 @@ public class ImportModel : PageModel
         var said = new List<string> { $"{Routes(imported)} imported." };
         if (skipped > 0) said.Add($"{Routes(skipped)} skipped, the host already has one.");
 
-        // What becomes no route goes into the extra JSON, but only while that is empty.
+        // What becomes no route goes into the extra JSON, but only while that is empty - and only when Caddy takes it.
         var lost = false;
+        var before = _store.Settings.RawCaddyJson;
+        string? keptText = null;
         if (!string.IsNullOrWhiteSpace(plan.RawRemainder))
         {
             lost = !ExtraJsonFree;
@@ -121,15 +123,23 @@ public class ImportModel : PageModel
                 _store.SaveSettings(s);
             }
             var kept = plan.Kept.Where(k => k.AsExtraJson).ToList();
-            said.Add(lost
+            keptText = lost
                 ? $"Not imported, the extra JSON is already in use: {string.Join("; ", kept.Select(k => k.Hosts))}."
-                : $"{(kept.Count == 1 ? "1 block is" : $"{kept.Count} blocks are")} kept as extra JSON.");
+                : $"{(kept.Count == 1 ? "1 block is" : $"{kept.Count} blocks are")} kept as extra JSON.";
         }
+        var (push, refusedJson) = await _caddy.ApplyExtraJsonAsync(before);
+        if (refusedJson != null)
+        {
+            // Caddy runs the imported routes without these blocks; kept, they would have blocked every later change.
+            lost = true;
+            keptText = $"Not imported, Caddy refused the extra JSON for {string.Join("; ", plan.Kept.Where(k => k.AsExtraJson).Select(k => k.Hosts))}: {refusedJson}";
+        }
+        if (keptText != null) said.Add(keptText);
         var left = plan.Kept.Where(k => !k.AsExtraJson).ToList();
         if (left.Count > 0) said.Add($"Not imported: {string.Join(" ", left.Select(k => $"{k.Hosts}: {k.Reason}"))}");
         if (refused.Count > 0) said.Add($"Refused: {string.Join(" ", refused)}");
 
-        var (ok, pushError) = await _caddy.ApplyAsync();
+        var (ok, pushError) = push;
         if (!ok) said.Add($"Caddy did not take the configuration: {pushError}");
         // Something is missing or not in effect: that has to be read, a toast is gone after a moment.
         TempData[ok && !lost && left.Count == 0 && refused.Count == 0 ? "Flash" : "FlashWarn"] = string.Join(" ", said);

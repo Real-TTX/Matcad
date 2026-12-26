@@ -123,7 +123,7 @@ public sealed class UxListTests
         Assert.Contains($"<span>{Authority}</span>", certificates);
         Assert.Matches("(?s)<summary>Message from Caddy<svg.*?data-mc-reason>DNS challenge: HTTP 400", certificates);
         Assert.Matches("<a class=\"mat-mono mc-wrap\" href=\"/Routes/Edit\\?id=\\d+\">\\*\\.<wbr>bad\\.<wbr>example", certificates);
-        Assert.Contains($"<a href=\"/Providers/Edit?id={provider.Id}\">ux-dns</a>)", certificates);
+        Assert.Contains($"<a href=\"/Providers/Edit?id={provider.Id}\">ux-dns</a><span>)</span>", certificates);
         Assert.Contains("DNS (ux-dns)", certificatesUser);
         Assert.DoesNotContain("/Providers/Edit", certificatesUser);
 

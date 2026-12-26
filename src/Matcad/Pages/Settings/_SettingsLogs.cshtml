@@ -34,6 +34,14 @@
                             @* Sends its own form (below): deleting posts none of the settings. *@
                             <button type="submit" form="clear-request-log" class="mat-btn mat-btn--ghost mat-btn--sm" disabled="@(Model.StoredRequests == 0)" data-confirm="Delete all @Model.StoredRequests.ToString("N0") stored requests? The statistics start empty; this cannot be undone." data-confirm-ok="Delete" data-confirm-danger>@Ui.Icon("trash")<span>Delete</span><span class="mat-sr-only"> the stored requests</span></button>
                         </dd>
+                        @if (Model.OldestRequest is { } oldest)
+                        {
+                            <dt>Reaches back to</dt>
+                            <dd class="mc-with-action">
+                                <span><span class="mat-mono">@Ui.LocalTime(oldest, "date")</span> <span class="mat-muted">(@(Model.DaysStored switch { 0 => "less than a day", 1 => "1 day", var days => $"{days} days" }))</span></span>
+                                @if (Model.CutByLimit) { <span class="mat-pill mat-pill--warn">Cut by the request limit</span> }
+                            </dd>
+                        }
                         <dt>Database file</dt>
                         <dd class="mat-mono">@Ui.OrNone(Model.DatabaseBytes is { } bytes ? Size(bytes) : null)</dd>
                     </dl>

@@ -187,7 +187,7 @@ public sealed class SettingsPagesTests(MatcadFactory factory) : IClassFixture<Ma
         Assert.Matches("<input(?=[^>]*id=\"default-region-allow\")(?=[^>]*checked)", html);
         // The picker of the toolkit with every country by its name.
         Assert.Contains("data-picker=\"select\" data-multiple data-search data-clearable data-sep=\" \"", html);
-        Assert.Contains("data-value=\"DE\">Germany (DE)</button>", html);
+        Assert.Contains("data-value=\"DE\" data-keywords=\"DE\">Germany</button>", html);
         Assert.Null(Store.Settings.DefaultRegion);
     }
 

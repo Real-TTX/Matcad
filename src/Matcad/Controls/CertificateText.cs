@@ -16,8 +16,12 @@ public static partial class CertificateText
         var text = storedReason.Trim();
         if (CheckWords.TryGetValue(text, out var seen)) return seen;
 
+        // The config was loaded anew while Caddy was at it ("Try again", a changed route): it starts over by itself.
+        if (Has(text, "context canceled")) return "The last try was interrupted. Caddy tries again.";
         if (Has(text, "rejectedIdentifier")) return "The certificate authority does not issue certificates for this name.";
-        if (Has(text, "rateLimited")) return "Too many attempts. Caddy tries again later.";
+        // The ACME e-mail address of the settings or of the wildcard's route.
+        if (Has(text, "invalidContact") || Has(text, "unsupportedContact")) return "The certificate authority does not accept the ACME e-mail address.";
+        if (IsRateLimit(text)) return "Too many attempts. Caddy tries again later.";
         if (CaaWord().IsMatch(text)) return "A CAA record forbids it.";
 
         var dns = text.StartsWith("DNS challenge:", StringComparison.OrdinalIgnoreCase);
@@ -33,6 +37,9 @@ public static partial class CertificateText
         if (last >= 0 && text[(last + 2)..].Trim() is { Length: > 0 } rest) return rest;
         return text.StartsWith("ACME:", StringComparison.OrdinalIgnoreCase) ? text["ACME:".Length..].Trim() : text;
     }
+
+    /// <summary>The authority wants no more tries for now: another one only makes it longer.</summary>
+    public static bool IsRateLimit(string? storedReason) => storedReason != null && Has(storedReason, "rateLimited");
 
     /// <summary>What the TLS check of the monitor answers (<c>ProxyMonitor</c>).</summary>
     private static readonly Dictionary<string, string> CheckWords = new(StringComparer.Ordinal)

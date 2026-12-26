@@ -295,6 +295,38 @@ public static partial class RouteGuards
         return string.Equals(policy.Mode?.Trim(), RegionModes.Off, StringComparison.OrdinalIgnoreCase) ? null : policy;
     }
 
+    /// <summary>
+    /// What a country rule (as <see cref="EffectiveRegion"/> gives it) does with one address: the decision of the matcher that
+    /// <c>CaddyConfigGenerator.BuildGuard</c> writes, step by step, so change both together. An invalid rule or one without a database closes the route
+    /// (503). Then private networks pass where the rule lets them, before any lookup. Then the module: a lookup that fails is refused in both modes, and an
+    /// address without a country counts as one that is in no list (allow refuses it, block lets it through). Codes are compared exactly.
+    /// </summary>
+    /// <param name="database">Caddy has a GeoIP database (<c>GeoIpDatabase.CaddyPath</c>).</param>
+    public static RegionVerdict DecideRegion(RegionPolicy? policy, IPAddress address, CountryAnswer country, bool database)
+    {
+        var (region, error) = NormalizeRegion(policy);
+        if (error != null) return RegionVerdict.InvalidRule;
+        if (region is not { Mode: RegionModes.Allow or RegionModes.Block }) return RegionVerdict.Allowed;
+        if (!database) return RegionVerdict.NoDatabase;
+        if (region.AllowPrivate && IsPrivateNetwork(address)) return RegionVerdict.Allowed;
+        if (country.Failed) return RegionVerdict.Blocked;
+        var listed = country.Code != null && region.Countries.Contains(country.Code, StringComparer.Ordinal);
+        return listed == (region.Mode == RegionModes.Allow) ? RegionVerdict.Allowed : RegionVerdict.Blocked;
+    }
+
+    private static readonly IPNetwork[] PrivateNetworks = Services.CaddyConfigGenerator.PrivateRanges.Select(r => IPNetwork.Parse(r)).ToArray();
+
+    /// <summary>True for an address of the ranges that a rule with <see cref="RegionPolicy.AllowPrivate"/> lets through (LAN, VPN, Docker, this machine).</summary>
+    public static bool IsPrivateNetwork(IPAddress address)
+    {
+        var peer = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+        return PrivateNetworks.Any(n => n.Contains(peer));
+    }
+
+    /// <summary>One address as somebody types it, or null: the full notation only, no range, no name.</summary>
+    public static IPAddress? ParseAddress(string? text) =>
+        text?.Trim() is { Length: > 0 } ip && !ip.Contains('/') && TryNormalizeIp(ip, out var normal) ? IPAddress.Parse(normal) : null;
+
     /// <summary>True when the route takes the default country rule (it has no rule of its own).</summary>
     public static bool InheritsRegion(RouteConfig route) => route.Region == null || IsInherit(route.Region.Mode);
 

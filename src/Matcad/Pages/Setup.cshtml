@@ -149,12 +149,30 @@
             </div>
         </form>
     }
+    else if (Model.LastPush is { Ok: false } push)
+    {
+        @* The setup is complete all the same (the way to the dashboard is open), but no route would work: that comes first. *@
+        <form method="post" asp-page-handler="Finish" class="mat-form" novalidate>
+            <section class="mat-wizard__step" aria-labelledby="wz-title">
+                <h2 class="mat-wizard__title mc-wizard__warn" id="wz-title">@Ui.Icon("alert")<span>@(push.Failure == Matcad.Services.CaddyApplyFailure.Unreachable ? "Caddy cannot be reached" : "Caddy did not take the configuration")</span></h2>
+                <p class="mat-wizard__text mat-text-break">
+                    @if (push.Failure == Matcad.Services.CaddyApplyFailure.Unreachable) { <text>Matcad got no answer from </text><span class="mat-mono">@Model.AdminUrl</span><text>.</text> }
+                    else { @Matcad.Services.CaddyApplyResult.Plain(push.Error) }
+                </p>
+            </section>
+            <div class="mat-btn-row mat-wizard__actions">
+                <a class="mat-btn mat-btn--primary" href="/Settings?tab=caddy">@Ui.Icon("server")<span>Open the Caddy settings</span></a>
+                <button type="submit" class="mat-btn mat-btn--secondary" asp-page-handler="TryAgain">@Ui.Icon("refresh")<span>Try again</span></button>
+                <button type="submit" class="mat-btn mat-btn--ghost"><span>Go to the dashboard</span></button>
+            </div>
+        </form>
+    }
     else
     {
         <form method="post" asp-page-handler="Finish" class="mat-form" novalidate>
             <section class="mat-wizard__step" aria-labelledby="wz-title">
                 <h2 class="mat-wizard__title" id="wz-title">@Ui.Icon("check-circle")<span>You're set up</span></h2>
-                <p class="mat-wizard__text">Now add the first site Caddy should serve.</p>
+                <p class="mat-wizard__text">@(Model.LastPush is { Ok: true } ? "Caddy is connected. Now add the first site it should serve." : "Now add the first site Caddy should serve.")</p>
             </section>
             <div class="mat-btn-row mat-wizard__actions">
                 <a class="mat-btn mat-btn--primary" asp-page="/Routes/Edit">@Ui.Icon("plus")<span>New route</span></a>

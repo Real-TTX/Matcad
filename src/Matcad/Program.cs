@@ -88,6 +88,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<UpstreamHealthServ
 builder.Services.AddScoped<ProxyStatusService>();
 builder.Services.AddScoped<RequestLogQueries>();
 builder.Services.AddScoped<RefusalQueries>();
+builder.Services.AddScoped<RegionQueries>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<AuditLog>();
 

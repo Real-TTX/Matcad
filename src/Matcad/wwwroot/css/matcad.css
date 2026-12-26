@@ -302,6 +302,15 @@ a.mc-legend__item:hover { background: var(--mat-surface-2); text-decoration: non
 /* The users: a long name wraps instead of pushing the other columns out, a long address is cut (the whole one is its tooltip). */
 .mc-user__mail { max-width: 18rem; }
 .mc-user__name { min-width: 0; overflow-wrap: anywhere; }
+/* The last step of the setup when Caddy did not take the configuration. */
+.mc-wizard__warn > .mat-icon { color: var(--mat-warning-text); }
+/* The chosen countries by name under their picker. */
+.mc-chosen { font-size: var(--mat-fs-sm); overflow-wrap: break-word; }
+.mc-chosen[hidden] { display: none; }
+/* "Check an address": a short field with its button, and the routes that answer it differently. */
+.mc-check { max-width: 28rem; }
+.mc-check__routes { margin-top: var(--mat-space-2); gap: var(--mat-space-2); }
+.mc-check__routes > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-1) var(--mat-space-3); }
 /* (end of ui:settings) */
 
 
@@ -313,6 +322,13 @@ a.mc-legend__item:hover { background: var(--mat-surface-2); text-decoration: non
 /* The hosts a certificate covers: the column keeps room for a usual name (24 characters of the mono font) next to a long subject, and a longer
    name breaks only after a dot (the <wbr> of HostText.Breakable); break-word is the last resort for one label longer than the cell. */
 .mc-hosts > li { min-width: 24ch; overflow-wrap: break-word; }
+/* On the card of a phone who proves a wildcard and the sites it stands for have a line each. */
+@media (max-width: 720px) { .mc-cert-line { flex: 1 1 100%; } }
+/* The links stand one under the other: on a touch screen each is 44 px high itself, so no target lies over the next one. */
+@media (pointer: coarse) {
+  .mc-hosts { gap: 0; }
+  .mat-table td .mc-hosts > li > a:not(.mat-btn):not(.mat-table__sort) { display: inline-block; margin-block: 0; padding-block: max(0px, calc((44px - 1lh) / 2)); }
+}
 /* What folds away inside a table cell: a quiet line in the size of the table, Caddy's text wrapped instead of scrolled. */
 .mc-cert-message > summary, .mc-hosts__more > summary { gap: var(--mat-space-1); min-height: 0; padding-block: var(--mat-space-1); font-size: var(--mat-fs-sm); font-weight: 500; }
 .mc-cert-message > .mat-accordion__body, .mc-hosts__more > .mat-accordion__body { padding-block: var(--mat-space-1) 0; }
