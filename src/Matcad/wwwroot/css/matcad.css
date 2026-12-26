@@ -64,7 +64,7 @@
   .mc-stats7 > .mat-stat { grid-column-end: span 3; }
   .mc-stats7 > .mat-stat:nth-child(n+5) { grid-column-end: span 4; }
 }
-@media (min-width: 1360px) { .mat-stats.mc-stats7 { grid-template-columns: repeat(7, minmax(0, 1fr)); } .mc-stats7 > .mat-stat:nth-child(n) { grid-column-end: auto; } }
+@media (min-width: 1440px) { .mat-stats.mc-stats7 { grid-template-columns: repeat(7, minmax(0, 1fr)); } .mc-stats7 > .mat-stat:nth-child(n) { grid-column-end: auto; } }
 .mc-spark { margin: 0; }
 .mc-bars.mc-bars--spark { display: flex; align-items: flex-end; gap: 3px; height: 5.5rem; }
 .mc-bars--spark .mc-bars__bar { display: flex; flex: 1 1 0; align-items: flex-end; min-width: 2px; height: 100%; background: var(--mat-surface-2); border-radius: var(--mat-radius-xs) var(--mat-radius-xs) 0 0; }
