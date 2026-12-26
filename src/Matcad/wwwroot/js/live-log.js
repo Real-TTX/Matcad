@@ -27,7 +27,7 @@
   var buffer = [];          // entries that arrived while paused, oldest first
   var dropped = false;      // more than BUFFER arrived while paused
   var replace = false;      // the stream started again while paused: on Resume the list starts over (the server sends its latest entries again)
-  var statusClass = 0;      // 4 or 5: only the lines with such a status, 0: all
+  var kind = 'all';         // 4 or 5: only the lines with such a status, blocked: what a rule of Matcad refused (no error, so not among the 4xx)
   var text = '';
   var closed = false;
 
@@ -91,29 +91,36 @@
     return node;
   }
 
+  // A value that opens the statistics of just it.
+  function link(cls, value, filter, text) {
+    var a = document.createElement(value ? 'a' : 'span');
+    a.className = cls + ' mc-quiet';
+    a.textContent = text || '';
+    if (value) { a.href = '/Statistics?' + filter + '=' + encodeURIComponent(value); }
+    return a;
+  }
+
   // Every value goes in as text, never as HTML: hosts and paths come from the visitors.
   function lineOf(e) {
     var d = new Date(e.timestamp + (/[zZ]|[+-]\d\d:?\d\d$/.test(e.timestamp) ? '' : 'Z'));
     var status = Number(e.status) || 0;
     var row = document.createElement('div');
-    row.className = 'mc-log__line';
-    row.setAttribute('data-status', String(Math.floor(status / 100)));
-    row.setAttribute('data-text', ((e.host || '') + (e.path || '') + ' ' + (e.remoteIp || '') + ' ' + (e.method || '') + ' ' + status).toLowerCase());
+    row.className = 'mc-log__line' + ((e.remoteIp || '').length > 15 ? ' mc-log__line--v6' : '');
+    row.setAttribute('data-kind', e.refusal ? 'blocked' : String(Math.floor(status / 100)));
+    row.setAttribute('data-text', [(e.host || '') + (e.path || ''), e.remoteIp, e.method, status, e.country, e.countryName, e.refusal ? 'blocked ' + (e.refusalName || '') : '']
+      .join(' ').toLowerCase());
     row.appendChild(cell('mc-log__time', isNaN(d.getTime()) ? '' : pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds())));
     row.appendChild(cell('mc-log__method', e.method));
     var url = document.createElement('span');
     url.className = 'mc-log__url';
-    var host = titled(document.createElement(e.host ? 'a' : 'span'), e.host);
-    host.className = 'mc-log__host mc-quiet';
-    host.textContent = e.host || '';
-    if (e.host) { host.href = '/Statistics?host=' + encodeURIComponent(e.host); }
-    url.appendChild(host);
+    url.appendChild(titled(link('mc-log__host', e.host, 'host', e.host), e.host));
     url.appendChild(titled(cell('mc-log__path', e.path), e.path));
     row.appendChild(url);
-    row.appendChild(cell('mc-log__status mc-log__st-' + Math.floor(status / 100), status));
+    if (e.refusal) { row.appendChild(titled(cell('mc-log__status mc-log__why', status), 'Blocked: ' + (e.refusalName || ''))); }
+    else { row.appendChild(cell('mc-log__status mc-log__st-' + Math.floor(status / 100), status)); }
     row.appendChild(cell('mc-log__dur', Math.round(Number(e.durationMs) || 0) + ' ms'));
-    row.appendChild(titled(cell('mc-log__ip', e.remoteIp), e.remoteIp));
-    row.appendChild(cell('mc-log__cc', e.country || ''));
+    row.appendChild(titled(link('mc-log__ip', e.remoteIp, 'client', e.remoteIp), e.remoteIp));
+    row.appendChild(titled(link('mc-log__cc', e.country, 'country', e.country), e.countryName));
     if (e.country) { showCountries(); }
     return row;
   }
@@ -125,7 +132,7 @@
   }
 
   function matches(row) {
-    if (statusClass && row.getAttribute('data-status') !== String(statusClass)) { return false; }
+    if (kind !== 'all' && row.getAttribute('data-kind') !== kind) { return false; }
     return !text || row.getAttribute('data-text').indexOf(text) >= 0;
   }
 
@@ -195,18 +202,37 @@
     updateNone();
   }
 
+  function choose(btn) {
+    kind = btn.getAttribute('data-log-filter');
+    segButtons.forEach(function (b) { b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
+  }
+
+  // /Logs?q=app.example.com&show=blocked: other pages open the log with a filter, and a reload keeps it.
+  function remember() {
+    if (!query) { return; }
+    var p = new URLSearchParams();
+    if (query.value.trim()) { p.set('q', query.value.trim()); }
+    if (kind !== 'all') { p.set('show', kind); }
+    var s = p.toString();
+    history.replaceState(history.state, '', location.pathname + (s ? '?' + s : ''));
+  }
+
+  if (query) {
+    var given = new URLSearchParams(location.search);
+    if (given.get('q')) { query.value = given.get('q'); }
+    text = query.value.trim().toLowerCase();
+    segButtons.forEach(function (b) { if (b.getAttribute('data-log-filter') === given.get('show')) { choose(b); } });
+  }
+
   segButtons.forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      statusClass = Number(btn.getAttribute('data-log-filter')) || 0;
-      segButtons.forEach(function (b) { b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
-      applyFilter();
-    });
+    btn.addEventListener('click', function () { choose(btn); applyFilter(); remember(); });
   });
 
   if (query) {
     query.addEventListener('input', function () {
       text = query.value.trim().toLowerCase();
       applyFilter();
+      remember();
     });
   }
 

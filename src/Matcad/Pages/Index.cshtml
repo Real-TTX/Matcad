@@ -32,7 +32,7 @@
     {
         null => Text("nothing pushed yet"),
         { Ok: false } => Text("the last push failed"),
-        { } last => new HtmlString("config pushed " + Ui.LocalTime(last.At.UtcDateTime, "ago")),
+        { } last => new HtmlString("<span>config pushed " + Ui.LocalTime(last.At.UtcDateTime, "ago") + "</span>"),
     };
 
     var certificates = IndexModel.CertificateFigure(s, Model.CertificateDaysLeft, Model.UncheckedCertificates);
@@ -46,8 +46,10 @@
     // The bars of the last day: the height is the share of the busiest hour (a request is never invisible), the red part the share of server errors.
     var peak = Math.Max(1, Model.PeakHour);
     int Height(int count) => count == 0 ? 0 : Math.Max(3, (int)Math.Round(count * 100.0 / peak));
-    string BarTip(TrafficHour h) => $"{h.Count:N0} {(h.Count == 1 ? "request" : "requests")}" + (h.ServerErrors > 0 ? $", {h.ServerErrors:N0} {(h.ServerErrors == 1 ? "server error" : "server errors")}" : "");
-    int ErrorShare(TrafficHour h) => h.Count == 0 ? 0 : Math.Max(8, (int)Math.Round(h.ServerErrors * 100.0 / h.Count));
+    string BarTip(TrafficHour h) => $"{h.Count:N0} {(h.Count == 1 ? "request" : "requests")}" + (h.Refused > 0 ? $", {h.Refused:N0} blocked" : "") + (h.ServerErrors > 0 ? $", {h.ServerErrors:N0} {(h.ServerErrors == 1 ? "server error" : "server errors")}" : "");
+    int Part(int part, int count) => part == 0 || count == 0 ? 0 : Math.Max(4, (int)Math.Round(part * 100.0 / count));
+
+    var blockedDelta = Model.Blocked.TopCountry is { } country ? $"most from {StatisticsModel.CountryName(country.Key)}" : Model.Blocked.Total > 0 ? "in the last 24 hours" : "nothing in the last 24 hours";
 }
 
 @if (Model.CaddyUnreachable)
@@ -77,23 +79,25 @@ else if (Model.FailedPush is { } push)
     </div>
 }
 
-<div class="mat-stats mc-stats6" role="group" aria-label="The proxy at a glance">
+<div class="mat-stats mc-stats7" role="group" aria-label="The proxy at a glance">
     @{ Stat(admin ? "/Settings?tab=caddy" : null, caddyTone, "server", "Caddy", caddyValue, caddyDelta); }
     @if (Model.RequestLogOn)
     {
         Stat("/Statistics", "", "activity", "Requests", Model.Requests24h.ToString("N0"), Text("in the last 24 hours"));
+        Stat("/Blocked", "", "filter", "Blocked", Model.Blocked.Total.ToString("N0"), Text(blockedDelta));
         Stat("/Statistics?status=5", errorShare >= 1 ? "danger" : "", "x-circle", "Server errors", Model.ServerErrors24h.ToString("N0"), errorDelta);
     }
     else
     {
         Stat("/Statistics", "", "activity", "Requests", "Off", Text("The request history is off"));
+        Stat("/Blocked", "", "filter", "Blocked", "Off", Text("nothing new is stored"));
         Stat("/Statistics?status=5", "", "x-circle", "Server errors", "Off", Text("nothing new is stored"));
     }
     @{ Stat("/Routes", "", "route", "Routes", (s.Routes + s.RoutesDisabled).ToString("N0"), Text(s.RoutesDisabled == 0 ? "all active" : $"{s.Routes:N0} active, {s.RoutesDisabled:N0} disabled")); }
     @{ Stat("/Certificates", certificates.Tone, "shield", "Certificates", certificates.Value, Text(certificates.Delta)); }
     @if (s.UpstreamErrorHosts is { } failing)
     {
-        Stat("/Statistics?status=5&range=1h", failing > 0 ? "danger" : "", "alert", "Upstreams", failing == 0 ? "OK" : failing.ToString("N0"),
+        Stat(IndexModel.UpstreamErrorsUrl, failing > 0 ? "danger" : "", "alert", "Upstreams", failing == 0 ? "OK" : failing.ToString("N0"),
             Text(failing == 0 ? "no 502 or 504 in the last hour" : failing == 1 ? "host got 502 or 504 in the last hour" : "hosts got 502 or 504 in the last hour"));
     }
     else
@@ -212,21 +216,22 @@ else if (Model.FailedPush is { } push)
                 }
                 else
                 {
-                    var label = $"Requests per hour over the last 24 hours: {Model.Requests24h:N0} in total, at most {Model.PeakHour:N0} in one hour, {Model.ServerErrors24h:N0} with a server error.";
+                    var label = $"Requests per hour over the last 24 hours: {Model.Requests24h:N0} in total, at most {Model.PeakHour:N0} in one hour, {Model.Blocked.Total:N0} blocked, {Model.ServerErrors24h:N0} with a server error.";
                     <figure class="mc-spark">
                         <div class="mc-bars mc-bars--spark" role="img" aria-label="@label">
                             @foreach (var h in Model.Hours)
                             {
-                                <span class="mc-bars__bar" data-mc-at="@Ui.Iso(h.At)" data-mc-kind="clock" data-mc-tip="@BarTip(h)"><span class="mc-bars__fill" data-mc-value="@Height(h.Count)">@if (h.ServerErrors > 0)
-                                    {
-                                        <span class="mc-spark__err" data-mc-value="@ErrorShare(h)"></span>
-                                    }</span></span>
+                                <a class="mc-bars__bar" tabindex="-1" href="@IndexModel.HourUrl(h)" data-mc-at="@Ui.Iso(h.At)" data-mc-kind="clock" data-mc-tip="@BarTip(h)"><span class="mc-bars__fill" data-mc-value="@Height(h.Count)" data-mc-ref="@Part(h.Refused, h.Count)" data-mc-err="@Part(h.ServerErrors, h.Count)"></span></a>
                             }
                         </div>
                         <div class="mc-spark__axis" aria-hidden="true"><span>24 h ago</span><span>12 h ago</span><span>now</span></div>
                         <figcaption class="mc-spark__caption">
                             <span>Peak <strong>@Model.PeakHour.ToString("N0")</strong> an hour</span>
-                            <span class="mc-spark__key"><span class="mc-spark__swatch" aria-hidden="true"></span>Server errors</span>
+                            @if (Model.Blocked.Total > 0)
+                            {
+                                <span class="mc-chart__key"><span class="mat-dot mc-dot--blocked" aria-hidden="true"></span>Blocked</span>
+                            }
+                            <span class="mc-chart__key"><span class="mat-dot mc-dot--errors" aria-hidden="true"></span>Server errors</span>
                         </figcaption>
                     </figure>
                 }

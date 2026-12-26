@@ -50,13 +50,14 @@ else
                 {
                     <div class="mat-input-icon mc-livelog__search">
                         @Ui.Icon("search")
-                        <input class="mat-input" type="search" id="log-q" placeholder="Host, path, status or address" aria-label="Show only the requests whose host, path, status, method or address contains" autocomplete="off" enterkeyhint="search" data-shortcut="/" />
+                        <input class="mat-input" type="search" id="log-q" placeholder="Host, path, status, address or country" aria-label="Show only the requests whose host, path, status, method, address or country contains" autocomplete="off" enterkeyhint="search" data-shortcut="/" />
                     </div>
                 }
-                <div class="mat-seg" role="group" aria-label="Status codes">
+                <div class="mat-seg" role="group" aria-label="Kind of answer">
                     <button type="button" class="mat-seg__btn" aria-pressed="true" data-log-filter="all">All</button>
                     <button type="button" class="mat-seg__btn" aria-pressed="false" data-log-filter="4">4xx</button>
                     <button type="button" class="mat-seg__btn" aria-pressed="false" data-log-filter="5">5xx</button>
+                    <button type="button" class="mat-seg__btn" aria-pressed="false" data-log-filter="blocked">Blocked</button>
                 </div>
                 <span class="mc-livelog__spacer"></span>
                 <button type="button" class="mat-btn mat-btn--secondary mat-btn--sm" id="log-pause" aria-pressed="false">@Ui.Icon("pause")<span>Pause</span></button>

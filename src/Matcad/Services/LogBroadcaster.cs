@@ -7,7 +7,12 @@ namespace Matcad.Services;
 /// request away (<see cref="Refusals"/>), null otherwise.</summary>
 public record LogEntry(
     DateTime Timestamp, string Host, string Method, string Path,
-    int Status, string RemoteIp, double DurationMs, string? Country = null, string? Refusal = null);
+    int Status, string RemoteIp, double DurationMs, string? Country = null, string? Refusal = null)
+{
+    /// <summary>The words for the two codes: the page shows and searches them.</summary>
+    public string? CountryName => Country == null ? null : Config.Countries.NameOf(Country);
+    public string? RefusalName => Refusal == null ? null : Refusals.NameOf(Refusal);
+}
 
 /// <summary>
 /// Fan-out hub for the live log stream. The ingest service publishes entries;

@@ -144,7 +144,7 @@ public sealed class StatisticsPageTests(MatcadFactory factory) : IClassFixture<M
         Assert.Contains("href=\"/Statistics?range=7d&amp;country=DE\"", body);
         Assert.Contains("Germany", body);
         Assert.Contains("IP geolocation by DB-IP", body);
-        Assert.Contains("<th scope=\"col\" class=\"mat-hide-sm\">Country</th>", body);
+        Assert.Contains("<th scope=\"col\">Country</th>", body);
         Assert.Matches("<select class=\"mat-select\" id=\"stats-f-country\" name=\"country\"", body);
         Assert.Contains("<option value=\"DE\">Germany</option>", body);
 
@@ -195,17 +195,43 @@ public sealed class StatisticsPageTests(MatcadFactory factory) : IClassFixture<M
     }
 
     [Fact]
-    public async Task The_recent_requests_are_25_or_all_that_were_read()
+    public async Task The_recent_requests_go_on_page_by_page_to_the_oldest()
     {
         var browser = await SignedInAsync();
 
-        var (_, few) = await browser.GetAsync("/Statistics?range=7d");
-        var (_, all) = await browser.GetAsync("/Statistics?range=7d&recent=100");
+        var (_, newest) = await browser.GetAsync("/Statistics?range=7d");
+        var older = Regex.Match(newest, "href=\"(/Statistics\\?range=7d&amp;before=\\d+-\\d+)#recent-title\"");
+        Assert.True(older.Success);
+        var (_, rest) = await browser.GetAsync(WebUtility.HtmlDecode(older.Groups[1].Value));
 
-        Assert.Equal(25, RecentRows(few));
-        Assert.Contains("href=\"/Statistics?range=7d&amp;recent=100#recent-title\">Show 40</a>", few);
-        Assert.Equal(40, RecentRows(all));
-        Assert.DoesNotContain(">Show 40</a>", all);
+        Assert.Equal(25, RecentRows(newest));
+        Assert.Equal(15, RecentRows(rest));
+        Assert.DoesNotMatch("before=\\d+-\\d+#recent-title", rest); // nothing older
+        Assert.Contains("href=\"/Statistics?range=7d#recent-title\"", rest); // back to the newest
+        Assert.Contains("40 requests", rest); // only the list turns its page, the figures stay
+    }
+
+    [Fact]
+    public async Task An_exact_code_an_address_in_the_search_and_a_bar_are_filters_of_their_own()
+    {
+        var browser = await SignedInAsync();
+
+        var (_, body) = await browser.GetAsync("/Statistics?range=7d");
+        Assert.Contains("id=\"status-codes\"", body);
+        Assert.Contains("href=\"/Statistics?range=7d&amp;status=502\"", body);
+
+        var (_, bad) = await browser.GetAsync("/Statistics?status=502,504");
+        Assert.Contains("Status: 502, 504", bad);
+        Assert.Contains("4 requests", bad);
+
+        var (search, _) = await browser.GetAsync("/Statistics?q=203.0.113.7");
+        Assert.Equal(HttpStatusCode.Redirect, search.StatusCode);
+        Assert.Equal("/Statistics?client=203.0.113.7", search.Headers.Location!.OriginalString);
+
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var (_, span) = await browser.GetAsync($"/Statistics?from={now - 3_300_000}&to={now + 60_000}");
+        Assert.Contains("6 requests", span); // the seeded requests are ten minutes apart
+        Assert.Contains($"name=\"from\" value=\"{now - 3_300_000}\"", span); // the filters keep the time
     }
 
     private static int RecentRows(string html) => Regex.Matches(html[html.IndexOf("id=\"recent-title\"", StringComparison.Ordinal)..], "<td data-label=\"Time\"").Count;

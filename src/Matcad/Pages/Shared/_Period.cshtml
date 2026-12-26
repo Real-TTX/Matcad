@@ -1,0 +1,29 @@
+@model PeriodModel
+@using Matcad.Services
+@{
+    var period = Model.Period;
+    DateTime At(long time) => DateTimeOffset.FromUnixTimeMilliseconds(time).UtcDateTime;
+}
+<div class="mc-period">
+    <nav class="mat-seg" aria-label="Period">
+        @foreach (var (value, label, title) in LogPeriod.All)
+        {
+            var current = !period.IsSpan && value == period.Range;
+            <a class="mat-seg__btn @(current ? "is-active" : "")" href="@Model.UrlOf(new LogPeriod(value))" title="@title" aria-current="@(current ? "true" : null)">@label</a>
+        }
+    </nav>
+    @if (period.IsSpan)
+    {
+        var sameDay = period.To - period.From < 86_400_000;
+        <span class="mat-chip">@Ui.LocalTime(At(period.From!.Value), "datetime") to @Ui.LocalTime(At(period.To!.Value), sameDay ? "clock" : "datetime")<a class="mat-chip__x" href="@Model.UrlOf(new LogPeriod(period.Range))" aria-label="Back to the whole period">@Ui.Icon("x")</a></span>
+    }
+    @if (Model.Actions.Count > 0)
+    {
+        <div class="mc-period__actions">
+            @foreach (var a in Model.Actions)
+            {
+                <a class="mat-btn mat-btn--secondary" href="@a.Href">@Ui.Icon(a.Icon)<span>@a.Text</span></a>
+            }
+        </div>
+    }
+</div>

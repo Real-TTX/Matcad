@@ -61,6 +61,8 @@ public class LogIngestService : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         _log.LogInformation("Log ingest watching {Path}", _logPath);
+        try { await FillLiveLogAsync(stoppingToken); }
+        catch (Exception ex) { _log.LogDebug(ex, "The live log starts empty"); }
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -77,6 +79,18 @@ public class LogIngestService : BackgroundService
             var idle = !s.RequestLogEnabled && !s.LiveLogEnabled;
             await Task.Delay(TimeSpan.FromSeconds(idle ? 10 : 1), stoppingToken);
         }
+    }
+
+    /// <summary>After a start the live log begins with the last stored requests, not with an empty list.</summary>
+    internal async Task FillLiveLogAsync(CancellationToken ct)
+    {
+        if (_store.Settings is not { LiveLogEnabled: true, RequestLogEnabled: true } || _broadcaster.Recent().Count > 0) return;
+        await using var scope = _scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<MatcadDbContext>();
+        var rows = await db.RequestLogs.AsNoTracking().OrderByDescending(r => r.Timestamp).ThenByDescending(r => r.Id).Take(50).ToListAsync(ct);
+        foreach (var r in Enumerable.Reverse(rows))
+            _broadcaster.Publish(new LogEntry(DateTimeOffset.FromUnixTimeMilliseconds(r.Timestamp).UtcDateTime, r.Host, r.Method, r.Path, r.Status, r.RemoteIp,
+                r.DurationMs, r.Country, r.Refusal));
     }
 
     internal async Task TailOnce(CancellationToken ct)

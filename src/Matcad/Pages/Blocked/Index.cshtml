@@ -1,0 +1,219 @@
+@page
+@model Matcad.Pages.Blocked.IndexModel
+@using Matcad.Services
+@{
+    ViewData["Title"] = "Blocked";
+    ViewData["Crumbs"] = Crumbs.Of(("Blocked", null));
+    var stats = Model.Stats;
+    string N(long value) => Matcad.Pages.Blocked.IndexModel.N(value);
+    string Percent(double share) => StatisticsModel.Percent(share);
+    TopListRow Row(string text, string? href, int count, string? note = null) => new(text, href, N(count), Model.Share(count, stats.Total), note);
+    var top = stats.Countries.FirstOrDefault(c => c.Code != null);
+    var known = stats.Countries.Count(c => c.Code != null);
+    // Of one client only, the requests of its whole country would say nothing.
+    var showPassed = Model.Client.Length == 0;
+}
+
+@if (Model.RequestLogOff && Model.AnythingStored)
+{
+    <div class="mat-alert mat-alert--info" role="status">
+        @Ui.Icon("info")
+        <div class="mat-alert__body">
+            <span class="mat-alert__title">The request history is off</span>
+            <span>What you see here was stored before.</span>
+            @if (Model.IsAdmin)
+            {
+                <div class="mat-alert__actions"><a class="mat-btn mat-btn--secondary mat-btn--sm" href="/Settings?tab=logs">@Ui.Icon("settings")<span>Open the log settings</span></a></div>
+            }
+        </div>
+    </div>
+}
+
+<div class="mat-list">
+    @if (Model.AnythingStored || Model.ToolsActive)
+    {
+        <partial name="_Toolbar" model="Model.Toolbar" />
+        <partial name="_Period" model="Model.PeriodRow" />
+    }
+
+    @if (!Model.AnythingStored)
+    {
+        <div class="mat-empty mat-empty--framed mat-empty--first">
+            <span class="mat-empty__icon">@Ui.Icon("filter")</span>
+            @if (Model.RequestLogOff)
+            {
+                <div class="mat-empty__title">The request history is off</div>
+                if (Model.IsAdmin) { <a class="mat-btn mat-btn--primary" href="/Settings?tab=logs">@Ui.Icon("settings")<span>Turn it on</span></a> }
+            }
+            else if (Model.RulesInEffect)
+            {
+                <div class="mat-empty__title">Nothing blocked yet</div>
+            }
+            else
+            {
+                <div class="mat-empty__title">No rule blocks anything</div>
+                if (Model.IsAdmin) { <a class="mat-btn mat-btn--primary" href="/Settings?tab=region">@Ui.Icon("globe")<span>Set a country rule</span></a> }
+            }
+        </div>
+    }
+    else if (stats.Total == 0)
+    {
+        <div class="mat-empty mat-empty--framed">
+            <span class="mat-empty__icon">@Ui.Icon(Model.ToolsActive ? "search" : "filter")</span>
+            <div class="mat-empty__title">@(Model.ToolsActive ? "Nothing matches" : $"Nothing blocked {Model.Period.Text}")</div>
+            <div class="mat-row mc-empty__actions">
+                @if (Model.ToolsActive)
+                {
+                    <a class="mat-btn mat-btn--secondary" href="@Model.Toolbar.UrlCleared()">Clear search and filter</a>
+                }
+                @if (Model.Period.IsSpan || Model.Period.Range != "all")
+                {
+                    <a class="mat-btn mat-btn--secondary" href="@Model.PeriodRow.UrlOf(new LogPeriod("all"))">@Ui.Icon("clock")<span>Show all time</span></a>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@if (stats.Total > 0)
+{
+    <div class="mat-stats mc-stats5">
+        <div class="mat-stat">@Ui.Icon("filter", "mat-stat__icon")<span class="mat-stat__label">Blocked</span><span class="mat-stat__value">@N(stats.Total)</span><span class="mat-stat__delta">@Percent(Model.Share(stats.Total, stats.Requests)) of @(Model.Host.Length > 0 ? "its" : "all") requests</span></div>
+        <div class="mat-stat">@Ui.Icon("globe", "mat-stat__icon")<span class="mat-stat__label">Countries</span><span class="mat-stat__value">@N(known)</span><span class="mat-stat__delta">@(top == null ? "none is known" : known == 1 ? Matcad.Pages.Blocked.IndexModel.CountryName(top.Code) : $"most from {Matcad.Pages.Blocked.IndexModel.CountryName(top.Code)}")</span></div>
+        <div class="mat-stat">@Ui.Icon("users", "mat-stat__icon")<span class="mat-stat__label">Clients</span><span class="mat-stat__value">@N(stats.DistinctClients)</span><span class="mat-stat__delta">@(stats.DistinctClients == 1 ? "address" : "addresses")</span></div>
+        <div class="mat-stat">@Ui.Icon("route", "mat-stat__icon")<span class="mat-stat__label">Hosts</span><span class="mat-stat__value">@N(stats.DistinctHosts)</span><span class="mat-stat__delta">asked for</span></div>
+        <div class="mat-stat">@Ui.Icon("clock", "mat-stat__icon")<span class="mat-stat__label">Last blocked</span><span class="mat-stat__value">@Ui.LocalTime(stats.LastAt!.Value, "ago")</span><span class="mat-stat__delta">@if (Model.LogStarts is { } since) { <span>stored since @Ui.LocalTime(since, "date")</span> } else { @Model.Period.Text }</span></div>
+    </div>
+
+    <section class="mat-card mat-card--flush mc-countries" aria-labelledby="countries-title">
+        <div class="mat-card__head">@Ui.Icon("globe")<h2 class="mat-card__title" id="countries-title">Countries</h2></div>
+        <div class="mat-card__body">
+            <div class="mat-table-wrap">
+                <table class="mat-table mat-table--compact" id="countries-table">
+                    <caption class="mat-sr-only">Blocked requests by country</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Country</th><th scope="col" class="mat-num">Blocked</th><th scope="col" class="mat-num">Share</th>
+                            @if (showPassed)
+                            {
+                                <th scope="col" class="mat-num" title="Requests from this country that were not blocked">Let through</th>
+                            }
+                            <th scope="col" class="mat-num">Clients</th><th scope="col">Last blocked</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var c in stats.Countries)
+                        {
+                            <tr>
+                                <td data-label="Country" class="mat-table__primary"><a href="@Model.UrlWith(("country", c.Code ?? RefusalFilter.NoCountry))">@Matcad.Pages.Blocked.IndexModel.CountryName(c.Code)</a>@if (c.Code != null) { <text> </text><span class="mat-muted mat-mono">@c.Code</span> }</td>
+                                <td data-label="Blocked" class="mat-num mat-mono mat-table__keep-label mc-countries__count">@N(c.Count)</td>
+                                <td data-label="Share" class="mat-num"><div class="mc-share"><div class="mat-meter mat-meter--sm" aria-hidden="true"><div class="mat-meter__fill" data-value="@StatisticsModel.MeterValue(Model.Share(c.Count, stats.Total))"></div></div><span class="mat-mono mc-share__pct">@Percent(Model.Share(c.Count, stats.Total))</span></div></td>
+                                @if (showPassed)
+                                {
+                                    <td data-label="Let through" class="mat-num mat-mono mat-table__keep-label">@if (c.Code == null) { @Ui.None } else { @N(c.Passed) }</td>
+                                }
+                                <td data-label="Clients" class="mat-num mat-mono mat-table__keep-label">@N(c.Clients)</td>
+                                <td data-label="Last blocked" class="mat-nowrap mat-table__keep-label">@Ui.LocalTime(c.LastAt, "ago")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        @if (stats.Countries.Count > 10)
+        {
+            <div class="mc-toplist__more"><button type="button" class="mat-btn mat-btn--ghost mat-btn--block" data-mc-more="10" aria-expanded="false" aria-controls="countries-table">Show all @stats.Countries.Count</button></div>
+        }
+        @if (known > 0)
+        {
+            <div class="mat-card__foot"><span class="mat-hint"><a href="https://db-ip.com">IP geolocation by DB-IP</a></span></div>
+        }
+    </section>
+
+    <partial name="_SeriesChart" model="@(new SeriesChartModel("Blocked over time", stats.Series, stats.SeriesUnit, stats.Total, Model.UrlOfSpan, Blocked: true))" />
+
+    <div class="mat-grid mc-toplists mc-blocked">
+        <section class="mat-card mat-card--flush mc-toplist" aria-labelledby="rules-title">
+            <div class="mat-card__head">@Ui.Icon("filter")<h2 class="mat-card__title" id="rules-title">Rules</h2></div>
+            <div class="mat-card__body">
+                <div class="mat-table-wrap">
+                    <table class="mat-table mat-table--compact" id="rules-table">
+                        <caption class="mat-sr-only">Blocked requests by the rule that refused them</caption>
+                        <thead><tr><th scope="col">Rule</th><th scope="col" class="mat-num">Blocked</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
+                        <tbody>
+                            @foreach (var rule in Model.Rules.Take(20))
+                            {
+                                <tr>
+                                    <td data-label="Rule" class="mat-table__primary"><span class="mc-oneline" title="@(rule.Where == null ? rule.Text : $"{rule.Text}, {rule.Where}")"><a href="@rule.Href">@rule.Text</a>@if (rule.Where != null) { <text> </text><span class="mat-muted">@rule.Where</span> }</span></td>
+                                    <td data-label="Blocked" class="mat-num mat-mono mat-table__keep-label">@N(rule.Count)</td>
+                                    <td data-label="Actions" class="mat-table__cell-actions">@if (rule.RuleHref != null) { <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" href="@rule.RuleHref" aria-label="Open the rule: @rule.Text @rule.Where" title="Open the rule">@Ui.Icon("edit")</a> }</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            @if (Model.Rules.Count > TopListModel.Few)
+            {
+                <div class="mc-toplist__more"><button type="button" class="mat-btn mat-btn--ghost mat-btn--block" data-mc-more aria-expanded="false" aria-controls="rules-table">Show all @Math.Min(20, Model.Rules.Count)</button></div>
+            }
+        </section>
+        <partial name="_TopList" model="@(new TopListModel("hosts", "route", "Top hosts", "Host", stats.TopHosts.Select(c => Row(c.Key, Model.UrlWith(("host", c.Key)), c.Value)).ToList(), Counted: "Blocked"))" />
+        <partial name="_TopList" model="@(new TopListModel("clients", "users", "Top clients", "Client address", stats.TopClients.Select(c => Row(c.Address, c.Address.Length > 0 ? Model.UrlWith(("client", c.Address)) : null, c.Count, c.Country)).ToList(), Mono: true, Counted: "Blocked"))" />
+        <partial name="_TopList" model="@(new TopListModel("paths", "link", "Top paths", "Path", stats.TopPaths.Select(c => Row(c.Key, null, c.Value)).ToList(), Mono: true, Counted: "Blocked"))" />
+    </div>
+
+    var showCountry = stats.Recent.Any(r => r.Country != null);
+    <section class="mat-card mat-card--flush" aria-labelledby="recent-title">
+        <div class="mat-card__head">@Ui.Icon("clock")<h2 class="mat-card__title" id="recent-title">Recently blocked</h2>@if (Model.Before.Length > 0) { <span class="mat-card__sub">older ones</span> }</div>
+        <div class="mat-card__body">
+            <div class="mat-table-wrap">
+                <table class="mat-table mat-table--compact mc-recent" id="recent-blocked">
+                    <caption class="mat-sr-only">Recently blocked requests, newest first</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Time</th><th scope="col">Host</th><th scope="col">Path</th><th scope="col">Rule</th><th scope="col">Client</th>
+                            @if (showCountry) { <th scope="col">Country</th> }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in stats.Recent)
+                        {
+                            <tr>
+                                <td data-label="Time" class="mat-mono mat-nowrap">@Ui.LocalTime(r.At, "seconds")</td>
+                                <td data-label="Host" class="mat-nowrap mc-recent__host"><a class="mc-quiet" href="@Model.UrlWith(("host", r.Host))">@r.Host</a></td>
+                                <td data-label="Path" class="mat-table__primary mat-mono mc-recent__path"><span class="mc-oneline" title="@r.Method @r.Path">@r.Path</span></td>
+                                <td data-label="Rule" class="mc-recent__status"><a class="mc-quiet" href="@Model.UrlWith(("reason", r.Reason))">@Refusals.NameOf(r.Reason)</a></td>
+                                <td data-label="Client" class="mat-mono mc-recent__client">@if (string.IsNullOrEmpty(r.RemoteIp)) { @Ui.None } else { <a class="mc-quiet" href="@Model.UrlWith(("client", r.RemoteIp))">@r.RemoteIp</a> }</td>
+                                @if (showCountry)
+                                {
+                                    <td data-label="Country" class="mc-recent__country">@if (r.Country == null) { @Ui.None } else { <a class="mc-quiet" href="@Model.UrlWith(("country", r.Country))">@Matcad.Pages.Blocked.IndexModel.CountryName(r.Country)</a> }</td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <partial name="_Older" model="@(new OlderModel(Model.OlderUrl, Model.Before.Length > 0 ? Model.UrlWith() + "#recent-title" : null))" />
+    </section>
+}
+
+@if (Model.NotLogged.Count > 0 && !Model.RequestLogOff)
+{
+    <p class="mat-hint">
+        Not counted, because their requests are not logged:
+        @for (var i = 0; i < Model.NotLogged.Count && i < 5; i++)
+        {
+            var route = Model.NotLogged[i];
+            var name = string.IsNullOrWhiteSpace(route.Host) ? $"port {route.ListenPort}" : route.Host;
+            if (i > 0) { <text>, </text> }
+            if (route.IsDerived) { @name } else { <a href="/Routes/Edit?id=@route.Id#route-logging">@name</a> }
+        }
+        @if (Model.NotLogged.Count > 5) { <text> and @(Model.NotLogged.Count - 5) more</text> }
+    </p>
+}
+
+@section Scripts {
+    <script src="~/js/statistics.js" asp-append-version="true"></script>
+}

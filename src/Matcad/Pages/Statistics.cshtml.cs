@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Web;
 using Matcad.Config;
 using Matcad.Controls;
 using Matcad.Services;
@@ -8,7 +7,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace Matcad.Pages;
 
-/// <summary>Request-log statistics with filtering (time range, host, status class, method, path, country, client); the numbers come from <see cref="RequestLogQueries"/>.</summary>
+/// <summary>Request-log statistics with filtering (time range, host, status, method, path, country, client); the numbers come from <see cref="RequestLogQueries"/>.</summary>
 public class StatisticsModel : PageModel
 {
     private readonly RequestLogQueries _log;
@@ -28,22 +27,21 @@ public class StatisticsModel : PageModel
 
     [BindProperty(SupportsGet = true)] public string Range { get; set; } = "24h";
     [BindProperty(SupportsGet = true)] public string Host { get; set; } = "";
-    [BindProperty(SupportsGet = true)] public string Status { get; set; } = "";   // "", "2","3","4","5"
+    [BindProperty(SupportsGet = true)] public string Status { get; set; } = "";   // classes, codes and "blocked", comma separated (StatusFilter)
     [BindProperty(SupportsGet = true)] public string Method { get; set; } = "";
     [BindProperty(SupportsGet = true)] public string Q { get; set; } = "";        // path contains
     [BindProperty(SupportsGet = true)] public string Country { get; set; } = "";  // ISO code of the client's country
     [BindProperty(SupportsGet = true)] public string Client { get; set; } = "";   // one client address
 
-    /// <summary>How many of the recent requests are shown: a few, or 100 on request.</summary>
-    [BindProperty(SupportsGet = true)] public int Recent { get; set; }
+    /// <summary>A span of its own (UTC unix milliseconds), opened from a bar of a chart; it wins over the period.</summary>
+    [BindProperty(SupportsGet = true)] public long? From { get; set; }
+    [BindProperty(SupportsGet = true)] public long? To { get; set; }
 
-    /// <summary>The periods to choose from: the value of the address, the short word of the button and the long one.</summary>
-    public static readonly IReadOnlyList<(string Value, string Label, string Title)> Periods =
-    [
-        ("1h", "1 h", "Last hour"), ("24h", "24 h", "Last 24 hours"), ("7d", "7 d", "Last 7 days"), ("30d", "30 d", "Last 30 days"), ("all", "All", "All stored requests"),
-    ];
+    /// <summary>The recent requests behind this place (<see cref="LogCursor"/>); empty = the newest.</summary>
+    [BindProperty(SupportsGet = true)] public string Before { get; set; } = "";
 
-    private const int FewRecent = 25;
+    public LogPeriod Period { get; private set; } = new(LogPeriod.Default);
+    public PeriodModel PeriodRow { get; private set; } = null!;
 
     /// <summary>The path search and the filters (rule LIST-03); everything is sent as one GET request.</summary>
     public ToolbarModel Toolbar { get; private set; } = null!;
@@ -59,21 +57,24 @@ public class StatisticsModel : PageModel
     public int C3xx => Stats.C3xx;
     public int C4xx => Stats.C4xx;
     public int C5xx => Stats.C5xx;
+    public int Refused => Stats.Refused;
+    public IReadOnlyList<TrafficStatus> Codes => Stats.Codes;
     public IReadOnlyList<TrafficBucket> Series => Stats.Series;
     public string SeriesUnit => Stats.SeriesUnit;
-    public IReadOnlyList<TrafficCount> TopHosts => Stats.TopHosts;
-    public IReadOnlyList<TrafficCount> TopPaths => Stats.TopPaths;
+    public IReadOnlyList<TrafficTarget> TopHosts => Stats.TopHosts;
+    public IReadOnlyList<TrafficTarget> TopPaths => Stats.TopPaths;
     public IReadOnlyList<TrafficCount> TopClients => Stats.TopClients;
     public IReadOnlyList<TrafficCount> TopCountries => Stats.TopCountries;
     /// <summary>The host filter: the hosts of the routes and the hosts in the log.</summary>
     public IReadOnlyList<string> HostOptions { get; private set; } = [];
-    public IReadOnlyList<TrafficRequest> RecentRows { get; private set; } = [];
+    public IReadOnlyList<TrafficRequest> RecentRows => Stats.Recent;
 
-    /// <summary>How many recent requests there are to show (100 at most).</summary>
-    public int RecentAvailable => Stats.Recent.Count;
+    /// <summary>The page with the older requests, at their table; null when there are none.</summary>
+    public string? OlderUrl => Stats.Older is { } older ? UrlWith("before", older.ToString()) + "#recent-title" : null;
 
-    /// <summary>The page of the route that serves the chosen host; null without a host filter or without a route of one's own for it.</summary>
-    public string? RouteUrl { get; private set; }
+    /// <summary>The first day in the log when it reaches back less than the chosen week or month; else null.</summary>
+    public DateTime? LogStarts => !Period.IsSpan && Period.Range is "7d" or "30d" && Stats.StoredSince is { } since
+        && since > DateTimeOffset.FromUnixTimeMilliseconds(Period.Start(DateTimeOffset.UtcNow)!.Value).UtcDateTime.AddHours(1) ? since : null;
 
     /// <summary>Anything is stored at all (the hosts in the log do not depend on the filters): tells "nothing yet" from "nothing matches" (LIST-11).</summary>
     public bool AnythingStored => Stats.Hosts.Count > 0;
@@ -88,44 +89,62 @@ public class StatisticsModel : PageModel
     /// <summary>The GeoIP database is there: without it no country is looked up.</summary>
     public bool GeoIpLoaded { get; private set; }
 
-    /// <summary>The busiest bar of the series (null when every bar is empty).</summary>
-    public TrafficBucket? Peak { get; private set; }
-
     /// <summary>The time the page covers, in words: "in the last 24 hours".</summary>
-    public string RangeText => Range switch
-    {
-        "1h" => "in the last hour",
-        "7d" => "in the last 7 days",
-        "30d" => "in the last 30 days",
-        "24h" => "in the last 24 hours",
-        _ => "in all stored requests",
-    };
+    public string RangeText => Period.Text;
 
     public static readonly string[] MethodOptions = { "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS" };
 
-    public async Task OnGetAsync()
+    public async Task<IActionResult> OnGetAsync()
     {
-        if (string.IsNullOrEmpty(Range)) Range = "24h";
-        else if (Periods.All(p => p.Value != Range)) Range = "all"; // what the query makes of an unknown period
-        Stats = await _log.StatisticsAsync(new TrafficFilter(Range, Host, Status, Method, Q, Country, Client), HttpContext.RequestAborted);
-        HostOptions = _routes.All().Where(r => !string.IsNullOrWhiteSpace(r.Host) && !r.Host.StartsWith("*.", StringComparison.Ordinal))
-            .Select(r => r.Host.ToLowerInvariant()).Concat(Stats.Hosts)
-            .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToList();
-        RecentRows = Recent > FewRecent ? Stats.Recent : Stats.Recent.Take(FewRecent).ToList();
-        RouteUrl = RouteLookup.Of(_store.Routes, Host) is { } route ? $"/Routes/Edit?id={route.Id}" : null;
-        Peak = Series.Where(b => b.Count > 0).MaxBy(b => b.Count);
+        // An empty field of the form arrives as null, whatever the type says.
+        (Host, Status, Method, Q) = (Host ?? "", Status ?? "", Method ?? "", Q ?? "");
+        (Country, Client) = (Country ?? "", Client ?? "");
+        // An address typed into the search is the client meant, not a part of a path.
+        if (PageAddress.ClientIn(Q) is { } client)
+        {
+            Q = "";
+            Period = LogPeriod.Of(Range, From, To);
+            return Redirect(UrlWith("client", client));
+        }
+
+        Period = LogPeriod.Of(Range, From, To);
+        Range = Period.Range;
+        Status = StatusFilter.Parse(Status).ToString();
+        var before = LogCursor.Parse(Before);
+        Before = before?.ToString() ?? "";
+        var routes = _routes.All();
+        Stats = await _log.StatisticsAsync(new TrafficFilter(Range, Host, Status, Method, Q, Country, Client)
+        {
+            From = Period.From, To = Period.To, Before = before,
+            ActiveHosts = routes.Where(r => r.Enabled && !string.IsNullOrWhiteSpace(r.Host)).Select(r => r.Host).ToList(),
+        }, HttpContext.RequestAborted);
+        HostOptions = routes.Where(r => !string.IsNullOrWhiteSpace(r.Host) && !r.IsPassthrough).Select(r => r.Host.ToLowerInvariant())
+            .Concat(Stats.Hosts).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToList();
         GeoIpLoaded = _geoIp.Status.State != GeoIpState.Missing;
         Toolbar = BuildToolbar();
+        PeriodRow = new PeriodModel(Period, UrlOf, Ways(routes));
+        return Page();
     }
 
-    /// <summary>The page with 100 recent requests, at their table.</summary>
-    public string MoreRecentUrl
+    /// <summary>The ways on from the chosen host, client or country: the route that serves the host, the live log, what was blocked.</summary>
+    private List<PeriodAction> Ways(IReadOnlyList<RouteConfig> routes)
     {
-        get
+        var ways = new List<PeriodAction>();
+        if (Refused > 0 && (Host.Length > 0 || Client.Length > 0 || Country.Length > 0))
+            ways.Add(new PeriodAction("filter", $"Blocked ({Refused.ToString("N0", CultureInfo.InvariantCulture)})",
+                PageAddress.Of("/Blocked", [.. Period.Parameters, ("country", Country), ("host", Host), ("client", Client)])));
+        if (Host.Length > 0)
         {
-            var url = UrlWith("range", Range == "24h" ? "" : Range);
-            return url + (url.Contains('?') ? "&" : "?") + "recent=100#recent-title";
+            if (_store.Settings.LiveLogEnabled && !Host.StartsWith("*.", StringComparison.Ordinal))
+                ways.Add(new PeriodAction("activity", "Live", PageAddress.Of("/Logs", [("q", Host)])));
+            // Every route, not only the ones with a page: a name of Docker or of Matcad itself must not lead to the wildcard above it.
+            if (RouteLookup.Of(routes, Host) is { } route)
+                ways.Add(route.IsDerived ? new PeriodAction("route", "Show the route", PageAddress.Of("/Routes", [("q", route.Host)]))
+                    : new PeriodAction("route", "Open the route", $"/Routes/Edit?id={route.Id}"));
+            else if (Total > 0)
+                ways.Add(new PeriodAction("plus", "Add a route", PageAddress.Of("/Routes/Edit", [("host", RouteLookup.WithoutPort(Host))])));
         }
+        return ways;
     }
 
     /// <summary>The share of all matching requests in percent (0 without requests).</summary>
@@ -139,18 +158,26 @@ public class StatisticsModel : PageModel
     public static string MeterValue(double share) =>
         (share <= 0 ? 0 : Math.Max(1, share)).ToString("0.##", CultureInfo.InvariantCulture);
 
-    /// <summary>The address of the page with the tools in effect and <paramref name="name"/> set to <paramref name="value"/> (removed when empty).</summary>
-    public string UrlWith(string name, string? value)
+    /// <summary>A duration as the pages write it: "0.1 ms", "84 ms", "1.4 s".</summary>
+    public static string Duration(double ms) => ms switch
     {
-        var tools = new List<(string Name, string Value)>
-        {
-            ("range", Range == "24h" ? "" : Range), ("host", Host), ("status", Status), ("method", Method), ("country", Country), ("client", Client), ("q", Q),
-        };
-        var pairs = tools.Select(t => t.Name == name ? (t.Name, value ?? "") : t).Where(t => !string.IsNullOrWhiteSpace(t.Item2))
-            .Select(t => $"{t.Item1}={HttpUtility.UrlEncode(t.Item2)}");
-        var query = string.Join("&", pairs);
-        return query.Length == 0 ? "/Statistics" : "/Statistics?" + query;
-    }
+        < 10 => ms.ToString("0.0", CultureInfo.InvariantCulture) + "\u00a0ms",
+        < 1000 => ms.ToString("0", CultureInfo.InvariantCulture) + "\u00a0ms",
+        _ => (ms / 1000).ToString("#,0.0", CultureInfo.InvariantCulture) + "\u00a0s",
+    };
+
+    private (string Name, string? Value)[] Tools =>
+        [("host", Host), ("status", Status), ("method", Method), ("country", Country), ("client", Client), ("q", Q)];
+
+    /// <summary>The address of the page with the tools in effect and <paramref name="name"/> set to <paramref name="value"/> (removed when empty).
+    /// The recent requests start with the newest again, unless it is <c>before</c> that is set.</summary>
+    public string UrlWith(string name, string? value) =>
+        PageAddress.Of("/Statistics", [.. Period.Parameters, .. Tools.Select(t => t.Name == name ? (t.Name, value) : t), ("before", name == "before" ? value : null)]);
+
+    /// <summary>The page with another time and the tools in effect.</summary>
+    public string UrlOf(LogPeriod period) => PageAddress.Of("/Statistics", [.. period.Parameters, .. Tools]);
+
+    public string UrlOfSpan(long from, long to) => UrlOf(new LogPeriod(Range, from, to));
 
     /// <summary>The name of a country code for the page: "Germany".</summary>
     public static string CountryName(string code) => Countries.NameOf(code);
@@ -160,7 +187,7 @@ public class StatisticsModel : PageModel
         var filters = new List<FilterField>
         {
             new("host", "Host", HostOptions.Select(h => new FilterOption(h, h)).ToList(), Selected(Host)) { AllLabel = "All hosts" },
-            new("status", "Status", [new("2", "2xx successful"), new("3", "3xx redirected"), new("4", "4xx client error"), new("5", "5xx server error")], Selected(Status)) { AllLabel = "All status codes" },
+            new("status", "Status", StatusOptions(), Selected(Status)) { AllLabel = "All status codes" },
             new("method", "Method", MethodOptions.Select(m => new FilterOption(m, m)).ToList(), Selected(Method)) { AllLabel = "All methods" },
         };
         if (ShowCountries)
@@ -182,14 +209,26 @@ public class StatisticsModel : PageModel
             Action = "/Statistics",
             Label = "Statistics",
             Search = Q,
-            SearchPlaceholder = "Path contains",
+            SearchPlaceholder = "Path or client address",
             SearchField = true,
             Noun = "requests",
             Total = (int)Math.Min(Total, int.MaxValue),
             Matching = (int)Math.Min(Total, int.MaxValue),
             Filters = filters,
-            Keep = Range == "24h" ? [] : [("range", Range)],
+            Keep = Period.Parameters,
         };
+    }
+
+    /// <summary>The classes, what the rules refused and the codes of the result; a filter of another shape ("502,504") as an option of its own.</summary>
+    private List<FilterOption> StatusOptions()
+    {
+        var options = new List<FilterOption>
+        {
+            new("2", "2xx successful"), new("3", "3xx redirected"), new("4", "4xx client error"), new("5", "5xx server error"), new(StatusFilter.BlockedValue, "Blocked by a rule"),
+        };
+        options.AddRange(Codes.OrderBy(c => c.Code).Select(c => c.Code.ToString(CultureInfo.InvariantCulture)).Select(c => new FilterOption(c, StatusFilter.Parse(c).Label)));
+        if (Status.Length > 0 && options.All(o => o.Value != Status)) options.Add(new FilterOption(Status, StatusFilter.Parse(Status).Label));
+        return options;
     }
 
     private static string? Selected(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;

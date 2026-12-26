@@ -57,19 +57,21 @@
 .mc-dash__empty { padding-block: var(--mat-space-8); }
 .mc-dash__calm { display: flex; align-items: center; gap: var(--mat-space-3); margin: 0; padding: var(--mat-space-2) var(--mat-space-5) var(--mat-space-5); color: var(--mat-text-muted); }
 .mc-dash__calm > .mat-icon { flex: none; color: var(--mat-success-text); }
-/* The six figures in even rows: two, three or six beside each other, never five and one. */
-@media (min-width: 601px) { .mat-stats.mc-stats6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (min-width: 1100px) { .mat-stats.mc-stats6 { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+/* The seven figures in full rows: pairs and a last one across on a phone, four and three, or all beside each other. */
+@media (max-width: 600px) { .mc-stats7 > .mat-stat:last-child { grid-column: 1 / -1; } }
+@media (min-width: 601px) {
+  .mat-stats.mc-stats7 { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .mc-stats7 > .mat-stat { grid-column-end: span 3; }
+  .mc-stats7 > .mat-stat:nth-child(n+5) { grid-column-end: span 4; }
+}
+@media (min-width: 1360px) { .mat-stats.mc-stats7 { grid-template-columns: repeat(7, minmax(0, 1fr)); } .mc-stats7 > .mat-stat:nth-child(n) { grid-column-end: auto; } }
 .mc-spark { margin: 0; }
 .mc-bars.mc-bars--spark { display: flex; align-items: flex-end; gap: 3px; height: 5.5rem; }
 .mc-bars--spark .mc-bars__bar { display: flex; flex: 1 1 0; align-items: flex-end; min-width: 2px; height: 100%; background: var(--mat-surface-2); border-radius: var(--mat-radius-xs) var(--mat-radius-xs) 0 0; }
 .mc-bars--spark .mc-bars__fill { display: flex; flex-direction: column; width: 100%; height: var(--mc-value, 0%); overflow: hidden; background: var(--mc-requests); border-radius: var(--mat-radius-xs) var(--mat-radius-xs) 0 0; }
-.mc-spark__err { flex: none; width: 100%; height: var(--mc-value, 0%); background: var(--mat-danger); }
 .mc-spark__axis { display: flex; justify-content: space-between; margin-top: var(--mat-space-2); color: var(--mat-text-muted); font-size: var(--mat-fs-xs); }
 .mc-spark__caption { display: flex; flex-wrap: wrap; gap: var(--mat-space-1) var(--mat-space-5); margin-top: var(--mat-space-3); color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
 .mc-spark__caption strong { color: var(--mat-text); font-variant-numeric: tabular-nums; }
-.mc-spark__key { display: inline-flex; align-items: center; gap: var(--mat-space-2); }
-.mc-spark__swatch { width: .7rem; height: .7rem; border-radius: var(--mat-radius-xs); background: var(--mat-danger); }
 
 /* -- The live log (_LiveLog, js/live-log.js): the tools, then the lines in a grid of their own. In a narrow card a line takes two rows
       (time, status, duration, client and country; then the method and the address, which may wrap once), so nothing important is cut at 390 px. -- */
@@ -86,7 +88,7 @@
 .mc-log--cc .mc-log__line { grid-template-columns: 5.25rem 3.75rem minmax(0, 1fr) minmax(0, 1.4fr) 2.75rem 4.5rem minmax(0, 9rem) 3.5rem; grid-template-areas: "time method host path status dur ip cc"; }
 .mc-log__lines > .mc-log__line:first-child { border-top: 0; }
 .mc-log__line[hidden] { display: none; }
-.mc-log__line > span, .mc-log__url > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-log__line > span, .mc-log__line > a, .mc-log__url > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mc-log__time { grid-area: time; color: var(--mat-text-muted); }
 .mc-log__method { grid-area: method; }
 .mc-log__url { display: contents; }
@@ -96,6 +98,7 @@
 .mc-log__dur { grid-area: dur; color: var(--mat-text-muted); text-align: end; }
 .mc-log__ip { grid-area: ip; color: var(--mat-text-muted); }
 .mc-log__cc { grid-area: cc; display: none; color: var(--mat-text-muted); }
+.mc-log__why { color: var(--mat-text-muted); font-weight: 400; }
 .mc-log--cc .mc-log__cc { display: block; }
 .mc-log__st-2 { color: var(--mat-success-text); }
 .mc-log__st-3 { color: var(--mat-info-text); }
@@ -114,6 +117,10 @@
   .mc-log__line > .mc-log__url { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; grid-area: url; white-space: normal; overflow-wrap: anywhere; }
   .mc-log__url > * { display: inline; white-space: normal; }
   .mc-log__ip { text-align: end; }
+  /* an IPv6 address is wider than its cell: it takes a line of its own, never an ellipsis nobody can open on a phone */
+  .mc-log__line--v6 { grid-template-areas: "time status dur cc" "ip ip ip ip" "method url url url"; }
+  .mc-log--cc .mc-log__line--v6 { grid-template-areas: "time status dur . cc" "ip ip ip ip ip" "method url url url url"; }
+  .mc-log__line--v6 > .mc-log__ip { text-align: start; white-space: normal; overflow-wrap: anywhere; }
   .mc-log__head { display: none; }
   .mc-log__lines > .mc-log__line:first-child { padding-top: 0; }
 }
@@ -126,7 +133,12 @@
 /* The errors of a bar (data-mc-err: their share of it, --mc-err from matcad.js), stacked at its foot - in any .mc-bars. */
 .mc-bars__fill { display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
 .mc-bars__fill::after { content: ""; flex: none; height: var(--mc-err, 0%); background: var(--mat-danger); }
-.mc-bars__fill[data-mc-err]::after { min-height: 1px; }
+.mc-bars__fill[data-mc-err]:not([data-mc-err="0"])::after { min-height: 1px; }
+/* What a rule of Matcad refused, above the errors: the grey of something settled, not a third alarm. */
+:root { --mc-blocked: color-mix(in oklab, var(--mat-text) 52%, var(--mat-surface)); }
+.mc-bars__fill[data-mc-ref]:not([data-mc-ref="0"])::before { content: ""; flex: none; height: var(--mc-ref, 0%); min-height: 1px; background: var(--mc-blocked); }
+.mc-bars--blocked .mc-bars__fill, .mc-status-meter > .mat-meter__fill[data-tone="blocked"], .mc-countries .mc-share .mat-meter__fill, .mc-blocked .mc-share .mat-meter__fill { background: var(--mc-blocked); }
+a.mc-bars__bar { text-decoration: none; }
 
 /* The five figures on a tablet: three and two that fill the row, five beside each other would cut "Server errors". */
 @media (min-width: 601px) and (max-width: 1099px) {
@@ -136,6 +148,8 @@
 }
 
 /* The period and, with a host chosen, the way to its route. */
+.mc-period__actions { display: flex; flex-wrap: wrap; gap: var(--mat-space-2); margin-inline-start: auto; }
+@media (max-width: 720px) { .mc-period__actions { margin-inline-start: 0; } }
 .mc-period { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--mat-space-3); }
 
 /* Requests over time: a bar per minute, hour or day (.mc-bars, its height in % of the busiest bar). The dashed line is the busiest bar, its
@@ -152,6 +166,7 @@
 .mc-chart__facts, .mc-chart__keys { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-1) var(--mat-space-4); }
 .mc-chart__key { display: inline-flex; align-items: center; gap: var(--mat-space-2); }
 .mc-dot--requests { --mat-swatch: var(--mc-requests); }
+.mc-dot--blocked { --mat-swatch: var(--mc-blocked); }
 .mc-dot--errors { --mat-swatch: var(--mat-danger); }
 @media (max-width: 600px) { .mc-chart .mc-bars { height: 8rem; } }
 
@@ -182,18 +197,32 @@ a.mc-legend__item:hover { background: var(--mat-surface-2); text-decoration: non
 @media (min-width: 1100px) { .mc-toplists { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .mc-oneline { display: block; min-width: 0; padding: 3px; margin: -3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mc-toplist__more { display: none; }
+/* Ten countries, then all of them: the list a country rule is judged by is never cut without a word. */
+.mc-countries:has([data-mc-more][aria-expanded="false"]) .mat-table > tbody > tr:nth-child(n+11) { display: none; }
+.mc-countries .mc-toplist__more:not([hidden]) { display: block; padding: var(--mat-space-2) var(--mat-space-4); border-top: 1px solid var(--mat-border); }
+.mc-countries__count { font-weight: 600; }
+.mc-code { display: inline-flex; align-items: center; gap: var(--mat-space-3); }
+.mc-older { display: flex; gap: var(--mat-space-2); }
 @media (min-width: 721px) {
   .mc-toplist td:first-child { width: 99%; max-width: 0; }
+  .mc-recent__country { white-space: nowrap; }
   .mc-recent__path { width: 99%; min-width: 13rem; max-width: 13rem; }
 }
+/* On a tablet the path and the host give way, so the client and its country stay in sight. */
+@media (min-width: 721px) and (max-width: 1023px) {
+  .mc-recent .mc-recent__path { min-width: 7rem; max-width: 7rem; }
+  .mc-recent .mc-recent__country { white-space: normal; }
+}
 /* A very long host wraps on a tablet instead of pushing the status out of the table. */
-@media (max-width: 1199px) { #recent-requests .mc-recent__host { min-width: 11rem; white-space: normal; overflow-wrap: anywhere; } }
+@media (max-width: 1199px) { .mc-recent .mc-recent__host { min-width: 8.5rem; white-space: normal; overflow-wrap: anywhere; } }
 @media (max-width: 720px) {
-  /* A recent request in two lines: the path with the status at its end, always in the same place, then the time and the host. */
-  #recent-requests > tbody > tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
-  #recent-requests .mc-recent__path { grid-area: 1 / 1 / auto / span 2; }
-  #recent-requests .mc-recent__status { grid-area: 1 / 3; }
-  #recent-requests .mc-recent__host { grid-column: 2 / -1; min-width: 0; }
+  /* A recent request in three lines: the path with the status at its end, always in the same place, the time and the host, the client and its country. */
+  .mc-recent > tbody > tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+  .mc-recent .mc-recent__path { grid-area: 1 / 1 / auto / span 2; }
+  .mc-recent .mc-recent__status { grid-area: 1 / 3; }
+  .mc-recent .mc-recent__host { grid-column: 2 / -1; min-width: 0; }
+  .mc-recent .mc-recent__client { grid-area: 3 / 1 / auto / span 2; min-width: 0; overflow-wrap: anywhere; }
+  .mc-recent .mc-recent__country { grid-area: 3 / 3; text-align: end; }
   .mat-card.mc-toplist:has([data-mc-more][aria-expanded="false"]) .mat-table > tbody > tr:nth-child(n+6) { display: none; }
   .mc-toplist__more { display: block; padding: var(--mat-space-2) var(--mat-space-4); border-top: 1px solid var(--mat-border); }
 }
@@ -206,7 +235,7 @@ a.mc-legend__item:hover { background: var(--mat-surface-2); text-decoration: non
 .mc-share { display: flex; align-items: center; justify-content: flex-end; gap: var(--mat-space-2); }
 .mc-share > .mat-meter { flex: none; width: 5rem; }
 .mc-share__pct { min-width: 4.25rem; text-align: right; }
-@media (max-width: 720px) { .mc-share__pct { min-width: 0; } }
+@media (max-width: 720px) { .mc-share__pct { min-width: 0; } .mc-countries .mc-share > .mat-meter { display: none; } }
 
 /* The ways out of a page without a result, side by side under its text. */
 .mc-empty__actions { justify-content: center; }
