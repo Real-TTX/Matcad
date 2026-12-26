@@ -35,6 +35,9 @@ EXPOSE 4433
 ENV ASPNETCORE_ENVIRONMENT=Production
 # The app listens on 4433 itself (Matcad__Port); the base image's 8080 would only log an "overriding address" warning.
 ENV ASPNETCORE_HTTP_PORTS=
+# No inotify: on a host with many containers its limit (128 instances per user) made pages answer 500, and the files of an image never change.
+ENV DOTNET_USE_POLLING_FILE_WATCHER=1
+ENV DOTNET_HOSTBUILDER__RELOADCONFIGONCHANGE=false
 # The image has no curl: the app asks its own /api/health (200 for ok and degraded, 503 for down; an unreachable Caddy
 # is degraded, so Matcad is not restarted for it). /healthz stays the plain reachability probe (browser banner, offline page).
 HEALTHCHECK --interval=30s --timeout=8s --start-period=30s --retries=3 CMD ["dotnet", "Matcad.dll", "--healthcheck"]
