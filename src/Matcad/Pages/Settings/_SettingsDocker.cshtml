@@ -89,9 +89,9 @@
                                     @if (c.Bound) { <span class="mat-pill mat-pill--ok">Bound</span> }
                                     else { <span class="mat-pill mat-pill--plain">Ignored</span> <span class="mat-muted">@c.Status</span> }
                                 </td>
-                                <td data-label="Host" class="mat-mono mat-text-break">@(c.Host ?? "-")</td>
-                                <td data-label="Authentication" class="mat-hide-sm">@(string.IsNullOrEmpty(c.AuthName) ? "-" : c.AuthName)</td>
-                                <td data-label="Ports" class="mat-hide-sm mat-mono">@c.Ports</td>
+                                <td data-label="Host" class="mat-mono mat-text-break">@Ui.OrNone(c.Host)</td>
+                                <td data-label="Authentication" class="mat-hide-sm">@Ui.OrNone(c.AuthName)</td>
+                                <td data-label="Ports" class="mat-hide-sm mat-mono">@Ui.OrNone(c.Ports)</td>
                                 <td data-label="Image" class="mat-hide-sm mat-mono mat-text-break">@c.Image</td>
                             </tr>
                         }

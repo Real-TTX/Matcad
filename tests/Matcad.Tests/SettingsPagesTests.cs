@@ -216,7 +216,7 @@ public sealed class SettingsPagesTests(MatcadFactory factory) : IClassFixture<Ma
         Assert.Matches("<form(?=[^>]*class=\"mat-card\")(?=[^>]*action=\"/Settings\\?handler=RerunSetup\")[^>]*>", backup);
         Assert.Contains("data-confirm=\"Run the setup again?", backup);
         Assert.Contains("class=\"mat-upload\" data-upload", backup);
-        Assert.Contains("<a class=\"mat-card\" href=\"/Settings/Import\">", backup);
+        Assert.Matches("<a class=\"mat-btn mat-btn--secondary\" href=\"/Settings/Import\">", backup);
         Assert.DoesNotContain("handler=Repush", general);
         Assert.DoesNotContain("handler=RerunSetup", general);
         var push = await browser.PostFormAsync("/Settings?tab=caddy", "/Settings?handler=Repush", new());
@@ -234,14 +234,15 @@ public sealed class SettingsPagesTests(MatcadFactory factory) : IClassFixture<Ma
         var (response, html) = await browser.GetAsync("/Settings/Users");
         var (_, searched) = await browser.GetAsync("/Settings/Users?q=maria");
         var (_, nothing) = await browser.GetAsync("/Settings/Users?q=nobody-is-called-this");
+        Assert.DoesNotContain("User name", html);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Matches("<li><a href=\"/Settings\">Settings</a></li>\\s*<li aria-current=\"page\">Users</li>", html);
+        Assert.Matches("<li><a href=\"/\">Matcad</a></li>\\s*<li aria-current=\"page\">Users</li>", html);
         var toolbar = html.IndexOf("class=\"mat-toolbar\"", StringComparison.Ordinal);
         var table = html.IndexOf("class=\"mat-table-wrap\"", StringComparison.Ordinal);
         var actions = html.IndexOf("class=\"mat-actions\"", StringComparison.Ordinal);
         Assert.True(toolbar > 0 && toolbar < table && table < actions);
-        Assert.Matches("<td class=\"mat-table__primary\" data-label=\"User\">\\s*<div class=\"mat-table__name mat-row\">\\s*<a href=\"/Settings/User\\?id=\\d+\">list-admin</a>\\s*<span class=\"mat-tag\">You</span>", html);
+        Assert.Matches("<td class=\"mat-table__primary\" data-label=\"User\">\\s*<div class=\"mat-table__name mat-row\">\\s*<a class=\"mc-user__name\" href=\"/Settings/User\\?id=\\d+\">list-admin</a>\\s*<span class=\"mat-tag\">You</span>", html);
         Assert.Contains("New password due", html);
         Assert.Contains("href=\"/Settings/User\"", html);
         Assert.Contains(">list-maria</a>", searched);

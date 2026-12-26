@@ -14,8 +14,11 @@ public class EditModel : PageModel
     private readonly RouteProvider _routes;
     private readonly GeoIpDatabase _geo;
     private readonly GeoIpUpdateService _geoUpdate;
-    public EditModel(ConfigStore store, CaddyService caddy, RouteProvider routes, GeoIpDatabase geo, GeoIpUpdateService geoUpdate)
-    { _store = store; _caddy = caddy; _routes = routes; _geo = geo; _geoUpdate = geoUpdate; }
+    private readonly ProxyMonitor _monitor;
+    private readonly CertificateFailures _failures;
+    public EditModel(ConfigStore store, CaddyService caddy, RouteProvider routes, GeoIpDatabase geo, GeoIpUpdateService geoUpdate,
+        ProxyMonitor monitor, CertificateFailures failures)
+    { _store = store; _caddy = caddy; _routes = routes; _geo = geo; _geoUpdate = geoUpdate; _monitor = monitor; _failures = failures; }
 
     [BindProperty(SupportsGet = true)] public long? Id { get; set; }
     /// <summary>Base domain to prefill when adding a subdomain from the Routes list
@@ -98,9 +101,48 @@ public class EditModel : PageModel
     public List<HeaderRow> HeaderRows { get; private set; } = new();
     /// <summary>Whether the required header has a saved value (the field then says "set" instead of staying blank).</summary>
     public bool RequireSet { get; private set; }
-    /// <summary>The block of the extra upstreams and the health check is folded away unless something in it is set or refused.</summary>
+
+    // --- The folded blocks: what is rarely set is folded away unless something in it is set or refused, and its summary says what is set.
+    // --- (route-edit.js writes the same words while the form is edited.)
+    private bool Refused(params string[] fields) => fields.Any(f => ErrorFor(f) != null);
+    private static string Counted(int n, string one, string many) => $"{n} {(n == 1 ? one : many)}";
+
     public bool BalancingOpen => !string.IsNullOrWhiteSpace(ExtraUpstreamsText) || !string.IsNullOrWhiteSpace(HealthPath)
-        || new[] { nameof(ExtraUpstreamsText), nameof(LoadBalancing), nameof(HealthPath), nameof(HealthIntervalSeconds), nameof(HealthStatus) }.Any(f => ErrorFor(f) != null);
+        || Refused(nameof(ExtraUpstreamsText), nameof(LoadBalancing), nameof(HealthPath), nameof(HealthIntervalSeconds), nameof(HealthStatus));
+    public string BalancingState
+    {
+        get
+        {
+            var set = new List<string>();
+            if (SplitLines(ExtraUpstreamsText).Length is > 0 and var more) set.Add($"{more} more");
+            if (!string.IsNullOrWhiteSpace(HealthPath)) set.Add(HealthPath.Trim());
+            return set.Count > 0 ? string.Join(", ", set) : "None";
+        }
+    }
+
+    /// <summary>Also open while the default is a rule that lacks its database: the block has the way to load it.</summary>
+    public bool RegionOpen => RegionMode is RegionModes.Off or RegionModes.Allow or RegionModes.Block || (DefaultHasRegion && GeoIpMissing)
+        || Refused(nameof(RegionMode), nameof(RegionCountriesText));
+    public string RegionState => RegionMode switch
+    {
+        RegionModes.Off => "No rule",
+        RegionModes.Allow => ChosenCountries,
+        RegionModes.Block => "All but " + ChosenCountries,
+        _ => "Default",
+    };
+    private string ChosenCountries => string.IsNullOrWhiteSpace(RegionCountriesText) ? "none" : RegionCountriesText.Trim();
+
+    public bool IpsOpen => AddressCount > 0 || Refused(nameof(AllowedIpsText), nameof(BlockedIpsText));
+    public string IpsState => AddressCount > 0 ? Counted(AddressCount, "address", "addresses") : "None";
+    private int AddressCount => SplitLines(AllowedIpsText).Length + SplitLines(BlockedIpsText).Length;
+
+    public bool RequireOpen => !string.IsNullOrWhiteSpace(RequireName) || Refused(nameof(RequireName), nameof(RequireValue));
+    public string RequireState => string.IsNullOrWhiteSpace(RequireName) ? "None" : RequireName.Trim();
+
+    /// <summary>"Skip TLS verification" is only asked where TLS is spoken to a service (one of the addresses is https://), or while it is on.</summary>
+    public bool AsksSkipVerify => InsecureSkipVerify || SplitLines(ExtraUpstreamsText).Append(Upstream)
+        .Concat(LocationRows.Where(l => l.Kind.StartsWith("proxy", StringComparison.Ordinal)).Select(l => l.Target))
+        .Any(u => u?.TrimStart().StartsWith("https://", StringComparison.OrdinalIgnoreCase) == true);
 
     /// <summary>Whether the default country rule of the settings is a rule (then "Default" needs the GeoIP database too).</summary>
     public bool DefaultHasRegion { get; private set; }
@@ -108,6 +150,28 @@ public class EditModel : PageModel
     public bool GeoIpMissing => _geo.CaddyPath == null;
 
     public bool IsNew => Id is null or 0;
+
+    /// <summary>The route as it is saved (null for a new one): what the page says about it does not follow what a refused form had in its fields.</summary>
+    private RouteConfig? _stored;
+    /// <summary>The name of the page: the host, or the port of a port-bound route.</summary>
+    public string Heading => _stored switch
+    {
+        null => "New route",
+        { ListenPort: > 0 and var port } => $":{port}",
+        _ => _stored.Host,
+    };
+    public ManagedByModel Managed => new(_stored?.ManagedBy, "route");
+    /// <summary>Why the saved route answers 503, or null.</summary>
+    public ClosedReason? Closed { get; private set; }
+    /// <summary>The certificate of the saved route when it failed or expires soon (as the routes list marks it), or null.</summary>
+    public Certificates.IndexModel.Row? CertificateProblem { get; private set; }
+    /// <summary>The address of the site; null for a route that has none of its own (a wildcard, a passthrough zone, a port of an unknown machine).</summary>
+    public string? OpenUrl => _stored is null ? null
+        : _stored.ListenPort > 0 ? RouteBindings.PublicUrlOf(_stored)
+        : IsOneHost(_stored) ? $"https://{_stored.Host}" : null;
+    /// <summary>The requests of the host in the statistics.</summary>
+    public string? RequestsUrl => _stored is not null && IsOneHost(_stored) ? "/Statistics?host=" + Uri.EscapeDataString(_stored.Host) : null;
+    private static bool IsOneHost(RouteConfig r) => r is { Wildcard: false, IsPassthrough: false, ListenPort: not > 0 } && !string.IsNullOrWhiteSpace(r.Host);
     /// <summary>The message of a refused save (also at its field and in <see cref="Problems"/>).</summary>
     public string? Error { get; private set; }
 
@@ -127,10 +191,10 @@ public class EditModel : PageModel
     public static string? SectionOf(string field) => field switch
     {
         nameof(Host) or nameof(Name) or nameof(RouteType) or nameof(ProviderId) or nameof(AcmeEmail) or nameof(Enabled) => "route-host",
-        nameof(Target) or nameof(Upstream) or nameof(FallbackUrl) or nameof(RedirectCode) or nameof(RedirectKeepPath)
+        nameof(Target) or nameof(Upstream) or nameof(InsecureSkipVerify) or nameof(FallbackUrl) or nameof(RedirectCode) or nameof(RedirectKeepPath)
             or nameof(PassthroughUpstream) or nameof(PassthroughHttpUpstream) or nameof(PassthroughCatchAll) => "route-target",
         nameof(ExtraUpstreamsText) or nameof(LoadBalancing) or nameof(HealthPath) or nameof(HealthIntervalSeconds) or nameof(HealthStatus)
-            or nameof(InsecureSkipVerify) or nameof(UpstreamHost) or nameof(HeaderNames) => "route-upstream",
+            or nameof(UpstreamHost) or nameof(HeaderNames) => "route-upstream",
         nameof(LocationPaths) => "route-paths",
         nameof(AuthenticationId) or nameof(RegionMode) or nameof(RegionCountriesText) or nameof(AllowedIpsText) or nameof(BlockedIpsText)
             or nameof(RequireName) or nameof(RequireValue) or nameof(BlockExploits) => "route-access",
@@ -143,11 +207,13 @@ public class EditModel : PageModel
 
     public List<(string Value, string Text)> AuthOptions { get; private set; } = new();
     public List<(string Value, string Text)> ProviderOptions { get; private set; } = new();
+    /// <summary>Whether there is a provider to choose (the first option is "Choose a provider").</summary>
+    public bool HasProviders => ProviderOptions.Count > 1;
     /// <summary>Existing route hosts offered as redirect targets (as full URLs).</summary>
     public List<string> RedirectTargets { get; private set; } = new();
 
     /// <summary>Enabled wildcard parent domains (e.g. "example.com" for *.example.com),
-    /// used by the form to warn when a single host would need its own certificate.</summary>
+    /// used by the form to say where the certificate of a single host comes from.</summary>
     public List<string> WildcardParents { get; private set; } = new();
     public string WildcardParentsJson => System.Text.Json.JsonSerializer.Serialize(WildcardParents);
 
@@ -156,7 +222,7 @@ public class EditModel : PageModel
         if (!IsNew)
         {
             var r = _store.Routes.FirstOrDefault(x => x.Id == Id);
-            if (r == null) return RedirectToPage("Index");
+            if (r == null) return Gone();
             Name = r.Name; Host = r.Host;
             PortBinding = r.ListenPort > 0 ? r.ListenPort : null;
             RouteType = r.Wildcard ? "wildcard" : "single";
@@ -202,7 +268,7 @@ public class EditModel : PageModel
     public async Task<IActionResult> OnPostAsync()
     {
         var existing = IsNew ? null : _store.Routes.FirstOrDefault(x => x.Id == Id);
-        if (!IsNew && existing == null) return RedirectToPage("Index");
+        if (!IsNew && existing == null) return Gone();
         if (existing?.ListenPort > 0) return Fail("Port bindings are managed through the API. Here they can only be deleted.", existing.ListenPort);
         if (!User.IsAdmin() && IsMatcadHost(existing?.Host)) return Fail(MatcadHostRefused);
 
@@ -239,15 +305,6 @@ public class EditModel : PageModel
 
         var warnings = new List<string>();
 
-        // Non-blocking heads-up when a single host isn't covered by any wildcard.
-        if (!route.Wildcard)
-        {
-            var coverage = CertificatePlanner.ForRoute(route, _routes.All());
-            if (coverage.Kind == CertificatePlanner.CertKind.Individual)
-                warnings.Add($"'{route.Host}' is not covered by a wildcard - Caddy will request an " +
-                    "individual certificate for it. Consider a *." + ParentOf(route.Host) + " wildcard route instead.");
-        }
-
         // Matcad forward-auth needs a reachable login portal, otherwise the login
         // page can't load for the protected host.
         if (route.AuthenticationId is > 0)
@@ -269,7 +326,7 @@ public class EditModel : PageModel
 
         if (warnings.Count > 0) TempData["FlashWarn"] = string.Join(" ", warnings);
 
-        await ApplyAndFlash($"Route '{route.Host}' saved.");
+        await ApplyAndFlash($"Route {route.Host} saved");
         return RedirectToPage("Index");
     }
 
@@ -286,7 +343,7 @@ public class EditModel : PageModel
         if (error != null) return Fail(error);
         if (!_store.TryUpsertRoute(route, User.GetUserId(), updateSameTarget: false))
             return Fail($"A route for '{route.Host}' already exists.");
-        await ApplyAndFlash($"Route '{route.Host}' saved.");
+        await ApplyAndFlash($"Route {route.Host} saved");
         return RedirectToPage("Index");
     }
 
@@ -331,6 +388,7 @@ public class EditModel : PageModel
             nameof(HeaderNames) => HeaderRows.Count > 0 ? $"{field}_{Row(HeaderRows.Select(h => h.Name))}" : "add-upstream-header",
             nameof(ResponseNames) => ResponseRows.Count > 0 ? $"{field}_{Row(ResponseRows.Select(h => h.Name))}" : "add-response-header",
             nameof(LocationPaths) => LocationRows.Count > 0 ? $"{field}_{Row(LocationRows.Select(l => l.Path))}" : "add-location",
+            nameof(ProviderId) when !HasProviders => "route-type-wildcard",
             nameof(RegionCountriesText) => field + "-trigger",
             nameof(RegionMode) => "region-mode-" + (RegionMode is "off" or "allow" or "block" ? RegionMode : "default"),
             _ => field,
@@ -431,48 +489,58 @@ public class EditModel : PageModel
         RequireValue = null;
     }
 
-    private static string ParentOf(string host) =>
-        host.Contains('.') ? host[(host.IndexOf('.') + 1)..] : host;
-
     public async Task<IActionResult> OnPostDeleteAsync()
     {
         if (Id is > 0)
         {
-            var host = _store.Routes.FirstOrDefault(x => x.Id == Id)?.Host;
+            var route = _store.Routes.FirstOrDefault(x => x.Id == Id);
+            if (route == null) return Gone();
             _store.DeleteRoute(Id.Value);
-            await ApplyAndFlash($"Route '{host}' deleted.");
+            await ApplyAndFlash(route.ListenPort > 0 ? $"Port binding :{route.ListenPort} deleted" : $"Route {route.Host} deleted");
         }
+        return RedirectToPage("Index");
+    }
+
+    private IActionResult Gone()
+    {
+        TempData["FlashError"] = "This route no longer exists.";
         return RedirectToPage("Index");
     }
 
     private async Task ApplyAndFlash(string success)
     {
         var (ok, error) = await _caddy.ApplyAsync();
-        if (ok) TempData["Flash"] = success + " Caddy configuration updated.";
-        else TempData["FlashError"] = success + $" But the Caddy push failed: {error}";
+        if (ok) TempData["Flash"] = success + ".";
+        else TempData["FlashError"] = $"{success}, but Caddy did not take the configuration: {error}";
     }
 
     private void BuildOptions()
     {
-        AuthOptions.Add(("", "- none -"));
+        _stored = IsNew ? null : _store.Routes.FirstOrDefault(x => x.Id == Id);
+        Closed = _stored is null ? null : FailClosed.For(_store, _geo).Of(_stored);
+        CertificateProblem = _stored is null ? null : new RouteCertificates(_routes.All(), _store.Providers, _monitor, _failures).ProblemOf(_stored);
+
+        AuthOptions.Add(("", "None"));
         foreach (var a in _store.Authentications.OrderBy(a => a.Name))
             AuthOptions.Add((a.Id.ToString(), $"{a.Name} ({AuthTypes.DisplayName(a.Type)})"));
 
         DefaultRegionText = Countries.Describe(_store.Settings.DefaultRegion);
         DefaultHasRegion = RouteGuards.EffectiveRegion(new RouteConfig(), _store.Settings) != null;
 
-        ProviderOptions.Add(("", "- none -"));
+        ProviderOptions.Add(("", "Choose a provider"));
         foreach (var p in _store.Providers.OrderBy(p => p.Name))
             ProviderOptions.Add((p.Id.ToString(), p.Name));
+        // Nothing to choose with one provider (the field only counts for a wildcard).
+        if (ProviderId is null && _store.Providers is [var only]) ProviderId = only.Id;
 
         WildcardParents = _routes.All()
-            .Where(r => r.Enabled && r.Wildcard && r.Host.StartsWith("*."))
+            .Where(r => r.Enabled && r.Wildcard && r.Host.StartsWith("*.") && (IsNew || r.Id != Id))
             .Select(r => r.Host[2..])
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         // Existing non-wildcard hosts (other than this route) as ready-made
-        // redirect targets. The editor also allows a free-text "other" target.
+        // redirect targets; the field takes any other address too.
         var current = (Host ?? "").Trim().ToLowerInvariant();
         RedirectTargets = _routes.All()
             .Where(r => !string.IsNullOrWhiteSpace(r.Host) && !r.Host.StartsWith("*.")

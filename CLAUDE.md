@@ -73,7 +73,7 @@ src/Matcad
                         Settings/Connections = <mat-connections /> (the Connections area of MatPlatform); Settings/Index = the tabs (_Settings<Tab> partials),
                         Settings/Users = the list of the users, Settings/User = one user
   Controls/             Ui (icons, logo), tag helpers (<icon>, <mat-field>, <mat-form-buttons>), ToolbarModel, PagerModel (+ the `_Pager` partial), ErrorSummaryItem (+ `_ErrorSummary`), BrandAccent, ShellUi (the frame's state from memory), RouteUi,
-                        AuthTypes (the words for the kinds of authentication), FailClosed (why a route answers 503), HostText (host names that break only after a dot)
+                        AuthTypes (the words for the kinds of authentication), FailClosed (why a route answers 503), UsedBy (the routes that use an authentication or a provider) and ManagedByModel (+ the partials `_UsedBy`, `_ManagedBy`), HostText (host names that break only after a dot, addresses after a dot or a slash), CertificateText (the stored reason of a certificate as one sentence), RouteCertificates (which certificate serves a route, and whether it failed)
   wwwroot/              matui/ (the toolkit, a copy), css/matcad.css, js/*.js, sw.js, offline.html, manifest.webmanifest, img/
 tests/Matcad.Tests
 ```
@@ -143,7 +143,7 @@ the consumer's old route); made by hand, by another tool or bound to another con
 `/api/v1` POST and the route page keep `Binding` like `ManagedBy`; the `/api/v1` route answers (`/routes`, `/routes/manual`, `/routes/{id}`, the POST) show only
 the consumer as `binding` (null for other routes; ADDED so Mattiverse's cleanup of its own routes by `managedBy` skips bindings) and never take it. A refusal is MatPlatform's
 `MatBindingRefusedException` (2.2.0): 400/409 `{"errors": {...}}` for a broker, the message in the Connections area. "Connect an app by hand" sends a name only and is
-refused that way; a request with neither host, port nor address for a consumer that has its route ("New key") answers its values unchanged (a port route its stored
+refused that way, so `matcad.css` leaves that form out (`.mc-connections form:has(...)`) and the page links to a new route instead; a request with neither host, port nor address for a consumer that has its route ("New key") answers its values unchanged (a port route its stored
 `publicHost`). The route page only deletes a port route ("managed through the API"), so an administrator sets authentication or guards on it while it is a host route. A port route with a Matcad authentication gets the login pages on its own server (a first route `/auth/*` -> Matcad without a host matcher, like the inline login route of a host; not in redirect mode with a portal address) - without it the portal would hit the forward-auth again, forever. The Connections area is `/Settings/Connections` (admins; `ConnectionsAccess` = role Admin, `DataDirectory` = the data folder). It is English like Matcad's other pages:
 `UiLanguage = _ => "en"` in the AddMatPlatform options (since MatPlatform 2.2.0). Never make an "en" culture for it: the image runs with `InvariantGlobalization`, where
 `GetCultureInfo("en")` throws, while the in-memory tests have full culture data and would not notice. *Issue new* is not offered for web.route (no secret).
@@ -172,7 +172,7 @@ page and the API alike, built in `CaddyConfigGenerator`): `UpstreamHost` (Host h
   (`::ffff:1.2.3.4`) is stored as IPv4, a range with host bits is stored masked (`10.1.2.3/8` -> `10.0.0.0/8`).
 - **Secrets never come out:** REST responses show `upstreamHost` and `allowedIps` as they are, but `upstreamHeaders` as
   `[{name, valueSet}]` and `requireHeader` as `{name, valueSet}` (also in `GET /routes`, `/routes/manual`, `/routes/{id}` and the POST answer);
-  the editor sends no value back (password inputs, "Set - leave empty to keep"; a blank value keeps the saved one by header name, an empty
+  the editor sends no value back (password inputs, "Saved. Leave empty to keep it."; a blank value keeps the saved one by header name, an empty
   required-header name removes the guard); error messages name field and reason, never a value; `SecretRedaction` replaces them in the config
   shown on Settings -> Caddy; the access-log encoder (`filter`, `delete` on `request>headers`, `request>tls`, `resp_headers`) keeps every header
   out of Caddy's `access.log`, and the default logger (stderr) excludes the access lines (see "Request log and live log"; Matcad's own ingest
@@ -183,7 +183,7 @@ page and the API alike, built in `CaddyConfigGenerator`): `UpstreamHost` (Host h
   without `value` (the shape of the responses) keeps the stored value of that name. A route cannot keep upstream properties while it becomes a
   redirect (400, send `null`). Invalid input: 400 with field and reason, nothing saved.
 - Downgrading Matcad loses the fields silently (unknown JSON is ignored) and the route would be open; that is why clients must check `capabilities`.
-- Not modelled: the Caddyfile import ignores `header_up` on a reverse_proxy (as before); a Caddyfile guard (`not header`) stays raw passthrough.
+- Not modelled: a Caddyfile block with `header_up` on its reverse_proxy or with a guard (`not header`) becomes no route (see "The Caddyfile import fails closed").
   The header compare in Caddy is not constant-time (a 16+ character secret over a network makes that theoretical).
 - Real-Caddy check (what the unit tests cannot show): `caddy:2` container started with `{"admin":{"listen":"0.0.0.0:2019"}}`, Matcad run against it
   (`CaddyAdminUrl` in `settings.json`), echo servers merged in through `RawCaddyJson` (`static_response` bodies with `{http.request.host}`,
@@ -232,8 +232,8 @@ too: batches of 20 000 (`RequestLogMaintenance`), then `wal_checkpoint(TRUNCATE)
 keep-alive (15 s; `Matcad:LiveLogCheckSeconds` for the tests) the session is asked again (`AuthService.GetUserBySession`, cached): signed out,
 password changed or user deleted ends the stream with `event: signedout` (the page reloads to the sign-in). `RequestLogQueries`: unix-ms timestamps, integer-division buckets (UTC; `TrafficBucket.At`
 is the instant), one `GroupBy(_ => 1)` pass for the totals, the average without status 101, the logged hosts (the host filter of the
-statistics) by a recursive CTE that jumps along `IxRequestLogHostTimestamp`; the dashboard asks only `Last24HoursAsync`. The routes list shows
-"Last request" under the status (`LastAccessAsync`: the stored last request of each logged host merged with `RecentTraffic.LastAccess`, a
+statistics) by a recursive CTE that jumps along `IxRequestLogHostTimestamp`; the dashboard asks only `Last24HoursAsync` (and `TopServerErrorHostAsync` while it has server errors). The routes list has
+a column "Last request" (`LastAccessAsync`: the stored last request of each logged host merged with `RecentTraffic.LastAccess`, a
 wildcard route from its one-label names without a route of their own, a port the visitor sent ignored; port bindings get none).
 
 **Region block** (a country rule: `RouteConfig.Region`, the default `MatcadSettings.DefaultRegion`, both `RegionPolicy {Mode off|allow|block,
@@ -328,10 +328,12 @@ challenge: a wildcard DNS, else HTTP), else "ACME: "; Caddy's text kept without 
 it, at most 500 names, `<data>/certificate-failures.json` (tmp + move; unreadable = start empty). `/certificates` `problems` = the failures of the names of
 the current plan only (`PlannedNames`: the wildcard subjects, then the hosts). `ProxyStatus.CertificateProblems` (`ProxyStatusService.ProblemsOf`): a planned
 certificate with a check error (reason: the log's, else the check's word) or with a failure and no check result yet; one the check found fine is not a problem
-(a renewal Caddy keeps trying: the page says "Last try failed"). The platform state `certificateErrors` = the check's count as before +
+(a renewal Caddy keeps trying: the page says "The renewal failed."). The platform state `certificateErrors` = the check's count as before +
 the unchecked known failures (`CertificateErrorsWithKnownFailures`), a value also before the first check when a failure is known; its text
-`<certificate>: <reason> (and n more)` (`MatcadPlatform.CertificateErrors`). The certificates page shows the reason on the row (`Row.Failure`,
-`data-mc-reason`); a row without a check result but with a failure is an error. The file `tls.log` can carry Caddy's raw error texts: it stays on the
+`<certificate>: <reason> (and n more)` (`MatcadPlatform.CertificateErrors`). The certificates page shows the reason on the row (`Row.Failure`) as
+one sentence (`CertificateText.Short`: names no authority, it can be another than Let's Encrypt) with Caddy's own text folded under it
+(`data-mc-reason`); the API and the platform keep the stored text. A row without a check result but with a failure is an error. `Row.Tone` is what the
+badge of the menu, the pill of the routes list and the page itself go by. The file `tls.log` can carry Caddy's raw error texts: it stays on the
 caddy-logs volume like the access log.
 
 **Settings pages:** `/Settings?tab=` general | caddy | logs | region | docker | backup; the tabs are links (`nav.mat-tabs`, `aria-current`;
@@ -343,14 +345,43 @@ form SENDS (the default handler, `Caddy`, `Raw`, `Logs`); a field not sent keeps
 sent). A refused form returns `Page()` with the errors at the fields and the summary (`_SettingsErrors`), saves nothing and keeps what was typed;
 the binder's own ModelState notes are dropped first (a non-nullable string counts as required for it, so `""` would read as an error; only a number
 that is no number stays). Repush, ClearRequestLog, GeoIpUpdate, LoadExample and RerunSetup are forms of their own; a refused restore still
-redirects with the reason at the top (a chosen file cannot be kept). The setup wizard (`Pages/Setup.cshtml`) is the toolkit's `mat-wizard`, one page per step.
+redirects with the reason at the top (a chosen file cannot be kept). Texts are short: at most one sentence per section and one hint per field.
+On region the rule comes first; the GeoIP database is "Not needed yet" (grey) while neither a rule nor `LogCountries` needs it, "Missing" is red while a rule in effect does.
+The example data is offered and loaded only while `ExampleData.IsEmpty` (it writes over the settings). The Caddyfile import (`/Settings/Import`) shows the
+preview first: every block is a row (new, skipped, refused, kept as extra JSON or not imported, with the reason from `CaddyfileImporter.Plan.Kept`);
+after it a warning instead of the toast when something was left out or Caddy did not take the config. The setup wizard (`Pages/Setup.cshtml`) is the toolkit's `mat-wizard`, one page per step; it does not ask for
+the DNS propagation times: netcup gets 120 / -1 while nothing is stored (0/0), every other provider keeps Caddy's defaults. The Caddy admin address is checked by
+`CaddyAdminAddress.Normalize` (`host:port` becomes `http://host:port`) and refused at its field; after the save the message tells a Caddy that cannot be
+reached from one that refuses the configuration (`CaddyPush.Failure`, the answer of this very `ApplyAsync` call; `LastApply` can belong to another push).
+
+**The Caddyfile import fails closed** (`CaddyfileImporter`): a block becomes routes only when every part of its adapted JSON is understood and carried over;
+never skip an unknown handler, property or condition. `CheckHandlers` goes through the whole block (its property lists are the parts a route has), `Walk` then
+follows a request for each host as Caddy does (order, `group`, first answer wins), so the login of the site reaches the routes of its handle blocks. Any other
+block stays whole as extra JSON. What Caddy stores at the server (client certificates and other TLS settings, listen addresses other than :80/:443, error pages,
+unknown server properties) is not in that JSON: such a block is not imported at all, nor is one from an `http://` server or behind `trusted_proxies` kept.
+`Settle`: generated routes stand before the extra JSON, so no route is imported that covers (host or wildcard) a block that became no route, a refused or
+switched-off route or a block of the stored extra JSON, and no block is kept that an enabled route of Matcad covers. A block without a host that stands before others
+in its server takes all their requests, so no route is imported from behind it. So does a wildcard for a later exact host (Caddy moves a block with a wildcard, `*.example.com, status.lab.example.com`,
+as a whole and asks it before `pub.example.com, *.pub.example.com`; Matcad asks exact hosts first): that host becomes no route (`Block.LeaveOutAnswered`), and no block is kept behind such a wildcard that is not kept itself. `a.example.com, :443 { ... }` is a block without a host too, its name only in `tls.certificates.automate`:
+not imported. On an `http://` server a redirect of a host to itself with https:// (`ToHttps`, with or without `{uri}`) is Matcad's own and is left out per host, the other hosts of
+the block stay (`http://example.com, http://www.example.com { redir https://example.com{uri} }`). A block on ports of its own (`:8443`)
+stops no route: that answers on :80 and :443 only. A host the block names without a target is a row and no other route may answer for it; what a wildcard
+block refuses for the rest of its names (`handle { abort }`, `respond 404`) becomes no route (they get the unknown-host answer), but a named host that is
+refused keeps the block whole. The kept blocks get one redirect `protocol: http` -> https in front (`HttpsRedirect`: Matcad's own knows only its routes, and
+a kept login would ask for the password over plain HTTP), and a kept wildcard says that it loses its DNS challenge. A name (new route or kept) that had the DNS challenge, its own or that of its wildcard, and gets no wildcard route
+with a provider says that it has to be reachable from the internet (`NoDns`, `ImportRoute.LosesDns`).
+A DNS provider is its type and its credentials: one per different set, each wildcard gets that of the first TLS policy for it (`acme_dns` is one for every host), a stored one with the same credentials
+is reused; one with a setting that is no text (route53) is refused, because Matcad writes texts. New tests take the JSON of a real Caddy
+(`tests/Matcad.Tests/CaddyfileImport.json`, made with `POST /adapt`).
 
 **Migrations at startup:** `MigrationLock.ReleaseStaleAsync` deletes a row left in `__EFMigrationsLock` by a process stopped while it migrated
 (EF Core 10 would wait for it forever); `DatabaseBootstrapper` calls it before `MigrateAsync` and logs a warning. Matcad is the only process on its
 database, so a row found then is always stale.
 
 **Audit log:** `ConfigStore.Changed`, `AuthService`, `LoginAttemptTracker` (an account counter that trips) and the Logs tab's "Delete the stored
-requests" feed `AuditLog` (table `AuditEntry`): actor, kind, action, name - never a value.
+requests" feed `AuditLog` (table `AuditEntry`): actor, kind, action, name - never a value. A change of the settings names what changed
+("settings: Base domain, Extra JSON", `SettingsChanges`: compared with a copy of what was written last; a new setting gets its word there); a save that
+changes nothing is no entry and raises no `Changed`.
 
 **Database:** SQLite for logic, JSON for config. Tables PascalCase and singular, key `Id` (64 bit), audit columns, index and
 constraint names PascalCase without underscores. Schema changes are migrations:
@@ -375,54 +406,67 @@ The only colour Matcad chooses is the accent: `data-app="matcad"` on `<html>` (r
 (`img/logo.svg`, the same as `favicon.svg` and `docs/images/logo.svg`) is a tile in that accent (IDENT-03): a shield with a route in the open ring
 of the family, its nuances only white or the accent at lower opacity (no gradient); the PWA icons are rendered from it (192 and 512 with clear
 corners, the maskable 512 and the 180 Apple icon full bleed, the motif inside the 80 % safe zone).
-The menu shows `Ui.App.Tagline` ("Caddy with automatic HTTPS") on one line: it has to fit the compact menu (157 px at 12 px). The kinds of
+The menu shows `Ui.App.Tagline` ("Reverse proxy with HTTPS") on one line: it has to fit the compact menu (about 140 px at 12 px). The kinds of
 authentication have one name on every page, `Controls/AuthTypes` ("Basic Auth", "Matcad login"), never the enum names.
 Pages use only toolkit classes (`mat-*`): flat surfaces, a breadcrumb above every page (`ViewData["Crumbs"] = Crumbs.Of(...)`), a title
-and one line (`PageSub`), lists as toolbar / table / actions below (`_Toolbar` partial, `ToolbarModel`), the name cell `mat-table__primary` (a record card on a phone), `mat-empty--first` on "nothing yet", a long list paged by `_Pager` (`?page=` read with `PagerModel.PageOf`, never bound: Razor Pages keeps the route value `page`), a table with groups (the routes by domain) as `tbody.mat-group` with a folding heading and the add row last (LIST-16), forms as cards with the button
+(on an edit page the name of the saved object, `Heading`, also after a refused save; its host through `HostText.Breakable`; a line under it, `PageSub`, only for what the page does not show itself: the audit log), lists as toolbar / table / actions below (`_Toolbar` partial, `ToolbarModel`), the name cell `mat-table__primary` (a record card on a phone), `mat-empty--first` on "nothing yet" (title and button, no paragraph), `_NothingMatches` for a search or filter without a result, `Ui.None` (an en dash) for no value, a long list paged by `_Pager` (`?page=` read with `PagerModel.PageOf`, never bound: Razor Pages keeps the route value `page`), a table with groups (the routes by domain) as `tbody.mat-group` with a folding heading and the add row last (LIST-16), forms as cards with the button
 row under them (Save, Back, space, Delete), confirmations with `data-confirm`, dependent fields with `data-show-if`, every `td` with
 `data-label` (rows become cards on a phone), icons from the sprite (`@Ui.Icon("name")` or `<icon name="..." />`; a test checks the names).
 No inline styles, scripts or event handlers and no colour literals: what is Matcad's own lives in `css/matcad.css` with the prefix `mc-`
-and in small page scripts (`route-edit.js`, `authentication-edit.js`, `statistics.js`: the times of the chart in the browser's zone, `certificates.js`, `live-log.js`, `settings.js`). A refused form returns the page (never TempData + redirect) with the error at its field and the summary at the top (`_ErrorSummary`, on Settings `_SettingsErrors`); clear the binder's own "field is required" first (`ModelState.Clear()`), it is no message of the page. Phone width (390 px) must work; inputs are 16 px on touch
+and in small page scripts (`route-edit.js`, `authentication-edit.js`, `statistics.js`, `certificates.js`, `live-log.js`, `settings.js`). Times come from `Ui.LocalTime(utc, kind)` (datetime, seconds, date, clock, day, ago) and `matcadTime` of `matcad.js` writes them in the browser's zone: `yyyy-MM-dd HH:mm`, "4 min ago" up to 7 days, the full time as tooltip. A refused form returns the page (never TempData + redirect) with the error at its field and the summary at the top (`_ErrorSummary`, on Settings `_SettingsErrors`); clear the binder's own "field is required" first (`ModelState.Clear()`), it is no message of the page. Phone width (390 px) must work; inputs are 16 px on touch
 screens (no zoom on focus); do not disable pinch zoom. The login portal is served on the protected host, where Caddy proxies only
 `/auth/*`: `_PortalLayout` loads the toolkit from `/auth/ui/` and `matcad.css` from `/auth/css/` with `?v=<app version>` (immutable caching by `KeepVersioned`), and takes its colour from the
-authentication (`data-accent="custom"`).
+authentication (`data-accent="custom"`). Its heading is the title of the authentication, else the host the visitor wants to open (only one `SafeRedirect` would
+go back to, never a name out of the link alone), else "Sign in"; an unknown authentication gets no form.
 
 **Shell, dashboard, live log** (`_Layout`, `Pages/Index`, `Pages/Logs`, CSS section `ui:shell`): `data-density="compact"` on the `<html>` of `_Layout`
-only (not the plain or portal layouts). The menu: the primary "New route" first, then Overview (Dashboard, Statistics, Live log), Proxy (Routes,
-Authentications, Certificates, DNS providers for admins) and System for admins (Settings, Users, Connections, Audit log); `IsCurrent` gives the
+only (not the plain or portal layouts). The menu: the primary "New route" first, then without a heading Dashboard, Statistics, Live log, then Proxy (Routes,
+Authentications, Certificates, DNS providers for admins) and Administration for admins (Settings, Users, Connections, Audit log); `IsCurrent` gives the
 pages below /Settings that have an item of their own (Users = `/Settings/Users` and `/Settings/User`, Connections, Audit log) that item, not
-Settings. The frame reads memory only (`Controls/ShellUi.cs` `ShellStatus`; never the database or Caddy per page): the badge of Certificates
-(failed or under 14 days, `ProxyMonitor.Certificates`) and the Caddy button of the top bar (a dot when Caddy is unreachable or the last push
+Settings. The frame reads memory only (`Controls/ShellUi.cs` `ShellStatus`; never the database or Caddy per page): the badge of Routes
+(red: active routes that answer 503), the badge of Certificates (red: failed; else a warning: under 14 days) and the Caddy button of the top bar (a dot when Caddy is unreachable or the last push
 failed; its name says which; a link to `/Settings?tab=caddy` for admins, a plain state for users), placed before a page's own `TopbarActions`.
 The dashboard: an alert (Caddy unreachable, else a failed push; the layout already shows config files that could not be read), a `mat-stats` strip
-of `a.mat-stat` (`ProxyStatusService.GetAsync`), the bars of the last 24 hours (`RequestLogQueries.Last24HoursAsync`: 24 one-hour buckets counted
-back from now, each with its 5xx; `.mc-bars--spark`, heights through `data-mc-value`), "Needs attention" (failing health checks, routes that fail
-closed (`FailClosed`, one entry), certificates, country rules without a usable GeoIP database, hosts with 502/504; never a repeat of the alert) and, while there is no route of the user's own or
-from Docker, "Get started" instead of the bars. The live log is the partial `_LiveLog` (`LiveLogModel(Full)`: compact on the dashboard, the whole
+of six `a.mat-stat` (`mc-stats6`: 2, 3 or 6 beside each other; `ProxyStatusService.GetAsync`; the server errors with the host that has the most of them, `TopServerErrorHostAsync`, red
+from 1 % of the requests), "Needs attention" first in the markup, the bars of the last 24 hours (`RequestLogQueries.Last24HoursAsync`: 24 one-hour buckets counted
+back from now, each with its 5xx; `.mc-bars--spark`, heights through `data-mc-value`; `matcad.js` gives each bar its tooltip from `data-mc-at` and `data-mc-tip`; requests in the soft `--mc-requests`, errors in the red of the toolkit). "Needs attention" has failing health checks, routes that fail
+closed (`FailClosed`, one entry), certificates (one entry per cause), country rules without a usable GeoIP database, hosts with 502/504; never a repeat of the alert. While there is no route of the user's own or
+from Docker, "Get started" stands instead of the bars. The live log is the partial `_LiveLog` (`LiveLogModel(Full)`: compact on the dashboard, the whole
 page on `/Logs`) with `js/live-log.js` (it uses `window.matcadConnection` of `matcad.js`): a status pill, Pause/Resume (`aria-pressed`, the newest
-500 lines collected meanwhile), All/Errors, on /Logs a text filter and the DB-IP credit once a country shows. While the live log is off there is no
+500 lines collected meanwhile), All/4xx/5xx, on /Logs a text filter (host, path, method, status, address), the host as a link to its statistics, two rows a line in a narrow card, and the DB-IP credit once a country shows. While the live log is off there is no
 `#log-stream` (no stream is opened). "Off" only for the server's `off` event or its 204; `signedout` reloads the page; any other stream the browser
 gives up on is asked once more without following redirects (204 = Off, a redirect = reload, else "Disconnected", tried again with a backoff once
 `/healthz` answers, never a reload loop). A tab hidden for 5 s closes its stream and opens it again when shown (six HTTP/1.1 connections per host).
+
+**Statistics (UI):** the period is a row of links (`nav.mat-seg`) under the toolbar, no filter: `ToolbarModel.Keep` carries it through the search form and every
+address (`UrlCleared` drops the tools and keeps it). A chosen host with a route of its own (or its wildcard) offers "Open the route". The top lists are the
+partial `_TopList` (`TopListModel`): one line per entry with a link that filters, on a phone the first five and "Show all" (`statistics.js`); "/" is no link,
+because the path search is "contains". 25 recent requests, `?recent=100` shows all that were read.
 
 **Routes list and route editor (UI):** the list is one grouped table: a group per domain, then the port bindings as a group of their own
 (`data-group=":ports"`, no add row); "No routes yet" (`mat-empty--first`) only when there is no route at all. The name cell (`_RouteName`) shows
 as visible tags what is not a column: wildcard, passthrough, source, `Ui.ManagedBy`, "Guarded", the country rule (`_RegionPill`:
 `RouteUi.CountryTag`, a warning pill while the GeoIP database is missing), "Not logged". An active route that fails closed shows "Answers 503"
-with the reason beside it (`Controls/FailClosed.cs`: the conditions and order of `CaddyConfigGenerator.BuildHandlers` - change both together; a
-test builds the config for each case and compares). The toolbar filters by status (`status=closed` too) and by protection
+with the reason under it (`Controls/FailClosed.cs`: the conditions and order of `CaddyConfigGenerator.BuildHandlers` - change both together; a
+test builds the config for each case and compares). The certificate cell names the certificate and shows a pill (Failed, Expires soon) that leads to its row, only when it needs a look. On a phone the grouped table draws its own cards
+(`ui:routes` in `matcad.css`: MatUi leaves groups out of its record cards). The search (`IndexModel.Matches`) looks at host, port, name, every target and the name of the login. The toolbar filters by status (`status=closed` too) and by protection
 (`guard=auth|guard|geo`). The editor is the long form of the toolkit: `mat-with-toc` with one `mat-card mat-anchor` per section (Host, Target,
-Upstream, Paths, Access, Response, Logging; a section the target does not have is hidden, with its entry of the index), the index beside it
+Access, Connection (id `route-upstream`), Paths, Response, Logging; a section the target does not have is hidden, with its entry of the index), the index beside it
 (`mat-toc[data-scrollspy]`) and, under 1100 px, the `mat-topbar__index` button (layout section `TopbarActions`) with the same index in a dialog,
-the button row sticky. No tabs: a field in a hidden tab could not take the focus of the validation. A refused save returns the page with what was
+the button row sticky. No tabs: a field in a hidden tab could not take the focus of the validation.
+Above the first card: Open and Requests (only for a host a browser can open), the reason and the way to the repair when the route answers 503, and who
+manages it (`_ManagedBy`, also part of the delete question). Rarely set blocks are `details.mc-fold` (country rule, IP addresses, required header, more
+upstreams and health check): the state stands in the summary (`*State` of the page model, kept up to date by `route-edit.js`), a block with a value
+or an error starts open, and a folded field is always posted - never disable it. "Skip TLS verification" shows only for an https:// upstream (or while it is on;
+hidden, not disabled). The line under the host says what its certificate will be; there is no warning about it before or after the save. A refused save returns the page with what was
 typed: `RouteFormErrors.FieldOf` puts the message of a rule at its field (the rules name it first: "Allowed IPs: ..."), the
-`data-validation-summary` alert links to it (a row of a table by its id `LocationPaths_1`), and the index marks the section with a count.
+`data-validation-summary` alert links to it (a row of a table by its id `LocationPaths_1`), and the index marks the section with a count; the script opens a folded block and focuses the first refused field.
 The countries are a multiple select picker (`data-picker="select"`, value "AT, CH, DE", which `SplitCountries` reads), names from `Countries.cs`.
 
 **PWA:** `sw.js` caches static files only (the toolkit included) and serves `offline.html`, which uses the toolkit too; it never
 stores pages or queues requests (signed-in views of a live system). It is registered as `/sw.js?v=<app version>`. `/healthz` is the
 reachability probe for the banner and the offline page; the Docker health check asks `/api/health` of the platform contract (Caddy
 unreachable = `degraded` = still healthy). `matcad.js` shows the connection banner, keeps typed
-input, reloads clean pages after a reconnect and keeps the colour of the browser bar (`theme-color`) in step with the theme.
+input, asks before a changed form with `data-mc-guard` (route, provider, authentication; `unsaved` = the answer to a refused save) is left, reloads clean pages after a reconnect and keeps the colour of the browser bar (`theme-color`) in step with the theme.
 
 **Git:** commit under the user's name only, no Claude/Anthropic trailer. Branches: `main` release, `dev` development.

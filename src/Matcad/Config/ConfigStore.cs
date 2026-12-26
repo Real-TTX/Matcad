@@ -39,6 +39,7 @@ public class ConfigStore
     private IReadOnlyList<RouteConfig>? _routes;
     private IReadOnlyList<AuthenticationConfig>? _authentications;
     private MatcadSettings? _settings;
+    private MatcadSettings _writtenSettings = new(); // a copy of what the file holds, to tell what a save changes
     private Dictionary<string, long>? _sequences;
 
     public ConfigStore(IConfiguration cfg, ILogger<ConfigStore> log)
@@ -106,6 +107,13 @@ public class ConfigStore
     }
 
     private MatcadSettings LoadSettings()
+    {
+        var settings = ReadSettings();
+        _writtenSettings = settings.Clone();
+        return settings;
+    }
+
+    private MatcadSettings ReadSettings()
     {
         var path = Path(SettingsFile);
         if (!File.Exists(path)) return new MatcadSettings();
@@ -203,16 +211,20 @@ public class ConfigStore
         _ => item.Id.ToString()
     };
 
+    /// <summary>Writes the settings. The audit log gets the names of those that changed; a save that changes nothing is no entry.</summary>
     public void SaveSettings(MatcadSettings settings)
     {
+        IReadOnlyList<string> changed;
         lock (_lock)
         {
             _settings ??= LoadSettings(); // a broken file is found before it would be written over
             EnsureWritable(SettingsFile);
             Write(SettingsFile, settings);
             _settings = settings;
+            changed = SettingsChanges.Between(_writtenSettings, settings);
+            _writtenSettings = settings.Clone();
         }
-        Raise("Settings", "changed", "settings");
+        if (changed.Count > 0) Raise("Settings", "changed", "settings: " + string.Join(", ", changed));
     }
 
     // --- Mutations: assign Id, stamp audit fields, persist. ---
@@ -361,6 +373,7 @@ public class ConfigStore
             LoadAll(); // a broken file is marked (and copied) before it is replaced
             Write(SettingsFile, settings);
             _settings = settings;
+            _writtenSettings = settings.Clone();
             Write(ProvidersFile, providers);
             _providers = providers;
             Write(RoutesFile, routes);

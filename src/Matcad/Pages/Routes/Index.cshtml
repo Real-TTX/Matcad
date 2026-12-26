@@ -3,35 +3,52 @@
 @model Matcad.Pages.Routes.IndexModel
 @{
     ViewData["Title"] = "Routes";
-    ViewData["PageSub"] = "The hosts Caddy serves, grouped by domain, and where each one goes.";
     ViewData["Crumbs"] = Crumbs.Of(("Routes", null));
     var tools = Model.Toolbar.SearchActive || Model.Toolbar.ActiveFilters > 0;
-    const int columns = 6;
+    const int columns = 7;
 
     // An active route that Matcad closes (fail closed: Caddy answers 503) is not "Active": the pill says what Caddy answers, and why stands
     // beside it in words (not only in a tooltip, MOBILE-04).
     void Status(RouteConfig r)
     {
         var closed = Model.Closed(r);
-        if (!r.Enabled) { <span class="mat-pill">Inactive</span> }
+        if (!r.Enabled) { <span class="mat-pill">Disabled</span> }
         else if (closed != null) { <span class="mc-route__closed"><span class="mat-pill mat-pill--error">Answers 503</span><span class="mc-route__why">@closed.Text</span></span> }
         else { <span class="mat-pill mat-pill--ok">Active</span> }
-        // When it was last asked for: a quiet route (or a typo in its DNS) shows at a glance.
-        if (Model.LastRequest(r) is { } at) { <span class="mc-route__more mat-muted">Last request @Ui.LocalTime(at, "short")</span> }
+    }
+
+    // When it was last asked for: a quiet route (or a typo in its DNS) shows at a glance.
+    void LastRequest(RouteConfig r)
+    {
+        if (Model.LastRequest(r) is { } at) { @Ui.LocalTime(at, "ago") }
+        else { @Ui.None }
+    }
+
+    // Which certificate serves the route, and a pill only when it needs a look (the way to its reason); a route that is off has none.
+    void Certificate(RouteConfig r)
+    {
+        if (!r.Enabled) { @Ui.None return; }
+        <span class="mc-route__certs">
+            <span class="mat-muted mc-route__cert-name">@Model.Certificates.NameOf(r)</span>
+            @if (Model.Certificates.ProblemOf(r) is { } row)
+            {
+                <a class="mat-pill mat-pill--@row.Tone" href="/Certificates?q=@Uri.EscapeDataString(row.Name)" title="@row.Why">@(row.Tone == "error" ? "Failed" : "Expires soon")</a>
+            }
+        </span>
     }
 
     void Auth(RouteConfig r)
     {
         var name = Model.AuthName(r);
         if (name != null) { <span class="mat-tag">@name</span> }
-        else { <span class="mat-muted">-</span> }
+        else { @Ui.None }
     }
 
     // The upstream of a proxy with what is visible of its balancing and health (not only in a tooltip, MOBILE-04): the other upstreams by name,
     // the result of the check in a pill and which upstreams are down (why is the tooltip's extra, the edit page has the check).
     void Upstream(RouteConfig r)
     {
-        <span class="mc-route__line"><span>@r.Upstream</span>@if (r.ExtraUpstreams.Count > 0) {<span class="mat-tag">+@r.ExtraUpstreams.Count</span>}</span>
+        <span class="mc-route__line"><span>@HostText.BreakableUrl(r.Upstream)</span>@if (r.ExtraUpstreams.Count > 0) {<span class="mat-tag">+@r.ExtraUpstreams.Count</span>}</span>
         if (r.ExtraUpstreams.Count > 0)
         {
             <span class="mc-route__more mat-muted">@string.Join(", ", r.ExtraUpstreams)</span>
@@ -68,20 +85,14 @@
     {
         if (tools && !Model.NoRoutes)
         {
-            <div class="mat-empty">
-                <span class="mat-empty__icon">@Ui.Icon("search")</span>
-                <div class="mat-empty__title">Nothing matches</div>
-                <p>Change the search or the filter, or reset them.</p>
-                <a class="mat-btn mat-btn--primary" asp-page="Index">@Ui.Icon("refresh")<span>Reset the tools</span></a>
-            </div>
+            <partial name="_NothingMatches" model="Model.Toolbar" />
         }
         else
         {
             <div class="mat-empty mat-empty--first">
                 <span class="mat-empty__icon">@Ui.Icon("route")</span>
                 <div class="mat-empty__title">No routes yet</div>
-                <p>A route sends the requests for a host name to the service behind it.</p>
-                <a class="mat-btn mat-btn--primary" asp-page="Edit">@Ui.Icon("plus")<span>Add your first route</span></a>
+                <a class="mat-btn mat-btn--primary" asp-page="Edit">@Ui.Icon("plus")<span>New route</span></a>
             </div>
         }
     }
@@ -93,11 +104,13 @@
                 <thead>
                     <tr>
                         <th scope="col"><span class="mat-row mat-row--nowrap">Host <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-groups-set="toggle" data-groups-target="#routes-table" aria-label="Open or close all groups" data-tip="Open or close all">@Ui.Icon("chevron-down")</button></span></th>
-                        @* Above 720 px the toolkit leaves out the mat-hide-sm columns from the last one while the table is too wide: the most important first. *@
-                        <th scope="col" class="mat-hide-sm">Target</th>
+                        @* Above 720 px the toolkit leaves out the columns with mat-hide-sm in the heading, from the last one, while the table is too wide.
+                           The cells that a phone shows on its card (ui:routes in matcad.css) do not have the class themselves. *@
+                        <th scope="col">Target</th>
                         <th scope="col" class="mat-hide-sm">Certificate</th>
                         <th scope="col" class="mat-hide-sm">Authentication</th>
                         <th scope="col">Status</th>
+                        <th scope="col" class="mat-hide-sm">Last request</th>
                         <th scope="col"><span class="mat-sr-only">Actions</span></th>
                     </tr>
                 </thead>
@@ -113,14 +126,13 @@
                         </tr>
                         @foreach (var r in group.Routes)
                         {
-                            var cert = Model.Cert(r);
                             <tr class="mat-group__item @(r.Enabled ? "" : "mc-off")">
                                 <td data-label="Host"><partial name="_RouteName" model="new RouteNameModel(r, Model.SubLabel(r.Host), group.BaseDomain)" /></td>
-                                <td data-label="Target" class="mat-hide-sm mat-mono mat-text-break">
+                                <td data-label="Target" class="mat-mono mc-route__target">
                                     @if (r.IsPassthrough)
                                     {
-                                        <span>TLS @r.PassthroughUpstream</span>
-                                        @if (!string.IsNullOrEmpty(r.Upstream)) { <span class="mc-route__more mat-muted">HTTP @r.Upstream</span> }
+                                        <span>TLS @HostText.BreakableUrl(r.PassthroughUpstream)</span>
+                                        @if (!string.IsNullOrEmpty(r.Upstream)) { <span class="mc-route__more mat-muted">HTTP @HostText.BreakableUrl(r.Upstream)</span> }
                                     }
                                     else if (!string.IsNullOrEmpty(r.Upstream))
                                     {
@@ -128,35 +140,17 @@
                                     }
                                     else if (!string.IsNullOrEmpty(r.FallbackUrl))
                                     {
-                                        <span class="mc-route__redirect">@Ui.Icon("arrow-right")<span>@r.FallbackUrl <span class="mat-tag">@r.RedirectStatus</span></span></span>
+                                        <span class="mc-route__redirect">@Ui.Icon("arrow-right")<span>@HostText.BreakableUrl(r.FallbackUrl) <span class="mat-tag">@r.RedirectStatus</span></span></span>
                                     }
                                     else
                                     {
-                                        <span class="mat-muted">-</span>
+                                        @Ui.None
                                     }
                                 </td>
-                                <td data-label="Certificate" class="mat-hide-sm">
-                                    @switch (cert.Kind)
-                                    {
-                                        case CertificatePlanner.CertKind.Wildcard:
-                                            <span class="mat-pill mat-pill--ok" title="Wildcard certificate">@Ui.Icon("shield")@cert.Subject</span>
-                                            break;
-                                        case CertificatePlanner.CertKind.Covered:
-                                            <span class="mat-pill mat-pill--plain" title="Covered by a wildcard certificate">@Ui.Icon("shield")@cert.Subject</span>
-                                            break;
-                                        case CertificatePlanner.CertKind.Passthrough:
-                                            <span class="mat-pill mat-pill--plain" title="TLS passthrough: the upstream shows its own certificate">The upstream's</span>
-                                            break;
-                                        case CertificatePlanner.CertKind.Internal:
-                                            <span class="mat-pill mat-pill--plain" title="Caddy internal CA (localhost/IP)">Internal</span>
-                                            break;
-                                        default:
-                                            <span class="mat-pill mat-pill--warn" title="Would request its own individual certificate">@Ui.Icon("alert")Individual</span>
-                                            break;
-                                    }
-                                </td>
+                                <td data-label="Certificate" class="mc-route__cert">@{ Certificate(r); }</td>
                                 <td data-label="Authentication" class="mat-hide-sm">@{ Auth(r); }</td>
-                                <td data-label="Status">@{ Status(r); }</td>
+                                <td data-label="Status" class="mc-route__status">@{ Status(r); }</td>
+                                <td data-label="Last request" class="mc-route__last mat-nowrap">@{ LastRequest(r); }</td>
                                 <td class="mat-table__cell-actions">
                                     <div class="mat-table__actions">
                                         @if (!r.Wildcard && !r.IsPassthrough && !string.IsNullOrWhiteSpace(r.Host))
@@ -190,10 +184,11 @@
                             var url = Matcad.Pages.Routes.IndexModel.PublicUrl(r);
                             <tr class="mat-group__item @(r.Enabled ? "" : "mc-off")">
                                 <td data-label="Port"><partial name="_RouteName" model="new RouteNameModel(r, string.Empty, string.Empty)" /></td>
-                                <td data-label="Target" class="mat-hide-sm mat-mono mat-text-break">@if (string.IsNullOrEmpty(r.Upstream)) {<span class="mat-muted">-</span>} else {Upstream(r);}</td>
-                                <td data-label="Certificate" class="mat-hide-sm"><span class="mat-pill mat-pill--plain">None, plain HTTP</span></td>
+                                <td data-label="Target" class="mat-mono mc-route__target">@if (string.IsNullOrEmpty(r.Upstream)) { @Ui.None } else { Upstream(r); }</td>
+                                <td data-label="Certificate" class="mc-route__cert">@{ Certificate(r); }</td>
                                 <td data-label="Authentication" class="mat-hide-sm">@{ Auth(r); }</td>
-                                <td data-label="Status">@{ Status(r); }</td>
+                                <td data-label="Status" class="mc-route__status">@{ Status(r); }</td>
+                                <td data-label="Last request" class="mc-route__last mat-nowrap">@{ LastRequest(r); }</td>
                                 <td class="mat-table__cell-actions">
                                     <div class="mat-table__actions">
                                         @if (url != null)
@@ -205,7 +200,7 @@
                             </tr>
                         }
                         <tr class="mat-group__add">
-                            <td class="mat-group__cell" colspan="@columns"><span>Reachable as <code>http://&lt;machine&gt;:&lt;port&gt;</code> without a domain. Created through the API.</span></td>
+                            <td class="mat-group__cell" colspan="@columns"><span>Made through the API, open under <code>http://&lt;machine&gt;:&lt;port&gt;</code>.</span></td>
                         </tr>
                     </tbody>
                 }

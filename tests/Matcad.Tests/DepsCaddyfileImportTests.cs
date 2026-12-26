@@ -194,8 +194,10 @@ public sealed class DepsCaddyfileImportTests : IClassFixture<DepsImportFactory>
         Assert.Contains("Refused</span> <span class=\"mat-muted\">A wildcard route requires a DNS provider", Row(html, "*.wild.deps-import.test"), StringComparison.Ordinal);
         Assert.DoesNotContain("Refused", Row(html, "app.deps-import.test"), StringComparison.Ordinal); // new, or skipped once the other test imported it
         Assert.Contains("3 refused", html, StringComparison.Ordinal);
-        // The unix socket is no host:port: the block stays raw passthrough instead of becoming a route.
-        Assert.Contains("1 route block(s) could not be fully mapped", html, StringComparison.Ordinal);
+        // The unix socket is no host:port: the block does not become a route, and its row says why.
+        var socket = Row(html, "sock.deps-import.test");
+        Assert.Matches("(Kept as extra JSON|Not imported)</span> <span class=\"mat-muted\">Its target unix//run/app\\.sock is no host and port\\.", socket);
+        Assert.DoesNotContain("(s)", html, StringComparison.Ordinal);
         var adapt = _site.Caddy.Requests.Last();
         Assert.Equal(("POST", "http://127.0.0.1:9/adapt", "text/caddyfile", Caddyfile), adapt);
     }
@@ -212,7 +214,130 @@ public sealed class DepsCaddyfileImportTests : IClassFixture<DepsImportFactory>
         var route = Assert.Single(routes);
         Assert.Equal(("app.deps-import.test", "app.deps-import.test", "http://backend:8080", true), (route.Host, route.Name, route.Upstream, route.Enabled));
         var page = WebUtility.HtmlDecode(await browser.GetStringAsync(response.Headers.Location!.OriginalString));
-        Assert.Contains("Imported 1 route(s), skipped 0 (host already exists). Not imported (the route rules refuse them): old.deps-import.test: ", page, StringComparison.Ordinal);
+        Assert.Contains("1 route imported. 1 block is kept as extra JSON. Refused: old.deps-import.test: ", page, StringComparison.Ordinal);
+        Assert.Matches("mat-alert--warning[^>]*>(?:(?!mat-alert__body).)*mat-alert__body\">(?:(?!</div>).)*1 route imported", page.ReplaceLineEndings(" ")); // to be read, not a toast
+
+        // A second time: nothing is new, and what the extra JSON already holds is not written over.
+        var stored = _site.Services.GetRequiredService<ConfigStore>().Settings.RawCaddyJson;
+        var again = WebUtility.HtmlDecode(await (await PostAsync(browser, "Preview")).Content.ReadAsStringAsync());
+        Assert.Contains("Skipped", Row(again, "app.deps-import.test"), StringComparison.Ordinal);
+        Assert.Contains("The extra JSON is already in use.", Row(again, "sock.deps-import.test"), StringComparison.Ordinal);
+        Assert.DoesNotContain("handler=Apply", again, StringComparison.Ordinal);
+        await PostAsync(browser, "Apply");
+        Assert.Equal(stored, _site.Services.GetRequiredService<ConfigStore>().Settings.RawCaddyJson);
+        Assert.Contains("sock.deps-import.test", stored, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_button_says_how_many_routes_come_and_a_remark_about_the_format_is_left_out()
+    {
+        const string two = """
+            {"warnings":[{"file":"Caddyfile","line":2,"message":"Caddyfile input is not formatted; run 'caddy fmt --overwrite' to fix inconsistencies"}],
+             "result":{"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[
+              {"match":[{"host":["one.deps-count.test","two.deps-count.test"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"b:80"}]}]}]}],"terminal":true}
+            ]}}}}}}
+            """;
+        _site.Caddy.Answer = two;
+        var browser = await SignedInAsync();
+
+        var html = await (await PostAsync(browser, "Preview")).Content.ReadAsStringAsync();
+
+        Assert.Contains("<span>Import 2 routes</span>", html, StringComparison.Ordinal);
+        Assert.Contains("mat-pill--info\">New</span>", Row(html, "one.deps-count.test"), StringComparison.Ordinal);
+        Assert.DoesNotContain("not formatted", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Caddy has a remark.", html, StringComparison.Ordinal);
+        Assert.True(html.IndexOf("id=\"preview-title\"", StringComparison.Ordinal) < html.IndexOf("Change the Caddyfile", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task What_would_lose_its_protection_is_not_imported_and_the_page_says_so()
+    {
+        // A site with a client certificate, and one whose login a route cannot have: the wildcard route of Matcad would answer for it.
+        using var site = new DepsImportFactory();
+        var page = new DepsCaddyfileImportTests(site);
+        site.Caddy.Answer = """
+            {"result":{"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[
+              {"match":[{"host":["secure.deps-closed.test"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$argon2id$v=19$m=47104,t=1,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaA","username":"bob"}],"hash":{"algorithm":"argon2id"},"hash_cache":{}}}},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},
+              {"match":[{"host":["cert.deps-closed.test"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}],
+              "tls_connection_policies":[{"match":{"sni":["cert.deps-closed.test"]},"client_authentication":{"mode":"require_and_verify"}},{}]}}}}}}
+            """;
+        var store = site.Services.GetRequiredService<ConfigStore>();
+        store.UpsertRoute(new RouteConfig { Host = "*.deps-closed.test", Name = "wildcard", Wildcard = true, Upstream = "http://z:80", Enabled = true }, null);
+        var browser = await page.SignedInAsync();
+
+        var html = WebUtility.HtmlDecode(await (await PostAsync(browser, "Preview")).Content.ReadAsStringAsync());
+
+        Assert.Contains("Not imported</span> <span class=\"mat-muted\">Its passwords are not bcrypt hashes. The route *.deps-closed.test would answer before it.</span>", Row(html, "secure.deps-closed.test"), StringComparison.Ordinal);
+        Assert.Contains("Not imported</span> <span class=\"mat-muted\">It asks for a client certificate.</span>", Row(html, "cert.deps-closed.test"), StringComparison.Ordinal);
+        Assert.Contains("0 new routes · 2 not imported", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("handler=Apply", html, StringComparison.Ordinal);
+
+        // Also when the form is sent all the same.
+        var response = await PostAsync(browser, "Apply");
+        Assert.Equal("*.deps-closed.test", Assert.Single(store.Routes).Host);
+        Assert.True(string.IsNullOrEmpty(store.Settings.RawCaddyJson));
+        var after = WebUtility.HtmlDecode(await browser.GetStringAsync(response.Headers.Location!.OriginalString));
+        Assert.Contains("0 routes imported. Not imported: secure.deps-closed.test: Its passwords are not bcrypt hashes.", after, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_new_route_that_loses_the_DNS_challenge_says_so()
+    {
+        _site.Caddy.Answer = """
+            {"result":{"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[
+              {"match":[{"host":["nas.deps-dns.test"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},
+              {"match":[{"host":["www.deps-other.test"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}},
+              "tls":{"automation":{"policies":[{"subjects":["nas.deps-dns.test"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}}
+            """;
+
+        var html = await (await PostAsync(await SignedInAsync(), "Preview")).Content.ReadAsStringAsync();
+
+        Assert.Matches("New</span>\\s*<span class=\"mat-muted\">Without the DNS challenge: the name has to be reachable from the internet\\.</span>", Row(html, "nas.deps-dns.test"));
+        Assert.DoesNotContain("DNS challenge", Row(html, "www.deps-other.test"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Every_wildcard_is_stored_with_the_provider_of_its_own_credentials()
+    {
+        using var site = new DepsImportFactory();
+        var page = new DepsCaddyfileImportTests(site);
+        site.Caddy.Answer = """
+            {"result":{"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[
+              {"match":[{"host":["*.deps-one.test"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},
+              {"match":[{"host":["*.deps-two.test"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"b:80"}]}]}]}],"terminal":true}]}}},
+              "tls":{"automation":{"policies":[
+                {"subjects":["*.deps-one.test"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tokA","name":"hetzner"}}},"module":"acme"}]},
+                {"subjects":["*.deps-two.test"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tokB","name":"hetzner"}}},"module":"acme"}]}]}}}}}
+            """;
+        var store = site.Services.GetRequiredService<ConfigStore>();
+        store.UpsertProvider(new ProviderConfig { Name = "other account", Type = "hetzner", Credentials = new() { ["auth_api_token"] = "tokC" } }, null);
+        var mine = new ProviderConfig { Name = "my hetzner", Type = "hetzner", Credentials = new() { ["auth_api_token"] = "tokB" } };
+        store.UpsertProvider(mine, null);
+        var browser = await page.SignedInAsync();
+
+        var html = WebUtility.HtmlDecode(await (await PostAsync(browser, "Preview")).Content.ReadAsStringAsync());
+        Assert.Contains(">Imported hetzner (deps-one.test)<", Row(html, "*.deps-one.test"), StringComparison.Ordinal);
+        Assert.Contains(">my hetzner<", Row(html, "*.deps-two.test"), StringComparison.Ordinal); // stored already, with the same credentials
+
+        await PostAsync(browser, "Apply");
+
+        ProviderConfig Of(string host) => store.Providers.Single(p => p.Id == store.Routes.Single(r => r.Host == host).ProviderId);
+        Assert.Equal(("Imported hetzner (deps-one.test)", "tokA"), (Of("*.deps-one.test").Name, Of("*.deps-one.test").Credentials["auth_api_token"]));
+        Assert.Equal(mine.Id, Of("*.deps-two.test").Id);
+        Assert.Equal(3, store.Providers.Count);
+    }
+
+    [Theory]
+    [InlineData("""{"match":[{"host":["x.test"],"path":["/a/*"]}],"handle":[]}""", "x.test", "It has a condition other than the host.")]
+    [InlineData("""{"handle":[{"handler":"subroute","routes":[]}]}""", "Every host", "It names no host.")]
+    [InlineData("""{"match":[{"host":["x.test","y.test"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"file_server"}]}]}]}""", "x.test, y.test", "It uses file_server, which a route does not have.")]
+    [InlineData("""{"match":[{"host":["x.test"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"auth:9091"}],"handle_response":[]}]}]}]}""", "x.test", "Its sign-in is another service (forward_auth).")]
+    public void A_block_that_becomes_no_route_says_why(string route, string hosts, string reason)
+    {
+        var plan = new CaddyfileImporter().Analyze($"{{\"apps\":{{\"http\":{{\"servers\":{{\"srv0\":{{\"routes\":[{route}]}}}}}}}}}}");
+
+        Assert.Empty(plan.Routes);
+        Assert.Equal(new CaddyfileImporter.KeptBlock(hosts, reason), Assert.Single(plan.Kept));
     }
 
     /// <summary>The row of the preview table for a host.</summary>

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Reflection;
 using System.Text.RegularExpressions;
@@ -39,11 +40,17 @@ public static partial class Ui
     /// another value shows as "Managed by &lt;value&gt;".</summary>
     public static IHtmlContent ManagedBy(string? managedBy)
     {
-        var by = managedBy?.Trim();
-        if (string.IsNullOrEmpty(by)) return HtmlString.Empty;
-        var name = by.Equals("mattiverse", StringComparison.OrdinalIgnoreCase) ? "Mattiverse" : by;
+        if (ManagedByName(managedBy) is not { } name) return HtmlString.Empty;
         return new HtmlString($"<span class=\"mat-tag\" title=\"{Encode($"Created by {name}. Manual changes may be overwritten.")}\">" +
             $"{Encode($"Managed by {name}")}</span>");
+    }
+
+    /// <summary>The name of the tool that manages an object, or null when nobody does.</summary>
+    public static string? ManagedByName(string? managedBy)
+    {
+        var by = managedBy?.Trim();
+        if (string.IsNullOrEmpty(by)) return null;
+        return by.ToLowerInvariant() switch { "mattiverse" => "Mattiverse", "matos" => "MatOS", _ => by };
     }
 
     /// <summary>The first letters of a name, for an avatar.</summary>
@@ -51,12 +58,27 @@ public static partial class Ui
         => string.Concat(name.Split([' ', '-', '_', '.', '@'], StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => char.ToUpperInvariant(p[0])));
 
     /// <summary>A UTC time that the browser shows in its own time zone (matcad.js); without script it reads as UTC.
-    /// <paramref name="kind"/> is short, datetime or date.</summary>
+    /// <paramref name="kind"/> is datetime, seconds, date, clock, day (a UTC day, which stays the day it is) or ago ("4 min ago").</summary>
     public static IHtmlContent LocalTime(DateTime utc, string kind = "datetime")
+        => new HtmlString($"<time data-local=\"{kind}\" datetime=\"{Iso(utc)}\">{UtcText(utc, kind)}</time>");
+
+    /// <summary>The time as matcad.js writes it, in UTC and saying so. "ago" is the time itself: without script nobody counts it on.</summary>
+    public static string UtcText(DateTime utc, string kind = "datetime") => kind switch
     {
-        var instant = DateTime.SpecifyKind(utc, DateTimeKind.Utc);
-        return new HtmlString($"<time data-local=\"{kind}\" datetime=\"{instant:yyyy-MM-ddTHH:mm:ss}Z\">{instant:yyyy-MM-dd HH:mm} UTC</time>");
-    }
+        "date" or "day" => utc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        "clock" => utc.ToString("HH:mm", CultureInfo.InvariantCulture) + " UTC",
+        "seconds" => utc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + " UTC",
+        _ => utc.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC",
+    };
+
+    /// <summary>A UTC time for a <c>datetime</c> attribute or a script.</summary>
+    public static string Iso(DateTime utc) => utc.ToString("yyyy-MM-ddTHH:mm:ss'Z'", CultureInfo.InvariantCulture);
+
+    /// <summary>What stands where there is no value.</summary>
+    public static readonly IHtmlContent None = new HtmlString("<span class=\"mat-muted\">\u2013</span>");
+
+    /// <summary>The value, or the dash when there is none.</summary>
+    public static IHtmlContent OrNone(string? value) => string.IsNullOrWhiteSpace(value) ? None : new HtmlString(Encode(value));
 
     /// <summary>Text with the characters of HTML escaped, for the few places that build markup in C#.</summary>
     public static string Encode(string? text) => WebUtility.HtmlEncode(text ?? string.Empty);
@@ -70,9 +92,9 @@ public static partial class Ui
     {
         public const string Id = "matcad";
         public const string Name = "Matcad";
-        /// <summary>Under the name in the menu, which shows it on one line: it has to fit the compact menu (157 px at 12 px; measured in Edge:
-        /// 156 px, where "Reverse proxy with automatic HTTPS" needed 196 and was cut off).</summary>
-        public const string Tagline = "Caddy with automatic HTTPS";
+        /// <summary>Under the name in the menu, which shows it on one line: it has to fit the compact menu, next to the scrollbar too (about 140 px at
+        /// 12 px; "Caddy with automatic HTTPS" needed 156 and was cut off there).</summary>
+        public const string Tagline = "Reverse proxy with HTTPS";
 
         /// <summary>The accent as the toolkit registry has it; it colours the bar of the browser. A unit test compares it with <c>matui.css</c>.</summary>
         public const string Accent = "#9a3412";

@@ -159,7 +159,7 @@ public sealed class ReviewSecurityPageTests(MatcadFactory factory) : IClassFixtu
         Assert.DoesNotContain("key-very-secret", page);
         Assert.DoesNotContain("pw-very-secret", page);
         Assert.Contains("12345", page); // the customer number is no secret
-        Assert.Contains("Saved - leave empty to keep", page);
+        Assert.Contains("Saved. Leave empty to keep it.", page);
         Assert.DoesNotContain("duck-very-secret", customPage);
         Assert.DoesNotContain("very-secret", settings);
 

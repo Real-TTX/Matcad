@@ -88,8 +88,7 @@ public sealed class MatcadPlatform(
         {
             Max = 254,
             Placeholder = "admin@example.com",
-            Hint = T("Hierhin schickt Let's Encrypt Hinweise zum Ablauf. Leer: anonym registriert, Zertifikate funktionieren trotzdem.",
-                "Where Let's Encrypt sends expiry notices. Empty registers anonymously; certificates still work."),
+            Hint = T("Optional. Kontaktadresse des ACME-Kontos.", "Optional. Contact address of the ACME account."),
         });
         o.Field(new MatField("portalMode", T("Anmeldeportal", "Login portal"), "select")
         {

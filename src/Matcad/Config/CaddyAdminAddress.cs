@@ -23,6 +23,20 @@ public static class CaddyAdminAddress
             : !string.IsNullOrWhiteSpace(fromConfiguration) ? fromConfiguration.Trim()
             : DefaultUrl).TrimEnd('/');
 
+    /// <summary>What the settings store for the address somebody typed: "" for none, an http(s) address as it is, and <c>host:port</c> with
+    /// <c>http://</c> in front. Null when it is no address at all (Matcad would look for Caddy in vain after every change).</summary>
+    public static string? Normalize(string? typed)
+    {
+        var text = typed?.Trim() ?? "";
+        if (text.Length == 0) return "";
+        if (text.Any(char.IsWhiteSpace)) return null;
+        // "caddy:2019" reads as an address with the scheme "caddy", so the scheme is looked for in the text. Without one the port has to be there.
+        var bare = !text.Contains("://", StringComparison.Ordinal);
+        if (bare) text = "http://" + text;
+        if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") || uri.Host.Length == 0) return null;
+        return bare && (uri.PathAndQuery != "/" || !text.EndsWith($":{uri.Port}", StringComparison.Ordinal)) ? null : text;
+    }
+
     /// <summary>
     /// The ports no upstream may have: the ports Caddy's admin API listens on as Caddy sees them - <see cref="ListenPort"/> of the generated config,
     /// and the port of <c>admin.listen</c> when the extra JSON of the settings (<paramref name="rawCaddyJson"/>) sets another one. Not the port of

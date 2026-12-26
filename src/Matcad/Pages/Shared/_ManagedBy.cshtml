@@ -1,0 +1,9 @@
+@model ManagedByModel
+@* The edit page of an object another tool writes: who that is, before somebody changes it by hand. Nothing when nobody manages it. *@
+@if (Model.Sentence is { } sentence)
+{
+    <div class="mat-alert mat-alert--info">
+        @Ui.Icon("info")
+        <div class="mat-alert__body">@sentence</div>
+    </div>
+}

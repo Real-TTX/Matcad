@@ -8,8 +8,8 @@ namespace Matcad.Pages;
 
 /// <summary>
 /// The dashboard: first what needs a look (the alerts, a strip of figures, the problems as a list), then the traffic of the last day and the
-/// requests as they arrive. A fresh install (no route yet) gets the first steps instead of the problems. Everything comes from memory and one
-/// short pass over the request log; nothing waits for Caddy.
+/// requests as they arrive. A fresh install (no route yet) gets the first steps instead of the traffic. Everything comes from memory and a
+/// short pass over the last day of the request log (a second one while it has server errors); nothing waits for Caddy.
 /// </summary>
 public class IndexModel : PageModel
 {
@@ -56,6 +56,8 @@ public class IndexModel : PageModel
     public IReadOnlyList<TrafficHour> Hours { get; private set; } = [];
     public int Requests24h => Hours.Sum(h => h.Count);
     public int ServerErrors24h => Hours.Sum(h => h.ServerErrors);
+    /// <summary>The host with the most 5xx answers of these hours and how many; null without any.</summary>
+    public TrafficCount? TopErrorHost { get; private set; }
     public int PeakHour => Hours.Count == 0 ? 0 : Hours.Max(h => h.Count);
 
     /// <summary>Whole days until the certificate that expires first; null before the first check.</summary>
@@ -64,16 +66,19 @@ public class IndexModel : PageModel
     /// <summary>The planned certificates the last check did not include (planned after it ran): they have no result yet.</summary>
     public int UncheckedCertificates { get; private set; }
 
-    /// <summary>The line under the certificate figure: a problem first, then one that expires soon, then what is not checked yet, then the next end.
-    /// "Checked" alone is never said: every certificate a check includes has an end or an error, so a check without either did not include it.</summary>
-    public static string CertificateDelta(ProxyStatus s, int? daysLeft, int uncheckedCount) =>
-        s.Certificates == 0 ? "no HTTPS route yet"
-        : !s.CertificatesChecked ? "not checked yet"
-        : s.CertificateErrors > 0 ? $"{s.CertificateErrors.ToString("N0", CultureInfo.InvariantCulture)} with a problem"
-        : daysLeft is { } soon && soon < ShellStatus.CertificateWarnDays ? $"the next expires {Days(soon)}"
-        : uncheckedCount > 0 ? $"{uncheckedCount.ToString("N0", CultureInfo.InvariantCulture)} not checked yet"
-        : daysLeft is { } d ? $"the next expires {Days(d)}"
-        : "not checked yet";
+    /// <summary>The figure of the certificates: what failed first, then one that expires soon, then what is not checked yet, and only when nothing of
+    /// that is left "All valid" (every certificate a check includes has an end or an error: a check without either did not include it).</summary>
+    public static (string Value, string Delta, string Tone) CertificateFigure(ProxyStatus s, int? daysLeft, int uncheckedCount)
+    {
+        static string N(int n) => n.ToString("N0", CultureInfo.InvariantCulture);
+        var failed = s.CertificateProblems?.Count ?? s.CertificateErrors;
+        if (s.Certificates == 0) return ("None", "no HTTPS route yet", "");
+        if (failed > 0) return ($"{N(failed)} failed", $"of {N(s.Certificates)}", "danger");
+        if (daysLeft is { } soon && soon < ShellStatus.CertificateWarnDays) return ("Expires soon", $"the first {Days(soon)}", "warning");
+        if (!s.CertificatesChecked || uncheckedCount > 0 || daysLeft is null)
+            return ("Not checked yet", $"{N(uncheckedCount > 0 ? uncheckedCount : s.Certificates)} of {N(s.Certificates)}", "");
+        return ("All valid", $"next expires {Days(daysLeft.Value)}", "");
+    }
 
     /// <summary>No route of the user's own and none from Docker (the route of Matcad itself does not count): the first steps are shown.</summary>
     public bool FirstRun { get; private set; }
@@ -86,6 +91,7 @@ public class IndexModel : PageModel
         var ct = HttpContext.RequestAborted;
         Status = await _status.GetAsync(ct);
         if (RequestLogOn) Hours = await _log.Last24HoursAsync(ct);
+        if (ServerErrors24h > 0) TopErrorHost = await _log.TopServerErrorHostAsync(ct);
 
         var routes = _routes.All();
         // The same rows the certificates page shows (its plan matched with the monitor's results), so the two never disagree.
@@ -151,20 +157,19 @@ public class IndexModel : PageModel
             var name = string.IsNullOrWhiteSpace(first.Host) ? $"Port {first.ListenPort}" : first.Host;
             errors.Add(new Attention("error", "x-circle",
                 closed.Count == 1 ? $"{name} answers 503" : $"{closed.Count} routes answer 503",
-                closed.Count == 1 ? why!.Text : $"{name}: {why!.Text} And {Plural(closed.Count - 1, "more route", "more routes")}.",
-                "/Routes?status=closed"));
+                closed.Count == 1 ? why!.Text : $"{name}: {why!.Text}",
+                // One leads to where it is repaired; a route without an editor (Matcad's own, Docker) and several to the list.
+                closed.Count == 1 && !first.IsDerived ? $"/Routes/Edit?id={first.Id}" : "/Routes?status=closed"));
         }
 
-        // The certificates as the monitor saw them (a TLS handshake with Caddy for each).
-        var now = DateTimeOffset.Now;
-        var failed = _monitor.Certificates.Where(c => c.Error != null).ToList();
-        if (failed.Count > 0)
+        // The planned certificates with a problem, one entry per cause: five names the authority refuses are one thing to understand.
+        foreach (var cause in (Status.CertificateProblems ?? []).GroupBy(p => CertificateText.Short(p.Reason, p.Certificate.StartsWith("*.", StringComparison.Ordinal))))
         {
-            var reasons = string.Join(", ", failed.GroupBy(c => c.Error).Select(g => g.Count() == 1 ? $"{CertificateName(g.First().Host)}: {g.Key}" : $"{g.Key} ({g.Count()})"));
-            errors.Add(new Attention("error", "shield",
-                failed.Count == 1 ? $"The certificate of {CertificateName(failed[0].Host)} has a problem" : $"{failed.Count} certificates have a problem",
-                reasons, "/Certificates?state=error"));
+            var names = cause.Select(p => p.Certificate).ToList();
+            errors.Add(new Attention("error", "shield", names.Count == 1 ? $"The certificate of {names[0]} failed" : $"{names.Count} certificates failed",
+                cause.Key, names.Count == 1 ? $"/Certificates?q={Uri.EscapeDataString(names[0])}" : "/Certificates?state=error"));
         }
+        var now = DateTimeOffset.Now;
         var expiring = _monitor.Certificates
             .Where(c => c.Error == null && c.NotAfter is { } end && end - now < TimeSpan.FromDays(ShellStatus.CertificateWarnDays))
             .OrderBy(c => c.NotAfter).ToList();
@@ -189,8 +194,6 @@ public class IndexModel : PageModel
         NeedsAttention.AddRange(errors);
         NeedsAttention.AddRange(warnings);
     }
-
-    private static string Plural(int n, string one, string many) => n == 1 ? $"1 {one}" : $"{n.ToString("N0", CultureInfo.InvariantCulture)} {many}";
 
     /// <summary>The monitor asks a wildcard certificate for a made-up name below it: shown as the wildcard.</summary>
     private static string CertificateName(string host) =>

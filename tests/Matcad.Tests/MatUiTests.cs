@@ -297,7 +297,7 @@ public class MatUiPagesTests : IClassFixture<MatcadFactory>
         var (_, body) = await browser.GetAsync("/Routes?q=nothing-called-this");
 
         Assert.Contains("Nothing matches", body);
-        Assert.Contains("Reset the tools", body);
+        Assert.Contains("Clear search and filter", body);
         Assert.Contains("value=\"nothing-called-this\"", body);
     }
 

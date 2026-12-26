@@ -1,0 +1,454 @@
+{
+  "plain": {
+    "caddyfile": "a.example.com {\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "plainAuth": {
+    "caddyfile": "a.example.com {\n  basic_auth {\n    bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n  }\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "two": {
+    "caddyfile": "a.example.com, b.example.com {\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com","b.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "https": {
+    "caddyfile": "a.example.com {\n  reverse_proxy https://a:8443 {\n    transport http {\n      tls_insecure_skip_verify\n    }\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","transport":{"protocol":"http","tls":{"insecure_skip_verify":true}},"upstreams":[{"dial":"a:8443"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "https2": {
+    "caddyfile": "a.example.com {\n  reverse_proxy https://a:8443\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","transport":{"protocol":"http","tls":{}},"upstreams":[{"dial":"a:8443"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "redir": {
+    "caddyfile": "a.example.com {\n  redir https://b.example.com{uri}\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","headers":{"Location":["https://b.example.com{http.request.uri}"]},"status_code":302}]}]}],"terminal":true}]}}}}}
+  },
+  "redirPerm": {
+    "caddyfile": "a.example.com {\n  redir https://b.example.com permanent\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","headers":{"Location":["https://b.example.com"]},"status_code":301}]}]}],"terminal":true}]}}}}}
+  },
+  "handles": {
+    "caddyfile": "a.example.com {\n  handle {\n    reverse_proxy a:80\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}]}]}],"terminal":true}]}}}}}
+  },
+  "import1": {
+    "caddyfile": "a.example.com {\n  route {\n    basic_auth {\n      bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n    }\n    reverse_proxy a:80\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}]}]}],"terminal":true}]}}}}}
+  },
+  "wild": {
+    "caddyfile": "*.example.com {\n  tls {\n    dns hetzner tok\n  }\n  @a host a.example.com\n  handle @a {\n    reverse_proxy a:80\n  }\n  @b host b.example.com\n  handle @b {\n    redir https://x.example.com\n  }\n  handle {\n    reverse_proxy z:80\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"group":"group3","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"match":[{"host":["a.example.com"]}]},{"group":"group3","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","headers":{"Location":["https://x.example.com"]},"status_code":302}]}]}],"match":[{"host":["b.example.com"]}]},{"group":"group3","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"z:80"}]}]}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["*.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "wildNo": {
+    "caddyfile": "*.example.com {\n  @a host a.example.com\n  reverse_proxy @a a:80\n  @b host b.example.com\n  reverse_proxy @b b:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}],"match":[{"host":["a.example.com"]}]},{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"b:80"}]}],"match":[{"host":["b.example.com"]}]}]}],"terminal":true}]}}}}}
+  },
+  "innerAuth": {
+    "caddyfile": "*.example.com {\n  @a host a.example.com\n  handle @a {\n    basic_auth {\n      bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n    }\n    reverse_proxy a:80\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"match":[{"host":["a.example.com"]}]}]}],"terminal":true}]}}}}}
+  },
+  "siteAuth": {
+    "caddyfile": "*.example.com {\n  basic_auth {\n    bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n  }\n  @a host a.example.com\n  handle @a {\n    reverse_proxy a:80\n  }\n  handle {\n    reverse_proxy b:80\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}}]},{"group":"group2","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"match":[{"host":["a.example.com"]}]},{"group":"group2","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"b:80"}]}]}]}]}]}],"terminal":true}]}}}}}
+  },
+  "siteAuthOne": {
+    "caddyfile": "*.example.com {\n  @a host a.example.com\n  basic_auth @a {\n    bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n  }\n  handle @a {\n    reverse_proxy a:80\n  }\n  handle {\n    reverse_proxy b:80\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}}],"match":[{"host":["a.example.com"]}]},{"group":"group2","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"match":[{"host":["a.example.com"]}]},{"group":"group2","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"b:80"}]}]}]}]}]}],"terminal":true}]}}}}}
+  },
+  "overlap": {
+    "caddyfile": "*.example.com {\n  reverse_proxy z:80\n}\na.example.com {\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"z:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "httpRedir": {
+    "caddyfile": "http://a.example.com {\n  redir https://a.example.com{uri}\n}\na.example.com {\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]},"srv1":{"listen":[":80"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","headers":{"Location":["https://a.example.com{http.request.uri}"]},"status_code":302}]}]}],"terminal":true}]}}}}}
+  },
+  "httpBoth": {
+    "caddyfile": "http://a.example.com, https://a.example.com {\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]},"srv1":{"listen":[":80"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "nestedAbort": {
+    "caddyfile": "*.example.com {\n  @a host a.example.com\n  handle @a {\n    @ext not remote_ip private_ranges\n    abort @ext\n    reverse_proxy a:80\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"subroute","routes":[{"handle":[{"abort":true,"handler":"static_response"}],"match":[{"not":[{"remote_ip":{"ranges":["192.168.0.0/16","172.16.0.0/12","10.0.0.0/8","127.0.0.1/8","fd00::/8","::1"]}}]}]},{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"match":[{"host":["a.example.com"]}]}]}],"terminal":true}]}}}}}
+  },
+  "nestedRespond": {
+    "caddyfile": "*.example.com {\n  @a host a.example.com\n  handle @a {\n    @ext not remote_ip private_ranges\n    respond @ext 403\n    reverse_proxy a:80\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","status_code":403}],"match":[{"not":[{"remote_ip":{"ranges":["192.168.0.0/16","172.16.0.0/12","10.0.0.0/8","127.0.0.1/8","fd00::/8","::1"]}}]}]},{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"match":[{"host":["a.example.com"]}]}]}],"terminal":true}]}}}}}
+  },
+  "nestedAllow": {
+    "caddyfile": "*.example.com {\n  @a host a.example.com\n  handle @a {\n    @int remote_ip private_ranges\n    reverse_proxy @int a:80\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}],"match":[{"remote_ip":{"ranges":["192.168.0.0/16","172.16.0.0/12","10.0.0.0/8","127.0.0.1/8","fd00::/8","::1"]}}]}]}],"match":[{"host":["a.example.com"]}]}]}],"terminal":true}]}}}}}
+  },
+  "handleAllow": {
+    "caddyfile": "a.example.com {\n  handle {\n    @int remote_ip private_ranges\n    handle @int {\n      reverse_proxy a:80\n    }\n    respond 403\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"match":[{"remote_ip":{"ranges":["192.168.0.0/16","172.16.0.0/12","10.0.0.0/8","127.0.0.1/8","fd00::/8","::1"]}}]},{"handle":[{"handler":"static_response","status_code":403}]}]}]}]}],"terminal":true}]}}}}}
+  },
+  "respondThen": {
+    "caddyfile": "a.example.com {\n  respond 403\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","status_code":403},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "wild404": {
+    "caddyfile": "*.example.com {\n  @a host a.example.com\n  handle @a {\n    reverse_proxy a:80\n  }\n  handle {\n    respond 404\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"group":"group2","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"match":[{"host":["a.example.com"]}]},{"group":"group2","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","status_code":404}]}]}]}]}],"terminal":true}]}}}}}
+  },
+  "wildAbort": {
+    "caddyfile": "*.example.com {\n  @a host a.example.com\n  handle @a {\n    reverse_proxy a:80\n  }\n  handle {\n    abort\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"group":"group2","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"match":[{"host":["a.example.com"]}]},{"group":"group2","handle":[{"handler":"subroute","routes":[{"handle":[{"abort":true,"handler":"static_response"}]}]}]}]}],"terminal":true}]}}}}}
+  },
+  "intercept": {
+    "caddyfile": "a.example.com {\n  handle_path /x/* {\n    reverse_proxy a:80\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"rewrite","strip_path_prefix":"/x"}]},{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"match":[{"path":["/x/*"]}]}]}],"terminal":true}]}}}}}
+  },
+  "redirPath": {
+    "caddyfile": "a.example.com {\n  redir /old https://b.example.com\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","headers":{"Location":["https://b.example.com"]},"status_code":302}],"match":[{"path":["/old"]}]},{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "redirHtml": {
+    "caddyfile": "a.example.com {\n  redir https://b.example.com html\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"body":"<!DOCTYPE html>\n<html>\n\t<head>\n\t\t<title>Redirecting...</title>\n\t\t<script>window.location.replace(\"https://b.example.com\");</script>\n\t\t<meta http-equiv=\"refresh\" content=\"0; URL='https://b.example.com'\">\n\t</head>\n\t<body>Redirecting to <a href=\"https://b.example.com\">https://b.example.com</a>...</body>\n</html>\n","handler":"static_response","headers":{"Content-Type":["text/html; charset=utf-8"]},"status_code":200}]}]}],"terminal":true}]}}}}}
+  },
+  "realm": {
+    "caddyfile": "a.example.com {\n  basic_auth bcrypt Realm {\n    bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n  }\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{},"realm":"Realm"}}},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "proxyOpts": {
+    "caddyfile": "a.example.com {\n  reverse_proxy a:80 {\n    header_up X-A b\n    header_up -X-Auth\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","headers":{"request":{"delete":["X-Auth"],"set":{"X-A":["b"]}}},"upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "proxyRewrite": {
+    "caddyfile": "a.example.com {\n  reverse_proxy a:80 {\n    rewrite /x\n    method GET\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","rewrite":{"method":"GET","uri":"/x"},"upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "twoUp": {
+    "caddyfile": "a.example.com {\n  reverse_proxy a:80 b:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"},{"dial":"b:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "lb": {
+    "caddyfile": "a.example.com {\n  reverse_proxy a:80 {\n    health_uri /x\n    lb_policy first\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","health_checks":{"active":{"uri":"/x"}},"load_balancing":{"selection_policy":{"policy":"first"}},"upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "h2c": {
+    "caddyfile": "a.example.com {\n  reverse_proxy h2c://a:8443\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","transport":{"protocol":"http","versions":["h2c","2"]},"upstreams":[{"dial":"a:8443"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "fwd": {
+    "caddyfile": "a.example.com {\n  forward_auth au:9091 {\n    uri /api\n  }\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handle_response":[{"match":{"status_code":[2]},"routes":[{"handle":[{"handler":"vars"}]}]}],"handler":"reverse_proxy","headers":{"request":{"set":{"X-Forwarded-Method":["{http.request.method}"],"X-Forwarded-Uri":["{http.request.uri}"]}}},"rewrite":{"method":"GET","uri":"/api"},"upstreams":[{"dial":"au:9091"}]},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "encode": {
+    "caddyfile": "a.example.com {\n  encode gzip\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"encodings":{"gzip":{}},"handler":"encode","prefer":["gzip"]},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "empty": {
+    "caddyfile": "a.example.com {\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"terminal":true}]}}}}}
+  },
+  "mtls": {
+    "caddyfile": "a.example.com {\n  tls {\n    client_auth {\n      mode require_and_verify\n      trust_pool inline {\n        trust_der MIIB\n      }\n    }\n  }\n  reverse_proxy a:80\n}\nb.example.com {\n  reverse_proxy b:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},{"match":[{"host":["b.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"b:80"}]}]}]}],"terminal":true}],"tls_connection_policies":[{"match":{"sni":["a.example.com"]},"client_authentication":{"ca":{"provider":"inline","trusted_ca_certs":["MIIB"]},"mode":"require_and_verify"}},{}]}}}}}
+  },
+  "tlsproto": {
+    "caddyfile": "a.example.com {\n  tls {\n    protocols tls1.3\n  }\n  reverse_proxy a:80\n}\nb.example.com {\n  reverse_proxy b:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},{"match":[{"host":["b.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"b:80"}]}]}]}],"terminal":true}],"tls_connection_policies":[{"match":{"sni":["a.example.com"]},"protocol_min":"tls1.3"},{}]}}}}}
+  },
+  "tlsFile": {
+    "caddyfile": "a.example.com {\n  tls /c.pem /k.pem\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}],"tls_connection_policies":[{"match":{"sni":["a.example.com"]},"certificate_selection":{"any_tag":["cert0"]}},{}]}}},"tls":{"certificates":{"load_files":[{"certificate":"/c.pem","key":"/k.pem","tags":["cert0"]}]}}}}
+  },
+  "tlsInternal": {
+    "caddyfile": "a.example.com {\n  tls internal\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["a.example.com"],"issuers":[{"module":"internal"}]}]}}}}
+  },
+  "bind": {
+    "caddyfile": "a.example.com {\n  bind 127.0.0.1\n  reverse_proxy a:80\n}\nb.example.com {\n  reverse_proxy b:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":["127.0.0.1:443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]},"srv1":{"listen":[":443"],"routes":[{"match":[{"host":["b.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"b:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "port": {
+    "caddyfile": "a.example.com:8443 {\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":8443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "httpPort": {
+    "caddyfile": "{\n  https_port 8443\n  http_port 8080\n}\na.example.com {\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"http_port":8080,"https_port":8443,"servers":{"srv0":{"listen":[":8443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "localhost": {
+    "caddyfile": ":80 {\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":80"],"routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}}}}}
+  },
+  "errors": {
+    "caddyfile": "a.example.com {\n  reverse_proxy a:80\n  handle_errors {\n    respond \"x\"\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}],"errors":{"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"subroute","routes":[{"handle":[{"body":"x","handler":"static_response"}]}]}]}]}],"terminal":true}]}}}}}}
+  },
+  "strictSni": {
+    "caddyfile": "{\n  servers {\n    strict_sni_host on\n  }\n}\na.example.com {\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}],"strict_sni_host":true}}}}}
+  },
+  "wrappers": {
+    "caddyfile": "{\n  servers {\n    listener_wrappers {\n      proxy_protocol {\n        allow 10.0.0.0/8\n      }\n      tls\n    }\n  }\n}\na.example.com {\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"listener_wrappers":[{"allow":["10.0.0.0/8"],"wrapper":"proxy_protocol"},{"wrapper":"tls"}],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "global": {
+    "caddyfile": "{\n  email a@example.com\n  servers {\n    trusted_proxies static private_ranges\n    client_ip_headers X-Real-IP\n    timeouts {\n      read_body 10s\n    }\n    max_header_size 5MB\n  }\n}\na.example.com {\n  log\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"read_timeout":10000000000,"max_header_bytes":5000000,"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}],"trusted_proxies":{"ranges":["192.168.0.0/16","172.16.0.0/12","10.0.0.0/8","127.0.0.1/8","fd00::/8","::1"],"source":"static"},"client_ip_headers":["X-Real-IP"],"logs":{"logger_names":{"a.example.com":[""]}}}}},"tls":{"automation":{"policies":[{"subjects":["a.example.com"],"issuers":[{"email":"a@example.com","module":"acme"},{"ca":"https://acme.zerossl.com/v2/DV90","email":"a@example.com","module":"acme"}]}]}}}}
+  },
+  "pathAuth": {
+    "caddyfile": "a.example.com/admin* {\n  basic_auth {\n    bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n  }\n  reverse_proxy a:80\n}\na.example.com {\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"],"path":["/admin*"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "wildDns": {
+    "caddyfile": "*.example.com {\n  tls {\n    dns hetzner tok\n  }\n  reverse_proxy a:80\n}\nsecure.example.com {\n  basic_auth argon2id {\n    bob $argon2id$v=19$m=47104,t=1,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaA\n  }\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["secure.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$argon2id$v=19$m=47104,t=1,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaA","username":"bob"}],"hash":{"algorithm":"argon2id"},"hash_cache":{}}}},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["secure.example.com"]},{"subjects":["*.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "topAbort": {
+    "caddyfile": "a.example.com {\n  @ext not remote_ip private_ranges\n  abort @ext\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"abort":true,"handler":"static_response"}],"match":[{"not":[{"remote_ip":{"ranges":["192.168.0.0/16","172.16.0.0/12","10.0.0.0/8","127.0.0.1/8","fd00::/8","::1"]}}]}]},{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "twoLogins": {
+    "caddyfile": "*.example.com {\n  basic_auth {\n    bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n  }\n  @a host a.example.com\n  handle @a {\n    basic_auth {\n      alice $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n    }\n    reverse_proxy a:80\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}}]},{"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"alice"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"match":[{"host":["a.example.com"]}]}]}],"terminal":true}]}}}}}
+  },
+  "emptyHandle": {
+    "caddyfile": "*.example.com {\n  tls {\n    dns hetzner tok\n  }\n  @a host a.example.com\n  handle @a {\n  }\n  handle {\n    reverse_proxy b:80\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"group":"group2","handle":[{"handler":"subroute"}],"match":[{"host":["a.example.com"]}]},{"group":"group2","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"b:80"}]}]}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["*.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "mtlsWild": {
+    "caddyfile": "*.example.com {\n  tls {\n    dns hetzner tok\n  }\n  reverse_proxy z:80\n}\na.example.com {\n  tls {\n    client_auth {\n      mode require_and_verify\n      trust_pool inline {\n        trust_der MIIB\n      }\n    }\n  }\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"z:80"}]}]}]}],"terminal":true}],"tls_connection_policies":[{"match":{"sni":["a.example.com"]},"client_authentication":{"ca":{"provider":"inline","trusted_ca_certs":["MIIB"]},"mode":"require_and_verify"}},{}]}}},"tls":{"automation":{"policies":[{"subjects":["a.example.com"]},{"subjects":["*.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "mtlsKeptWild": {
+    "caddyfile": "*.example.com {\n  encode gzip\n  reverse_proxy z:80\n}\na.example.com {\n  tls {\n    client_auth {\n      mode require_and_verify\n      trust_pool inline {\n        trust_der MIIB\n      }\n    }\n  }\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"encodings":{"gzip":{}},"handler":"encode","prefer":["gzip"]},{"handler":"reverse_proxy","upstreams":[{"dial":"z:80"}]}]}]}],"terminal":true}],"tls_connection_policies":[{"match":{"sni":["a.example.com"]},"client_authentication":{"ca":{"provider":"inline","trusted_ca_certs":["MIIB"]},"mode":"require_and_verify"}},{}]}}}}}
+  },
+  "httpDiffers": {
+    "caddyfile": "http://a.example.com {\n  reverse_proxy a:80\n}\na.example.com {\n  basic_auth {\n    bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n  }\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]},"srv1":{"listen":[":80"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "httpKept": {
+    "caddyfile": "http://a.example.com {\n  encode gzip\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":80"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"encodings":{"gzip":{}},"handler":"encode","prefer":["gzip"]},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "trustedKept": {
+    "caddyfile": "{\n  servers {\n    trusted_proxies static private_ranges\n  }\n}\na.example.com {\n  @ext not client_ip private_ranges\n  abort @ext\n  reverse_proxy a:80\n}\nb.example.com {\n  reverse_proxy b:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"abort":true,"handler":"static_response"}],"match":[{"not":[{"client_ip":{"ranges":["192.168.0.0/16","172.16.0.0/12","10.0.0.0/8","127.0.0.1/8","fd00::/8","::1"]}}]}]},{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},{"match":[{"host":["b.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"b:80"}]}]}]}],"terminal":true}],"trusted_proxies":{"ranges":["192.168.0.0/16","172.16.0.0/12","10.0.0.0/8","127.0.0.1/8","fd00::/8","::1"],"source":"static"}}}}}}
+  },
+  "wildPath": {
+    "caddyfile": "*.example.com/admin* {\n  basic_auth {\n    bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n  }\n  reverse_proxy z:80\n}\na.example.com {\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},{"match":[{"host":["*.example.com"],"path":["/admin*"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}},{"handler":"reverse_proxy","upstreams":[{"dial":"z:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "keptAlone": {
+    "caddyfile": "secure.example.com {\n  basic_auth argon2id {\n    bob $argon2id$v=19$m=47104,t=1,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaA\n  }\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["secure.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$argon2id$v=19$m=47104,t=1,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaA","username":"bob"}],"hash":{"algorithm":"argon2id"},"hash_cache":{}}}},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "wildAlone": {
+    "caddyfile": "*.example.com {\n  tls {\n    dns hetzner tok\n  }\n  reverse_proxy z:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"z:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["*.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "docsWild": {
+    "caddyfile": "*.example.com {\n  tls {\n    dns hetzner tok\n  }\n  @a host a.example.com\n  handle @a {\n    reverse_proxy a:80\n  }\n  @b host b.example.com\n  handle @b {\n    reverse_proxy b:80\n  }\n  handle {\n    abort\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"group":"group3","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"match":[{"host":["a.example.com"]}]},{"group":"group3","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"b:80"}]}]}]}],"match":[{"host":["b.example.com"]}]},{"group":"group3","handle":[{"handler":"subroute","routes":[{"handle":[{"abort":true,"handler":"static_response"}]}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["*.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "docsWild404": {
+    "caddyfile": "*.example.com {\n  tls {\n    dns hetzner tok\n  }\n  @a host a.example.com\n  handle @a {\n    reverse_proxy a:80\n  }\n  handle {\n    respond \"Not found\" 404\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"group":"group2","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"match":[{"host":["a.example.com"]}]},{"group":"group2","handle":[{"handler":"subroute","routes":[{"handle":[{"body":"Not found","handler":"static_response","status_code":404}]}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["*.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "wildRespond200": {
+    "caddyfile": "*.example.com {\n  @a host a.example.com\n  handle @a {\n    reverse_proxy a:80\n  }\n  handle {\n    respond \"Hello\"\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"group":"group2","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"match":[{"host":["a.example.com"]}]},{"group":"group2","handle":[{"handler":"subroute","routes":[{"handle":[{"body":"Hello","handler":"static_response"}]}]}]}]}],"terminal":true}]}}}}}
+  },
+  "wildOnlyAbort": {
+    "caddyfile": "*.example.com {\n  abort\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"abort":true,"handler":"static_response"}]}]}],"terminal":true}]}}}}}
+  },
+  "wildNamedRespond": {
+    "caddyfile": "*.example.com {\n  @a host a.example.com\n  handle @a {\n    reverse_proxy a:80\n  }\n  @b host b.example.com\n  handle @b {\n    respond 403\n  }\n  handle {\n    abort\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"group":"group3","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"match":[{"host":["a.example.com"]}]},{"group":"group3","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","status_code":403}]}]}],"match":[{"host":["b.example.com"]}]},{"group":"group3","handle":[{"handler":"subroute","routes":[{"handle":[{"abort":true,"handler":"static_response"}]}]}]}]}],"terminal":true}]}}}}}
+  },
+  "wildApexAbort": {
+    "caddyfile": "example.com, *.example.com {\n  @a host a.example.com\n  handle @a {\n    reverse_proxy a:80\n  }\n  handle {\n    abort\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["example.com","*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"group":"group2","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"match":[{"host":["a.example.com"]}]},{"group":"group2","handle":[{"handler":"subroute","routes":[{"handle":[{"abort":true,"handler":"static_response"}]}]}]}]}],"terminal":true}]}}}}}
+  },
+  "wildAbortBeside": {
+    "caddyfile": "https://*.example.com {\n  tls {\n    dns hetzner tok\n  }\n  @a host a.example.com\n  handle @a {\n    reverse_proxy a:80\n  }\n  handle {\n    abort\n  }\n}\nhttp://*.example.com {\n  reverse_proxy z:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"group":"group2","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"match":[{"host":["a.example.com"]}]},{"group":"group2","handle":[{"handler":"subroute","routes":[{"handle":[{"abort":true,"handler":"static_response"}]}]}]}]}],"terminal":true}]},"srv1":{"listen":[":80"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"z:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["*.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "wildKeptDns": {
+    "caddyfile": "*.example.com {\n  tls {\n    dns hetzner tok\n  }\n  @a host a.example.com\n  handle @a {\n    reverse_proxy a:80\n  }\n  @b host b.example.com\n  handle @b {\n    reverse_proxy b:80 {\n      header_up X-A b\n    }\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"group":"group2","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"match":[{"host":["a.example.com"]}]},{"group":"group2","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","headers":{"request":{"set":{"X-A":["b"]}}},"upstreams":[{"dial":"b:80"}]}]}]}],"match":[{"host":["b.example.com"]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["*.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "keptLogin": {
+    "caddyfile": "http://secure.example.com {\n  redir https://{host}{uri}\n}\nsecure.example.com {\n  encode gzip\n  basic_auth {\n    bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n  }\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["secure.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}},{"encodings":{"gzip":{}},"handler":"encode","prefer":["gzip"]},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]},"srv1":{"listen":[":80"],"routes":[{"match":[{"host":["secure.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","headers":{"Location":["https://{http.request.host}{http.request.uri}"]},"status_code":302}]}]}],"terminal":true}]}}}}}
+  },
+  "keptMixed": {
+    "caddyfile": "secure.example.com {\n  encode gzip\n  reverse_proxy a:80\n}\na.example.com/admin* {\n  reverse_proxy a:80\n}\n:443 {\n  reverse_proxy z:80\n}\nb.example.com {\n  reverse_proxy b:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["secure.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"encodings":{"gzip":{}},"handler":"encode","prefer":["gzip"]},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},{"match":[{"host":["a.example.com"],"path":["/admin*"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},{"match":[{"host":["b.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"b:80"}]}]}]}],"terminal":true},{"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"z:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "keptEveryPath": {
+    "caddyfile": ":443/admin* {\n  basic_auth {\n    bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n  }\n  reverse_proxy z:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"path":["/admin*"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}},{"handler":"reverse_proxy","upstreams":[{"dial":"z:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "plainB": {
+    "caddyfile": "b.example.com {\n  reverse_proxy b:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["b.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"b:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "mixedHostless": {
+    "caddyfile": "a.example.com/x, :443/y {\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"],"path":["/x"]},{"path":["/y"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}},"tls":{"certificates":{"automate":["a.example.com"]}}}}
+  },
+  "redirAlone": {
+    "caddyfile": "http://old.example.com, http://a.example.com {\n  redir https://{host}{uri}\n}\na.example.com {\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]},"srv1":{"listen":[":80"],"routes":[{"match":[{"host":["old.example.com","a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","headers":{"Location":["https://{http.request.host}{http.request.uri}"]},"status_code":302}]}]}],"terminal":true}]}}}}}
+  },
+  "redirEvery": {
+    "caddyfile": ":80 {\n  redir https://{host}{uri}\n}\na.example.com {\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]},"srv1":{"listen":[":80"],"routes":[{"handle":[{"handler":"static_response","headers":{"Location":["https://{http.request.host}{http.request.uri}"]},"status_code":302}]}]}}}}}
+  },
+  "portBeside": {
+    "caddyfile": "a.example.com {\n  reverse_proxy a:80\n}\na.example.com:8443 {\n  reverse_proxy a:8443\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]},"srv1":{"listen":[":8443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:8443"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "portBesideWild": {
+    "caddyfile": "*.example.com {\n  tls {\n    dns hetzner tok\n  }\n  reverse_proxy z:80\n}\ncam.example.com:8443 {\n  reverse_proxy cam:80\n}\nhttp://nas.example.com:8080 {\n  reverse_proxy nas:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"z:80"}]}]}]}],"terminal":true}]},"srv1":{"listen":[":8080"],"routes":[{"match":[{"host":["nas.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"nas:80"}]}]}]}],"terminal":true}],"automatic_https":{"skip":["nas.example.com"]}},"srv2":{"listen":[":8443"],"routes":[{"match":[{"host":["cam.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"cam:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["cam.example.com"]},{"subjects":["*.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "bindBeside": {
+    "caddyfile": "a.example.com {\n  reverse_proxy a:80\n}\na.example.com:9000 {\n  bind 127.0.0.1\n  reverse_proxy adm:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":["127.0.0.1:9000"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"adm:80"}]}]}]}],"terminal":true}]},"srv1":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "bindBesideWild": {
+    "caddyfile": "*.example.com {\n  tls {\n    dns hetzner tok\n  }\n  reverse_proxy z:80\n}\na.example.com {\n  bind 127.0.0.1\n  reverse_proxy adm:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":["127.0.0.1:443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"adm:80"}]}]}]}],"terminal":true}]},"srv1":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"z:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["a.example.com"]},{"subjects":["*.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "emptyAlone": {
+    "caddyfile": "a.example.com, b.example.com {\n  @a host a.example.com\n  handle @a {\n    reverse_proxy a:80\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com","b.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"match":[{"host":["a.example.com"]}]}]}],"terminal":true}]}}}}}
+  },
+  "emptyAcross": {
+    "caddyfile": "a.example.com, b.example.com {\n  @a host a.example.com\n  handle @a {\n    reverse_proxy a:80\n  }\n}\n*.example.com {\n  tls {\n    dns hetzner tok\n  }\n  reverse_proxy z:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com","b.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"match":[{"host":["a.example.com"]}]}]}],"terminal":true},{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"z:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["a.example.com","b.example.com"]},{"subjects":["*.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "emptyKept": {
+    "caddyfile": "a.example.com, b.example.com {\n  @a host a.example.com\n  handle @a {\n    reverse_proxy a:80\n  }\n}\n*.example.com {\n  encode gzip\n  reverse_proxy z:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com","b.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"match":[{"host":["a.example.com"]}]}]}],"terminal":true},{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"encodings":{"gzip":{}},"handler":"encode","prefer":["gzip"]},{"handler":"reverse_proxy","upstreams":[{"dial":"z:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "everyFirst": {
+    "caddyfile": "a.example.com, :443 {\n  basic_auth {\n    bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n  }\n  reverse_proxy a:80\n}\n*.example.com {\n  tls {\n    dns hetzner tok\n  }\n  reverse_proxy w:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"w:80"}]}]}]}],"terminal":true}]}}},"tls":{"certificates":{"automate":["a.example.com"]},"automation":{"policies":[{"subjects":["a.example.com"]},{"subjects":["*.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "everyFirstNamed": {
+    "caddyfile": "{\n  auto_https off\n}\na.example.com, :443 {\n  basic_auth {\n    bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n  }\n  reverse_proxy a:80\n}\n*.example.com {\n  @b host b.example.com\n  handle @b {\n    reverse_proxy b:80\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"b:80"}]}]}]}],"match":[{"host":["b.example.com"]}]}]}],"terminal":true}],"tls_connection_policies":[{}],"automatic_https":{"disable":true}}}}}}
+  },
+  "everyLast": {
+    "caddyfile": ":443 {\n  basic_auth {\n    bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n  }\n  reverse_proxy a:80\n}\n*.example.com {\n  tls {\n    dns hetzner tok\n  }\n  reverse_proxy w:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"w:80"}]}]}]}],"terminal":true},{"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["*.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "everyBesideHost": {
+    "caddyfile": "www.example.com, :443 {\n  basic_auth {\n    bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n  }\n  reverse_proxy a:80\n}\nexample.com {\n  reverse_proxy b:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"b:80"}]}]}]}],"terminal":true},{"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}},"tls":{"certificates":{"automate":["www.example.com"]}}}}
+  },
+  "wwwApex": {
+    "caddyfile": "http://example.com, http://www.example.com, https://www.example.com {\n  redir https://example.com{uri} permanent\n}\nhttps://example.com {\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["www.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","headers":{"Location":["https://example.com{http.request.uri}"]},"status_code":301}]}]}],"terminal":true},{"match":[{"host":["example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]},"srv1":{"listen":[":80"],"routes":[{"match":[{"host":["example.com","www.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","headers":{"Location":["https://example.com{http.request.uri}"]},"status_code":301}]}]}],"terminal":true}]}}}}}
+  },
+  "wwwWww": {
+    "caddyfile": "http://example.com, http://www.example.com {\n  redir https://www.example.com{uri}\n}\nwww.example.com {\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["www.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]},"srv1":{"listen":[":80"],"routes":[{"match":[{"host":["example.com","www.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","headers":{"Location":["https://www.example.com{http.request.uri}"]},"status_code":302}]}]}],"terminal":true}]}}}}}
+  },
+  "wwwDiffers": {
+    "caddyfile": "http://example.com, http://www.example.com {\n  redir https://example.com{uri} permanent\n}\nexample.com, www.example.com {\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["example.com","www.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]},"srv1":{"listen":[":80"],"routes":[{"match":[{"host":["example.com","www.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","headers":{"Location":["https://example.com{http.request.uri}"]},"status_code":301}]}]}],"terminal":true}]}}}}}
+  },
+  "wwwAlone": {
+    "caddyfile": "http://example.com, http://www.example.com {\n  redir https://www.example.com{uri}\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":80"],"routes":[{"match":[{"host":["example.com","www.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","headers":{"Location":["https://www.example.com{http.request.uri}"]},"status_code":302}]}]}],"terminal":true}]}}}}}
+  },
+  "redirNoUri": {
+    "caddyfile": "http://a.example.com {\n  redir https://a.example.com\n}\na.example.com {\n  basic_auth {\n    bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n  }\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]},"srv1":{"listen":[":80"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","headers":{"Location":["https://a.example.com"]},"status_code":302}]}]}],"terminal":true}]}}}}}
+  },
+  "redirHostNoUri": {
+    "caddyfile": "http://a.example.com, http://b.example.com {\n  redir https://{host}\n}\na.example.com, b.example.com {\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com","b.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]},"srv1":{"listen":[":80"],"routes":[{"match":[{"host":["a.example.com","b.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","headers":{"Location":["https://{http.request.host}"]},"status_code":302}]}]}],"terminal":true}]}}}}}
+  },
+  "dnsHost": {
+    "caddyfile": "nas.example.com {\n  tls {\n    dns hetzner tok\n  }\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["nas.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["nas.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "dnsKept": {
+    "caddyfile": "nas.example.com {\n  tls {\n    dns hetzner tok\n  }\n  encode\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["nas.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"encodings":{"gzip":{},"zstd":{}},"handler":"encode","prefer":["zstd","gzip"]},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["nas.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "dnsGlobal": {
+    "caddyfile": "{\n  acme_dns hetzner tok\n}\nnas.example.com {\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["nas.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "dnsBesideWild": {
+    "caddyfile": "*.example.com {\n  tls {\n    dns hetzner tok\n  }\n  reverse_proxy w:80\n}\nnas.example.com {\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["nas.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"w:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["nas.example.com"]},{"subjects":["*.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "dnsApex": {
+    "caddyfile": "example.com, *.example.com, x.sub.example.com {\n  tls {\n    dns hetzner tok\n  }\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["example.com","*.example.com","x.sub.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["*.example.com","example.com","x.sub.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "dnsApexKept": {
+    "caddyfile": "example.com {\n  tls {\n    dns hetzner tok\n  }\n  encode\n  reverse_proxy a:80\n}\n*.example.com {\n  tls {\n    dns hetzner tok\n  }\n  reverse_proxy w:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"encodings":{"gzip":{},"zstd":{}},"handler":"encode","prefer":["zstd","gzip"]},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"w:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["example.com","*.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "wildFirst": {
+    "caddyfile": "*.example.com, status.lab.example.com {\n  tls {\n    dns hetzner tok\n  }\n  basic_auth {\n    bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n  }\n  reverse_proxy w:80\n}\npub.example.com, *.pub.example.com {\n  tls {\n    dns hetzner tok\n  }\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com","status.lab.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}},{"handler":"reverse_proxy","upstreams":[{"dial":"w:80"}]}]}]}],"terminal":true},{"match":[{"host":["pub.example.com","*.pub.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["*.example.com","status.lab.example.com","*.pub.example.com","pub.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "wildFirstKept": {
+    "caddyfile": "*.example.com, status.lab.example.com {\n  tls {\n    dns hetzner tok\n  }\n  encode\n  basic_auth {\n    bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n  }\n  reverse_proxy w:80\n}\npub.example.com, *.pub.example.com {\n  tls {\n    dns hetzner tok\n  }\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com","status.lab.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}},{"encodings":{"gzip":{},"zstd":{}},"handler":"encode","prefer":["zstd","gzip"]},{"handler":"reverse_proxy","upstreams":[{"dial":"w:80"}]}]}]}],"terminal":true},{"match":[{"host":["pub.example.com","*.pub.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["*.example.com","status.lab.example.com","*.pub.example.com","pub.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "wildFirstRefused": {
+    "caddyfile": "*.example.com, status.lab.example.com {\n  basic_auth {\n    bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n  }\n  reverse_proxy w:80\n}\npub.example.com, *.pub.example.com {\n  encode\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com","status.lab.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}},{"handler":"reverse_proxy","upstreams":[{"dial":"w:80"}]}]}]}],"terminal":true},{"match":[{"host":["pub.example.com","*.pub.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"encodings":{"gzip":{},"zstd":{}},"handler":"encode","prefer":["zstd","gzip"]},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}}}}
+  },
+  "wildFirstExact": {
+    "caddyfile": "*.example.com, status.lab.example.com {\n  tls {\n    dns hetzner tok\n  }\n  basic_auth {\n    bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n  }\n  reverse_proxy w:80\n}\npub.example.com {\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["pub.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},{"match":[{"host":["*.example.com","status.lab.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}},{"handler":"reverse_proxy","upstreams":[{"dial":"w:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["pub.example.com"]},{"subjects":["*.example.com","status.lab.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "wildFirstHttp": {
+    "caddyfile": "http://*.example.com, http://status.lab.example.com {\n  redir https://{host}{uri}\n}\nhttp://pub.example.com, http://*.pub.example.com {\n  reverse_proxy a:80\n}\n*.example.com {\n  tls {\n    dns hetzner tok\n  }\n  basic_auth {\n    bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n  }\n  reverse_proxy w:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}},{"handler":"reverse_proxy","upstreams":[{"dial":"w:80"}]}]}]}],"terminal":true}]},"srv1":{"listen":[":80"],"routes":[{"match":[{"host":["*.example.com","status.lab.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","headers":{"Location":["https://{http.request.host}{http.request.uri}"]},"status_code":302}]}]}],"terminal":true},{"match":[{"host":["pub.example.com","*.pub.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["*.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "redirFirst": {
+    "caddyfile": "http://status.lab.example.com, :80 {\n  redir https://{host}{uri}\n}\nhttp://pub.example.com, http://*.example.com {\n  reverse_proxy a:80\n}\n*.example.com {\n  tls {\n    dns hetzner tok\n  }\n  basic_auth {\n    bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n  }\n  reverse_proxy w:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}},{"handler":"reverse_proxy","upstreams":[{"dial":"w:80"}]}]}]}],"terminal":true}]},"srv1":{"listen":[":80"],"routes":[{"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","headers":{"Location":["https://{http.request.host}{http.request.uri}"]},"status_code":302}]}]}],"terminal":true},{"match":[{"host":["pub.example.com","*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["*.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "twoTokens": {
+    "caddyfile": "*.example.com {\n  tls {\n    dns hetzner tokA\n  }\n  reverse_proxy a:80\n}\n*.example.org {\n  tls {\n    dns hetzner tokB\n  }\n  reverse_proxy b:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},{"match":[{"host":["*.example.org"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"b:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["*.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tokA","name":"hetzner"}}},"module":"acme"}]},{"subjects":["*.example.org"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tokB","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "twoTokensHost": {
+    "caddyfile": "nas.example.com {\n  tls {\n    dns hetzner tokA\n  }\n  reverse_proxy a:80\n}\n*.example.org {\n  tls {\n    dns hetzner tokB\n  }\n  reverse_proxy b:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["nas.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},{"match":[{"host":["*.example.org"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"b:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["nas.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tokA","name":"hetzner"}}},"module":"acme"}]},{"subjects":["*.example.org"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tokB","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "dnsGlobalWild": {
+    "caddyfile": "{\n  acme_dns hetzner tok\n}\n*.example.com {\n  reverse_proxy w:80\n}\na.example.com {\n  reverse_proxy a:80\n}\nexample.com {\n  reverse_proxy a:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},{"match":[{"host":["example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"w:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tok","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "dnsGlobalOwn": {
+    "caddyfile": "{\n  acme_dns hetzner tokA\n}\n*.example.com {\n  reverse_proxy a:80\n}\n*.example.org {\n  tls {\n    dns hetzner tokB\n  }\n  reverse_proxy b:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true},{"match":[{"host":["*.example.org"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"b:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["*.example.org"],"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tokB","name":"hetzner"}}},"module":"acme"}]},{"issuers":[{"challenges":{"dns":{"provider":{"auth_api_token":"tokA","name":"hetzner"}}},"module":"acme"}]}]}}}}
+  },
+  "dnsNumber": {
+    "caddyfile": "*.example.com {\n  tls {\n    dns route53 {\n      region eu-central-1\n      max_retries 5\n    }\n  }\n  reverse_proxy w:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"w:80"}]}]}]}],"terminal":true}]}}},"tls":{"automation":{"policies":[{"subjects":["*.example.com"],"issuers":[{"challenges":{"dns":{"provider":{"max_retries":5,"name":"route53","region":"eu-central-1","skip_route53_sync_on_delete":true}}},"module":"acme"}]}]}}}}
+  },
+  "everyPathBeside": {
+    "caddyfile": "a.example.com {\n  basic_auth {\n    bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n  }\n  respond 403\n}\nhttp://a.example.com {\n  encode\n  reverse_proxy a:80\n}\nwww.example.com, :443/x* {\n  reverse_proxy w:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}},{"handler":"static_response","status_code":403}]}]}],"terminal":true},{"match":[{"host":["www.example.com"]},{"path":["/x*"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"w:80"}]}]}]}],"terminal":true}]},"srv1":{"listen":[":80"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"encodings":{"gzip":{},"zstd":{}},"handler":"encode","prefer":["zstd","gzip"]},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"terminal":true}]}}},"tls":{"certificates":{"automate":["www.example.com"]}}}}
+  },
+  "redirBeforeWild": {
+    "caddyfile": "http://b.example.com {\n  redir https://{host}{uri}\n}\nhttp://*.example.com {\n  @a host a.example.com\n  handle @a {\n    reverse_proxy a:80\n  }\n  @b host b.example.com\n  handle @b {\n    reverse_proxy b:80\n  }\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":80"],"routes":[{"match":[{"host":["b.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","headers":{"Location":["https://{http.request.host}{http.request.uri}"]},"status_code":302}]}]}],"terminal":true},{"match":[{"host":["*.example.com"]}],"handle":[{"handler":"subroute","routes":[{"group":"group3","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]}],"match":[{"host":["a.example.com"]}]},{"group":"group3","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"b:80"}]}]}]}],"match":[{"host":["b.example.com"]}]}]}],"terminal":true}]}}}}}
+  },
+  "everyBesideHttp": {
+    "caddyfile": "a.example.com, :443 {\n  basic_auth {\n    bob $2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG\n  }\n  reverse_proxy a:80\n}\nhttp://a.example.com {\n  reverse_proxy b:80\n}",
+    "adapted": {"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"handle":[{"handler":"authentication","providers":{"http_basic":{"accounts":[{"password":"$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG","username":"bob"}],"hash":{"algorithm":"bcrypt"},"hash_cache":{}}}},{"handler":"reverse_proxy","upstreams":[{"dial":"a:80"}]}]}]},"srv1":{"listen":[":80"],"routes":[{"match":[{"host":["a.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"b:80"}]}]}]}],"terminal":true}]}}},"tls":{"certificates":{"automate":["a.example.com"]}}}}
+  }
+}

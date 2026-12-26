@@ -44,7 +44,7 @@ public sealed class RouteLastRequestTests(MatcadFactory factory) : IClassFixture
             var start = html.LastIndexOf("<tr", inside, StringComparison.Ordinal);
             return html[start..html.IndexOf("</tr>", inside, StringComparison.Ordinal)];
         }
-        Assert.Contains($"Last request <time data-local=\"short\" datetime=\"{at.UtcDateTime:yyyy-MM-ddTHH:mm:ss}Z\">", RowOf("busy.last-request.example"));
-        Assert.DoesNotContain("Last request", RowOf("quiet.last-request.example"));
+        Assert.Contains($"<td data-label=\"Last request\" class=\"mc-route__last mat-nowrap\"><time data-local=\"ago\" datetime=\"{at.UtcDateTime:yyyy-MM-ddTHH:mm:ss}Z\">", RowOf("busy.last-request.example"));
+        Assert.DoesNotContain("<time", RowOf("quiet.last-request.example"));
     }
 }

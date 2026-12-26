@@ -4,8 +4,9 @@ using Matcad.Services;
 namespace Matcad.Controls;
 
 /// <summary>Why a route answers 503 instead of serving its target. <paramref name="NeedsGeoIp"/>: only because the GeoIP database of its country
-/// rule is not loaded (the dashboard has an entry of its own for that, with the way to the settings).</summary>
-public sealed record ClosedReason(string Text, bool NeedsGeoIp);
+/// rule is not loaded (the dashboard has an entry of its own for that, with the way to the settings). <paramref name="AuthenticationId"/>: the
+/// authentication that closes it, when that is where it is repaired.</summary>
+public sealed record ClosedReason(string Text, bool NeedsGeoIp, long? AuthenticationId = null);
 
 /// <summary>
 /// The routes Matcad does not serve but closes with a 503 (fail closed), in words for the pages: the routes list marks them, the dashboard counts
@@ -58,8 +59,8 @@ public sealed class FailClosed
         {
             var auth = _authentications.FirstOrDefault(a => a?.Id == route.AuthenticationId);
             if (auth == null) return new("Its authentication no longer exists.", false);
-            if (!Enum.IsDefined(auth.Type)) return new($"The authentication '{auth.Name}' has a type this version does not know.", false);
-            if (auth.Type == AuthType.BasicAuth && auth.Users is not { Count: > 0 }) return new($"The authentication '{auth.Name}' has no users.", false);
+            if (!Enum.IsDefined(auth.Type)) return new($"The authentication '{auth.Name}' has a type this version does not know.", false, auth.Id);
+            if (auth.Type == AuthType.BasicAuth && auth.Users is not { Count: > 0 }) return new($"The authentication '{auth.Name}' has no users.", false, auth.Id);
         }
 
         if (route.Locations.Count == 0 && string.IsNullOrWhiteSpace(route.Upstream) && string.IsNullOrWhiteSpace(route.FallbackUrl))

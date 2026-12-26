@@ -31,20 +31,54 @@
     });
   });
 
-  // ------------------------------------------------------------------ times in the browser's time zone: <time data-local datetime="...Z">
+  // ------------------------------------------------------------------ times in the browser's time zone: <time data-local="kind" datetime="...Z">
+  // Built from the parts, so they read the same whatever language the browser speaks (Ui.LocalTime writes the same in UTC for a page without
+  // script). Kinds: datetime, seconds (datetime with the seconds), date, clock (hour and minute), day (a UTC day, which stays the day it is) and
+  // ago ("4 min ago", the date after a week). The title holds the full local time.
 
-  $$('time[data-local]').forEach(function (el) {
-    var d = new Date(el.getAttribute('datetime'));
-    if (isNaN(d.getTime())) { return; }
-    var kind = el.getAttribute('data-local');
-    // 'time': the hour and minute of today, with the date on another day.
-    if (kind === 'time' && d.toDateString() === new Date().toDateString()) { kind = 'clock'; } else if (kind === 'time') { kind = 'short'; }
-    el.textContent = kind === 'clock' ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      : kind === 'short'
-      ? d.toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
-      : kind === 'date' ? d.toLocaleDateString() : d.toLocaleString();
-    el.title = d.toISOString();
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+
+  function ago(date) {
+    var seconds = (Date.now() - date.getTime()) / 1000;
+    if (seconds < 60) { return 'just now'; }
+    if (seconds < 3600) { return Math.floor(seconds / 60) + ' min ago'; }
+    if (seconds < 86400) { return Math.floor(seconds / 3600) + ' h ago'; }
+    return seconds < 7 * 86400 ? Math.floor(seconds / 86400) + ' d ago' : null;
+  }
+
+  // For the scripts of a page as well (statistics.js). Null when it is no time.
+  window.matcadTime = function (iso, kind) {
+    var d = new Date(iso);
+    if (!iso || isNaN(d.getTime())) { return null; }
+    if (kind === 'day') { return d.toISOString().slice(0, 10); }
+    var day = d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
+    var clock = two(d.getHours()) + ':' + two(d.getMinutes());
+    switch (kind) {
+      case 'ago': return ago(d) || day;
+      case 'date': return day;
+      case 'clock': return clock;
+      case 'seconds': return day + ' ' + clock + ':' + two(d.getSeconds());
+      default: return day + ' ' + clock;
+    }
+  };
+
+  function showTimes(selector) {
+    $$(selector).forEach(function (el) {
+      var iso = el.getAttribute('datetime');
+      var kind = el.getAttribute('data-local');
+      var text = window.matcadTime(iso, kind);
+      if (!text) { return; }
+      el.textContent = text;
+      if (kind !== 'day') { el.title = window.matcadTime(iso, 'seconds'); }
+    });
+  }
+  showTimes('time[data-local]');
+  // The bars of a chart say their time and their numbers on hover: "20:00, 160 requests, 6 errors" (the pages have the numbers as text, too).
+  $$('[data-mc-tip]').forEach(function (bar) {
+    bar.title = (window.matcadTime(bar.getAttribute('data-mc-at'), bar.getAttribute('data-mc-kind')) || '') + ', ' + bar.getAttribute('data-mc-tip');
   });
+  // A page that stays open does not go on saying "just now".
+  if ($('time[data-local="ago"]')) { setInterval(function () { showTimes('time[data-local="ago"]'); }, 60000); }
 
   // ------------------------------------------------------------------ editable table rows
   // <button data-add-row="#table tbody" data-template="row-template-id"> appends a copy of the <template>;
@@ -103,6 +137,14 @@
   document.addEventListener('input', function (e) { if (e.target.closest && e.target.closest('form[method="post"]')) { dirty = true; } });
   document.addEventListener('submit', function (e) { if (!e.defaultPrevented) { dirty = false; } });
 
+  // A long form (data-mc-guard) is not lost with one click in the menu: the browser asks first. "unsaved": the page is the answer to a form that was
+  // not saved (refused, or a test of its values), so what it shows is only here.
+  var guarded = $('form[data-mc-guard]');
+  if (guarded) {
+    dirty = guarded.getAttribute('data-mc-guard') === 'unsaved';
+    window.addEventListener('beforeunload', function (e) { if (dirty) { e.preventDefault(); } });
+  }
+
   function showBanner(state, text, buttonText) {
     if (!banner) { return; }
     banner.setAttribute('data-state', state);
@@ -158,7 +200,8 @@
   document.addEventListener('visibilitychange', function () { if (!document.hidden && offline) { probe(); } });
   document.addEventListener('click', function (e) {
     if (!banner || !e.target.closest('[data-conn-retry]')) { return; }
-    if (banner.getAttribute('data-state') === 'online') { location.reload(); } else { probe(); }
+    // the banner has said that the changes are lost: no second question
+    if (banner.getAttribute('data-state') === 'online') { dirty = false; location.reload(); } else { probe(); }
   });
 
   // Forms cannot be sent while the server is away: say so instead of losing the input to a browser error page.

@@ -6,8 +6,8 @@
     // The toolkit's wizard (FORM-26), one page per step: the server draws the step it is on, each step posts to its own handler.
     var steps = new[] { ("account", "Your account"), ("domains", "Domains and login"), ("provider", "DNS provider"), ("done", "Finish") };
     var current = Math.Max(0, Array.FindIndex(steps, s => s.Item1 == Model.Step));
-    // The way out: not while the password has to be changed (nothing else is open then), and not on the last step.
-    var wayOut = !Model.MustChange && Model.Step != "done";
+    // The way out: not while the password has to be changed (nothing else is open then). The DNS step has its own Skip, which ends the setup anyway.
+    var wayOut = !Model.MustChange && Model.Step is not ("provider" or "done");
 
     void WayOut()
     {
@@ -93,29 +93,29 @@
         <form method="post" asp-page-handler="Domains" class="mat-form" novalidate>
             <section class="mat-wizard__step" aria-labelledby="wz-title">
                 <h2 class="mat-wizard__title" id="wz-title">@Ui.Icon("globe")<span>Domains and login</span></h2>
-                <p class="mat-wizard__text">Where your sites live, and what a visitor of a protected route sees first. Everything here can be changed later under Settings.</p>
+                <p class="mat-wizard__text">You can change all of this later under Settings.</p>
                 @{ Alerts(); }
                 <div class="mat-form__grid">
-                    <mat-field label="Base domain" asp-for="BaseDomain" hint="The parent domain of your sites: one Matcad sign-in counts on its subdomains.">
+                    <mat-field label="Base domain" asp-for="BaseDomain" hint="One Matcad sign-in counts on all its subdomains.">
                         <input asp-for="BaseDomain" class="mat-input" placeholder="example.com" autocapitalize="none" spellcheck="false" autofocus />
                     </mat-field>
                     <mat-field label="Matcad host" asp-for="MatcadHost" hint="Optional. Shows this interface through Caddy under that name.">
                         <input asp-for="MatcadHost" class="mat-input" placeholder="matcad.example.com" autocapitalize="none" spellcheck="false" />
                     </mat-field>
-                    <mat-field label="Login behaviour" asp-for="PortalMode" hint="Inline shows the login on the site the visitor asked for.">
+                    <mat-field label="Login behaviour" asp-for="PortalMode">
                         <select asp-for="PortalMode" class="mat-select">
-                            <option value="inline">Inline: on the protected site</option>
-                            <option value="redirect">Redirect: to the Matcad host</option>
-                            <option value="unauthorized">Unauthorized: a plain 401</option>
+                            <option value="inline">On the protected site</option>
+                            <option value="redirect">On the Matcad host</option>
+                            <option value="unauthorized">No form, answer 401</option>
                         </select>
                     </mat-field>
-                    <mat-field label="ACME e-mail address" asp-for="AcmeEmail" hint="Optional. Only for Let's Encrypt expiry notices; certificates work without it.">
+                    <mat-field label="ACME e-mail address" asp-for="AcmeEmail" hint="Optional. Contact address of the ACME account.">
                         <input asp-for="AcmeEmail" type="email" class="mat-input" autocapitalize="none" data-msg-type="Please enter an address like name@example.com." />
                     </mat-field>
                 </div>
                 <div class="mat-setting">
-                    <label class="mat-setting__text" for="SystemRouteEnabled"><strong>System route</strong><small>This interface under the Matcad host. Off: reachable on port 4433 only.</small></label>
-                    <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="SystemRouteEnabled" /><span class="mat-switch__track"></span><span class="mat-sr-only">System route</span></label>
+                    <label class="mat-setting__text" for="SystemRouteEnabled"><strong>Open Matcad under this host</strong><small>Off: only on port 4433.</small></label>
+                    <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="SystemRouteEnabled" /><span class="mat-switch__track"></span><span class="mat-sr-only">Open Matcad under this host</span></label>
                 </div>
             </section>
             <div class="mat-btn-row mat-wizard__actions">
@@ -130,10 +130,7 @@
         <form method="post" class="mat-form" novalidate>
             <section class="mat-wizard__step" aria-labelledby="wz-title">
                 <h2 class="mat-wizard__title" id="wz-title">@Ui.Icon("cloud")<span>DNS provider <span class="mat-muted">(optional)</span></span></h2>
-                <p class="mat-wizard__text">
-                    Only needed for <strong>wildcard certificates</strong> (<code>*.domain</code>), which Caddy gets with the DNS-01 challenge. Single host names are
-                    checked over HTTP and need none. Skip this step if you are not sure: a provider can be added later.
-                </p>
+                <p class="mat-wizard__text">Only needed for wildcard certificates.</p>
                 @{ Alerts(); }
                 <mat-field label="Name" asp-for="ProviderName" hint="Your own name for it, shown in the lists.">
                     <input asp-for="ProviderName" class="mat-input" placeholder="My DNS" />
@@ -141,23 +138,14 @@
 
                 <partial name="Controls/_ProviderFields" model="Model.ProviderFields" />
 
-                <div class="mat-form__grid">
-                    <mat-field label="DNS propagation delay (seconds)" asp-for="PropagationDelay" hint="Slow providers such as netcup need about 120.">
-                        <input asp-for="PropagationDelay" type="number" min="0" inputmode="numeric" class="mat-input mat-mono" />
-                    </mat-field>
-                    <mat-field label="Propagation timeout (seconds)" asp-for="PropagationTimeout" hint="-1 skips the check (recommended for netcup).">
-                        <input asp-for="PropagationTimeout" type="number" min="-1" inputmode="numeric" class="mat-input mat-mono" />
-                    </mat-field>
-                </div>
                 <div class="mat-btn-row mat-btn-row--plain">
-                    <button type="submit" class="mat-btn mat-btn--secondary" asp-page-handler="ProviderTest" formnovalidate>@Ui.Icon("check-circle")<span>Test the credentials</span></button>
+                    <button type="submit" class="mat-btn mat-btn--secondary" asp-page-handler="ProviderTest" formnovalidate>@Ui.Icon("check-circle")<span>Test connection</span></button>
                 </div>
             </section>
             <div class="mat-btn-row mat-wizard__actions">
                 <button type="submit" class="mat-btn mat-btn--primary" asp-page-handler="ProviderSave"><span>Save and continue</span>@Ui.Icon("arrow-right")</button>
                 <button type="submit" class="mat-btn mat-btn--secondary" asp-page-handler="SkipProvider" formnovalidate><span>Skip</span></button>
                 <a class="mat-btn mat-btn--secondary" asp-page="Setup" asp-route-step="domains">@Ui.Icon("back")<span>Back</span></a>
-                @{ WayOut(); }
             </div>
         </form>
     }
@@ -166,15 +154,12 @@
         <form method="post" asp-page-handler="Finish" class="mat-form" novalidate>
             <section class="mat-wizard__step" aria-labelledby="wz-title">
                 <h2 class="mat-wizard__title" id="wz-title">@Ui.Icon("check-circle")<span>You're set up</span></h2>
-                <p class="mat-wizard__text">Next, add the sites Caddy should serve: create routes by hand, or import an existing Caddyfile.</p>
-                <div class="mat-actions">
-                    <a class="mat-btn mat-btn--secondary" asp-page="/Routes/Edit">@Ui.Icon("plus")<span>Add a route</span></a>
-                    <a class="mat-btn mat-btn--secondary" asp-page="/Settings/Import">@Ui.Icon("upload")<span>Import a Caddyfile</span></a>
-                </div>
+                <p class="mat-wizard__text">Now add the first site Caddy should serve.</p>
             </section>
             <div class="mat-btn-row mat-wizard__actions">
-                <button type="submit" class="mat-btn mat-btn--primary">@Ui.Icon("check")<span>Finish the setup</span></button>
-                <a class="mat-btn mat-btn--secondary" asp-page="Setup" asp-route-step="provider">@Ui.Icon("back")<span>Back</span></a>
+                <a class="mat-btn mat-btn--primary" asp-page="/Routes/Edit">@Ui.Icon("plus")<span>New route</span></a>
+                <a class="mat-btn mat-btn--secondary" asp-page="/Settings/Import">@Ui.Icon("upload")<span>Import a Caddyfile</span></a>
+                <button type="submit" class="mat-btn mat-btn--ghost"><span>Go to the dashboard</span></button>
             </div>
         </form>
     }

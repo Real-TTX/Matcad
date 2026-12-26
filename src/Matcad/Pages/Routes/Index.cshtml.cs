@@ -12,9 +12,11 @@ public class IndexModel : PageModel
     private readonly Matcad.Services.UpstreamHealthService _health;
     private readonly FailClosed _closed;
     private readonly Matcad.Services.RequestLogQueries _log;
+    private readonly Matcad.Services.ProxyMonitor _monitor;
+    private readonly Matcad.Services.CertificateFailures _failures;
     public IndexModel(ConfigStore store, Matcad.Services.RouteProvider routes, Matcad.Services.UpstreamHealthService health, Matcad.Services.GeoIpDatabase geo,
-        Matcad.Services.RequestLogQueries log)
-    { _store = store; _routes = routes; _health = health; _closed = FailClosed.For(store, geo); _log = log; }
+        Matcad.Services.RequestLogQueries log, Matcad.Services.ProxyMonitor monitor, Matcad.Services.CertificateFailures failures)
+    { _store = store; _routes = routes; _health = health; _closed = FailClosed.For(store, geo); _log = log; _monitor = monitor; _failures = failures; }
 
     /// <summary>The last health check of a route with an active check (null: none, or not checked yet).</summary>
     public Matcad.Services.RouteHealth? Health(RouteConfig r) => r.IsDerived ? null : _health.For(r);
@@ -37,16 +39,14 @@ public class IndexModel : PageModel
     public List<RouteConfig> PortRoutes { get; private set; } = new();
     /// <summary>No route at all, whatever the tools say: the list shows the "nothing yet" state.</summary>
     public bool NoRoutes { get; private set; }
-    private Dictionary<string, string> _wildcardParents = new();
 
     public string SubLabel(string host) => RouteTree.SubLabel(host);
 
     public string? AuthName(RouteConfig r) =>
         _store.Authentications.FirstOrDefault(a => a.Id == r.AuthenticationId)?.Name;
 
-    /// <summary>Certificate coverage for a route (computed against all routes, not the filtered view).</summary>
-    public CertificatePlanner.Coverage Cert(RouteConfig r) =>
-        r.IsPassthrough ? CertificatePlanner.PassthroughCoverage : CertificatePlanner.ForHost(r.Host, _wildcardParents);
+    /// <summary>The certificates of the routes (judged against all of them, not the filtered view).</summary>
+    public RouteCertificates Certificates { get; private set; } = null!;
 
     /// <summary>The address a browser opens a port route under, when the broker named the machine (else null).</summary>
     public static string? PublicUrl(RouteConfig r) => RouteBindings.PublicUrlOf(r);
@@ -64,24 +64,16 @@ public class IndexModel : PageModel
         NoRoutes = all.Count == 0;
         LastAccess = await _log.LastAccessAsync(
             all.Where(r => !string.IsNullOrWhiteSpace(r.Host)).Select(r => r.Host).ToList(), HttpContext.RequestAborted);
-        // Coverage is judged against the full route set, independent of the filter.
-        _wildcardParents = all
-            .Where(r => r.Enabled && r.Wildcard && r.Host.StartsWith("*."))
-            .GroupBy(r => r.Host[2..], StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First().Host, StringComparer.OrdinalIgnoreCase);
+        Certificates = new RouteCertificates(all, _store.Providers, _monitor, _failures);
 
         // Host-less port bindings don't belong in the host tree: they are filtered the same way and shown as a group of their own.
         IEnumerable<RouteConfig> ports = all.Where(IsPortRoute);
         var items = all.Where(r => !IsPortRoute(r));
         if (!string.IsNullOrWhiteSpace(Q))
         {
-            items = items.Where(r =>
-                r.Host.Contains(Q, StringComparison.OrdinalIgnoreCase) ||
-                r.Name.Contains(Q, StringComparison.OrdinalIgnoreCase));
-            ports = ports.Where(r =>
-                r.Name.Contains(Q, StringComparison.OrdinalIgnoreCase) ||
-                (r.Upstream ?? "").Contains(Q, StringComparison.OrdinalIgnoreCase) ||
-                $":{r.ListenPort}".Contains(Q, StringComparison.Ordinal));
+            var text = Q.Trim();
+            items = items.Where(r => Matches(r, AuthName(r), text));
+            ports = ports.Where(r => Matches(r, AuthName(r), text));
         }
 
         if (Status == "enabled") { items = items.Where(r => r.Enabled); ports = ports.Where(r => r.Enabled); }
@@ -99,20 +91,27 @@ public class IndexModel : PageModel
             Action = "/Routes",
             Label = "Routes",
             Search = Q,
-            SearchPlaceholder = "Search routes",
+            SearchPlaceholder = "Host, target or login",
             SearchField = true,
             Noun = "routes",
             Total = all.Count,
             Matching = shown.Count + PortRoutes.Count,
             Filters =
             [
-                new FilterField("status", "Status", [new("enabled", "Active"), new("disabled", "Inactive"), new("closed", "Answers 503")], Status),
+                new FilterField("status", "Status", [new("enabled", "Active"), new("disabled", "Disabled"), new("closed", "Answers 503")], Status),
                 new FilterField("guard", "Protection", [new("auth", "Login"), new("guard", "Guarded"), new("geo", "Country rule")], Guard) { AllLabel = "Any" },
             ],
         };
     }
 
     private static bool IsPortRoute(RouteConfig r) => r.ListenPort > 0 && string.IsNullOrWhiteSpace(r.Host);
+
+    /// <summary>Whether the search finds a route: by its host or port, its name, anything it sends requests to, or the name of its login.</summary>
+    public static bool Matches(RouteConfig r, string? login, string text) =>
+        new[] { r.Host, r.Name, r.ListenPort > 0 ? $":{r.ListenPort}" : null, r.PassthroughUpstream, r.FallbackUrl, login }
+            .Concat(r.AllUpstreams)
+            .Concat(r.Locations.SelectMany(l => new[] { l.Upstream, l.RedirectUrl }))
+            .Any(value => value?.Contains(text, StringComparison.OrdinalIgnoreCase) == true);
 
     /// <summary>Whether a route has the protection the filter asks for.</summary>
     private bool Protected(RouteConfig r) => Guard switch

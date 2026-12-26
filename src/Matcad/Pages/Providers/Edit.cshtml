@@ -1,17 +1,17 @@
 @page
 @model Matcad.Pages.Providers.EditModel
 @{
-    ViewData["Title"] = Model.IsNew ? "New DNS provider" : "Edit DNS provider";
-    ViewData["PageSub"] = "The credentials Caddy needs to answer the DNS challenge of a wildcard certificate.";
-    ViewData["Crumbs"] = Crumbs.Of(("DNS providers", "/Providers"), (Model.IsNew ? "New DNS provider" : "Edit DNS provider", null));
+    ViewData["Title"] = Model.Heading;
+    ViewData["Crumbs"] = Crumbs.Of(("DNS providers", "/Providers"), (Model.Heading, null));
     ViewData["Width"] = "narrow";
+    var used = Model.UsedBy;
 
     var errors = ErrorSummaryItem.From(ViewData.ModelState, (nameof(Model.Name), "Name", "Name"));
     foreach (var (id, message) in Model.Fields.Errors)
         errors.Add(new ErrorSummaryItem(id, id == Model.Fields.TypeFieldName ? "Type" : id == ProviderFieldsModel.CustomModuleId ? "Caddy DNS module" : "Credentials", message));
 }
 
-<form method="post" class="mat-form" novalidate>
+<form method="post" class="mat-form" novalidate data-mc-guard="@(Model.Request.Method == "POST" ? "unsaved" : "")">
     <input type="hidden" asp-for="Id" />
 
     <partial name="_ErrorSummary" model="errors" />
@@ -26,13 +26,7 @@
         </div>
     }
 
-    @if (!string.IsNullOrWhiteSpace(Model.ManagedBy))
-    {
-        <div class="mat-alert mat-alert--info" role="note">
-            @Ui.Icon("info")
-            <div class="mat-alert__body">@Ui.ManagedBy(Model.ManagedBy) <span>Another tool keeps this provider: what you change here may be overwritten.</span></div>
-        </div>
-    }
+    <partial name="_ManagedBy" model="Model.Managed" />
 
     <section class="mat-card" aria-labelledby="provider-title">
         <div class="mat-card__head">@Ui.Icon("cloud")<h2 class="mat-card__title" id="provider-title">Provider</h2></div>
@@ -48,19 +42,19 @@
     <section class="mat-card" aria-labelledby="credentials-title">
         <div class="mat-card__head">@Ui.Icon("key")<h2 class="mat-card__title" id="credentials-title">Credentials</h2></div>
         <div class="mat-card__body mat-stack">
-            <p class="mat-muted">What Caddy signs in to the DNS service with. A secret is never shown again. Test the credentials asks the service, where it can tell, before you save.</p>
             <partial name="Controls/_ProviderCredentials" model="Model.Fields" />
         </div>
     </section>
 
     <mat-form-buttons>
         <button type="submit" class="mat-btn mat-btn--primary">@Ui.Icon("save")<span>Save</span></button>
-        <button type="submit" class="mat-btn mat-btn--secondary" asp-page-handler="Test" formnovalidate>@Ui.Icon("check-circle")<span>Test the credentials</span></button>
+        <button type="submit" class="mat-btn mat-btn--secondary" asp-page-handler="Test" formnovalidate>@Ui.Icon("check-circle")<span>Test connection</span></button>
         <a class="mat-btn mat-btn--secondary" asp-page="Index">@Ui.Icon("back")<span>Back</span></a>
         @if (!Model.IsNew)
         {
-            <span class="mat-btn-row__spacer"></span>
-            <button type="submit" class="mat-btn mat-btn--danger" asp-page-handler="Delete" formnovalidate data-confirm="Delete the provider @Model.Name? This cannot be undone." data-confirm-ok="Delete">
+            <span class="mat-btn-row__spacer mc-used" id="used-by">@(used.Any ? $"Used by {used.Names}." : null)</span>
+            <button type="submit" class="mat-btn mat-btn--danger" asp-page-handler="Delete" formnovalidate disabled="@used.Any" aria-describedby="@(used.Any ? "used-by" : null)"
+                    data-confirm="@Model.Managed.Ask($"Delete the provider {Model.Heading}? This cannot be undone.")" data-confirm-ok="Delete">
                 @Ui.Icon("trash")<span>Delete</span>
             </button>
         }

@@ -27,7 +27,7 @@
   var buffer = [];          // entries that arrived while paused, oldest first
   var dropped = false;      // more than BUFFER arrived while paused
   var replace = false;      // the stream started again while paused: on Resume the list starts over (the server sends its latest entries again)
-  var onlyErrors = false;
+  var statusClass = 0;      // 4 or 5: only the lines with such a status, 0: all
   var text = '';
   var closed = false;
 
@@ -86,23 +86,33 @@
     return span;
   }
 
+  function titled(node, value) {
+    if (value) { node.title = String(value); }
+    return node;
+  }
+
+  // Every value goes in as text, never as HTML: hosts and paths come from the visitors.
   function lineOf(e) {
     var d = new Date(e.timestamp + (/[zZ]|[+-]\d\d:?\d\d$/.test(e.timestamp) ? '' : 'Z'));
     var status = Number(e.status) || 0;
     var row = document.createElement('div');
     row.className = 'mc-log__line';
-    row.setAttribute('data-error', status >= 400 ? 'true' : 'false');
-    row.setAttribute('data-text', ((e.host || '') + (e.path || '') + ' ' + (e.remoteIp || '')).toLowerCase());
+    row.setAttribute('data-status', String(Math.floor(status / 100)));
+    row.setAttribute('data-text', ((e.host || '') + (e.path || '') + ' ' + (e.remoteIp || '') + ' ' + (e.method || '') + ' ' + status).toLowerCase());
     row.appendChild(cell('mc-log__time', isNaN(d.getTime()) ? '' : pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds())));
     row.appendChild(cell('mc-log__method', e.method));
     var url = document.createElement('span');
     url.className = 'mc-log__url';
-    url.appendChild(cell('mc-log__host', e.host));
-    url.appendChild(cell('mc-log__path', e.path));
+    var host = titled(document.createElement(e.host ? 'a' : 'span'), e.host);
+    host.className = 'mc-log__host mc-quiet';
+    host.textContent = e.host || '';
+    if (e.host) { host.href = '/Statistics?host=' + encodeURIComponent(e.host); }
+    url.appendChild(host);
+    url.appendChild(titled(cell('mc-log__path', e.path), e.path));
     row.appendChild(url);
     row.appendChild(cell('mc-log__status mc-log__st-' + Math.floor(status / 100), status));
     row.appendChild(cell('mc-log__dur', Math.round(Number(e.durationMs) || 0) + ' ms'));
-    row.appendChild(cell('mc-log__ip', e.remoteIp));
+    row.appendChild(titled(cell('mc-log__ip', e.remoteIp), e.remoteIp));
     row.appendChild(cell('mc-log__cc', e.country || ''));
     if (e.country) { showCountries(); }
     return row;
@@ -115,7 +125,7 @@
   }
 
   function matches(row) {
-    if (onlyErrors && row.getAttribute('data-error') !== 'true') { return false; }
+    if (statusClass && row.getAttribute('data-status') !== String(statusClass)) { return false; }
     return !text || row.getAttribute('data-text').indexOf(text) >= 0;
   }
 
@@ -187,7 +197,7 @@
 
   segButtons.forEach(function (btn) {
     btn.addEventListener('click', function () {
-      onlyErrors = btn.getAttribute('data-log-filter') === 'errors';
+      statusClass = Number(btn.getAttribute('data-log-filter')) || 0;
       segButtons.forEach(function (b) { b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
       applyFilter();
     });

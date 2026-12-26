@@ -569,8 +569,10 @@ public class RouteGuardPageTests : IClassFixture<MatcadFactory>
         Assert.Contains("value=\"X-Edge\"", html);
         Assert.Contains("value=\"inner.example\"", html);
         Assert.Contains("203.0.113.7", html);
-        Assert.Equal(3, Regex.Matches(html, "placeholder=\"Set - leave empty to keep\"").Count); // two headers and the required header
-        Assert.DoesNotMatch(@"<details[^>]*id=""route-access""", html); // the guards stand in the Access section, never folded away
+        Assert.Equal(3, Regex.Matches(html, "placeholder=\"Saved. Leave empty to keep it.\"").Count); // two headers and the required header
+        Assert.DoesNotMatch(@"<details[^>]*id=""route-access""", html); // the guards stand in the Access section
+        Assert.Matches(@"<details class=""mat-collapse mc-fold"" open=""open"" id=""route-ips""", html); // and a guard that is set is never folded away
+        Assert.Matches(@"<details class=""mat-collapse mc-fold"" open=""open"" id=""route-header""", html);
         Assert.DoesNotMatch(@"type=""password""[^>]*\svalue=", html); // no password field carries a value
     }
 
@@ -582,8 +584,8 @@ public class RouteGuardPageTests : IClassFixture<MatcadFactory>
 
         var (_, html) = await browser.GetAsync(EditUrl(Store.Routes.Single(r => r.Host == "page-plain.example")));
 
-        Assert.Matches(@"<details class=""mat-collapse""\s+id=""route-balancing""", html);
-        Assert.DoesNotContain("Set - leave empty to keep", html);
+        Assert.Matches(@"<details class=""mat-collapse mc-fold""\s+id=""route-balancing""", html);
+        Assert.DoesNotContain("Saved. Leave empty to keep it.", html);
     }
 
     [Fact]
@@ -670,7 +672,7 @@ public class RouteGuardPageTests : IClassFixture<MatcadFactory>
         Assert.Equal(UpSecret, saved.UpstreamHeaders[0].Value);
         Assert.Equal(EdgeSecret, saved.RequireHeader!.Value);
         // The rows that had a saved value still say so, so a second try can leave them empty.
-        Assert.Contains("placeholder=\"Set - leave empty to keep\"", html);
+        Assert.Contains("placeholder=\"Saved. Leave empty to keep it.\"", html);
     }
 
     [Fact]

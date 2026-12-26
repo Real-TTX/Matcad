@@ -10,16 +10,23 @@
         @Ui.Logo("lg")
         <span class="mat-pill mat-pill--error">Error</span>
         <h1>Something went wrong</h1>
-        <p class="mat-muted">Matcad could not finish the request. Try it again, or go back to the dashboard.</p>
+        <p class="mat-muted">Matcad could not finish the request.</p>
     </div>
     @if (Model.RequestId != null)
     {
         <dl class="mat-kv">
             <dt>Request id</dt>
-            <dd class="mat-mono mat-text-break">@Model.RequestId</dd>
+            <dd class="mc-copy">
+                <span class="mat-mono mat-truncate" id="request-id" title="@Model.RequestId">@Model.RequestId</span>
+                <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-copy="#request-id" aria-label="Copy the request id" data-tip="Copy">@Ui.Icon("copy")</button>
+            </dd>
         </dl>
     }
     <div class="mat-btn-row mat-btn-row--plain">
-        <a asp-page="/Index" class="mat-btn mat-btn--primary mat-btn--block">@Ui.Icon("home")<span>Back to the dashboard</span></a>
+        @if (Model.RetryUrl != null)
+        {
+            <a href="@Model.RetryUrl" class="mat-btn mat-btn--primary mat-btn--block">@Ui.Icon("refresh")<span>Try again</span></a>
+        }
+        <a asp-page="/Index" class="mat-btn @(Model.RetryUrl != null ? "mat-btn--secondary" : "mat-btn--primary") mat-btn--block">@Ui.Icon("home")<span>Back to the dashboard</span></a>
     </div>
 </div>

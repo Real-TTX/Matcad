@@ -1,0 +1,7 @@
+@model ToolbarModel
+@* A list whose search and filters leave nothing: what happened, and the way back to the whole list. *@
+<div class="mat-empty">
+    <span class="mat-empty__icon">@Ui.Icon("search")</span>
+    <div class="mat-empty__title">Nothing matches</div>
+    <a class="mat-btn mat-btn--secondary" href="@Model.UrlCleared()">Clear search and filter</a>
+</div>

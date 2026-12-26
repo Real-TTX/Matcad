@@ -1,0 +1,47 @@
+@model TopListModel
+@* A top list of the statistics. A phone shows the first five; the button that shows the rest is js/statistics.js. *@
+<section class="mat-card mat-card--flush mc-toplist" aria-labelledby="@(Model.Id)-title">
+    <div class="mat-card__head">@Ui.Icon(Model.Icon)<h2 class="mat-card__title" id="@(Model.Id)-title">@Model.Title</h2></div>
+    <div class="mat-card__body">
+        <div class="mat-table-wrap">
+            <table class="mat-table mat-table--compact" id="@(Model.Id)-table">
+                <caption class="mat-sr-only">@Model.Title</caption>
+                <thead><tr><th scope="col">@Model.Column</th><th scope="col" class="mat-num">Requests</th><th scope="col" class="mat-num">Share</th></tr></thead>
+                <tbody>
+                    @foreach (var row in Model.Rows)
+                    {
+                        <tr>
+                            <td data-label="@Model.Column" class="mat-table__primary @(Model.Mono ? "mat-mono" : "")">
+                                <span class="mc-oneline" title="@(row.Text.Length > 0 ? row.Text : null)">
+                                    @if (row.Text.Length == 0)
+                                    {
+                                        <span class="mat-muted">Unknown</span>
+                                    }
+                                    else if (row.Href != null)
+                                    {
+                                        <a href="@row.Href">@row.Text</a>
+                                    }
+                                    else
+                                    {
+                                        @row.Text
+                                    }
+                                    @if (row.Note != null) { <span class="mat-muted mat-mono">@row.Note</span> }
+                                </span>
+                            </td>
+                            <td data-label="Requests" class="mat-num mat-mono mat-table__keep-label">@row.Requests</td>
+                            <td data-label="Share" class="mat-num"><div class="mc-share"><div class="mat-meter mat-meter--sm" aria-hidden="true"><div class="mat-meter__fill" data-value="@Matcad.Pages.StatisticsModel.MeterValue(row.Share)"></div></div><span class="mat-mono mc-share__pct">@Matcad.Pages.StatisticsModel.Percent(row.Share)</span></div></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+    @if (Model.Rows.Count > TopListModel.Few)
+    {
+        <div class="mc-toplist__more"><button type="button" class="mat-btn mat-btn--ghost mat-btn--block" data-mc-more aria-expanded="false" aria-controls="@(Model.Id)-table">Show all @Model.Rows.Count</button></div>
+    }
+    @if (Model.GeoCredit)
+    {
+        <div class="mat-card__foot"><span class="mat-hint"><a href="https://db-ip.com">IP geolocation by DB-IP</a></span></div>
+    }
+</section>

@@ -27,10 +27,15 @@ public class IndexModel : PageModel
 
     /// <summary>One certificate: what it is for, how the last check found it, and why Caddy could not get it the last time it tried
     /// (<see cref="Failure"/>, from Caddy's TLS log; null when nothing failed, or a later success cleared it).</summary>
-    public sealed record Row(string Subject, bool Wildcard, string? Provider, IReadOnlyList<string> Covers, CertificateCheck? Check,
+    public sealed record Row(string Subject, bool Wildcard, IReadOnlyList<string> Covers, CertificateCheck? Check,
         CertificateFailure? Failure = null)
     {
+        /// <summary>The name it is known by: the host, or <c>*.domain</c> of a wildcard (whose subjects can include the domain itself).</summary>
+        public string Name => Subject.Split(',')[0];
         public int? DaysLeft => Check?.NotAfter is { } end ? (int)Math.Floor((end - DateTimeOffset.Now).TotalDays) : null;
+        /// <summary>Why it needs a look, in one sentence (null: it does not).</summary>
+        public string? Why => (Failure?.Error ?? Check?.Error) is { } reason ? CertificateText.Short(reason, Wildcard)
+            : Tone == "warn" ? $"Expires {Pages.IndexModel.Days(DaysLeft!.Value)}." : null;
         /// <summary>ok, warn, error or unknown (not checked yet). A certificate the check has not seen but Caddy failed to get is an error.</summary>
         public string Tone => Check == null ? (Failure != null ? "error" : "unknown") : Check.Error != null ? "error" : DaysLeft < WarnDays ? "warn" : "ok";
     }
@@ -45,6 +50,18 @@ public class IndexModel : PageModel
     private bool _requested;
     public ToolbarModel Toolbar { get; private set; } = null!;
 
+    public bool IsAdmin => User.IsInRole("Admin");
+
+    private Dictionary<string, RouteConfig> _routeOf = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The id of the route a certificate is for, where its problem is solved: the host's own route or the wildcard route. Null for a route
+    /// without an editor (Matcad's own, Docker).</summary>
+    public long? RouteOf(Row row) => _routeOf.TryGetValue(row.Name, out var route) && !route.IsDerived ? route.Id : null;
+
+    /// <summary>The DNS provider that proves a wildcard certificate, or null when its route names none (or one that is gone).</summary>
+    public ProviderConfig? ProviderOf(Row row) =>
+        _routeOf.TryGetValue(row.Name, out var route) ? _store.Providers.FirstOrDefault(p => p.Id == route.ProviderId) : null;
+
     /// <summary>Every certificate of the plan with what the last check found for it (null: the check did not include it), as the monitor
     /// keeps it per certificate (<see cref="ProxyMonitor.CheckOf"/>: it knows which name it asked for a wildcard, the apex too). The dashboard
     /// counts the same rows, so the two pages never disagree about what was checked.</summary>
@@ -53,16 +70,20 @@ public class IndexModel : PageModel
     {
         var all = new List<Row>();
         foreach (var w in plan.Wildcards)
-            all.Add(new Row(w.Subjects, true, w.Provider, w.CoveredHosts, checkOf(w.WildcardHost), failureOf?.Invoke(w.Subjects)));
+            all.Add(new Row(w.Subjects, true, w.CoveredHosts, checkOf(w.WildcardHost), failureOf?.Invoke(w.Subjects)));
         foreach (var host in plan.Individual)
-            all.Add(new Row(host, false, null, [], checkOf(host), failureOf?.Invoke(host)));
+            all.Add(new Row(host, false, [], checkOf(host), failureOf?.Invoke(host)));
         return all;
     }
 
     public void OnGet()
     {
         _requested = TempData[CheckRequested] as string == "1";
-        var plan = CertificatePlanner.Plan(_routes.All(), _store.Providers);
+        var routes = _routes.All();
+        var plan = CertificatePlanner.Plan(routes, _store.Providers);
+        // The active route of a host (a switched-off one of the same name has no certificate).
+        _routeOf = routes.Where(r => r.Enabled && !string.IsNullOrWhiteSpace(r.Host)).GroupBy(r => r.Host, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         var all = RowsOf(plan, _monitor.CheckOf, _failures.OfCertificate);
         UncheckedCount = all.Count(r => r.Check == null);
         Internal = plan.Internal;
@@ -84,7 +105,7 @@ public class IndexModel : PageModel
             Noun = "certificates",
             Total = all.Count,
             Matching = Rows.Count,
-            Filters = [new FilterField("state", "State", [new("error", "Problem"), new("warn", "Expires soon"), new("ok", "Valid"), new("unknown", "Not checked")], State)],
+            Filters = [new FilterField("state", "Status", [new("error", "Failed"), new("warn", "Expires soon"), new("ok", "Valid"), new("unknown", "Not checked yet")], State)],
         };
     }
 

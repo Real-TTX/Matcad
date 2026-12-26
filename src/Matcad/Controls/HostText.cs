@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Html;
 
 namespace Matcad.Controls;
 
-/// <summary>Host names in a narrow table cell.</summary>
+/// <summary>Host names and addresses in a narrow table cell.</summary>
 public static class HostText
 {
     /// <summary>
@@ -12,4 +12,24 @@ public static class HostText
     /// </summary>
     public static IHtmlContent Breakable(string? host) =>
         new HtmlString(string.Join(".<wbr>", (host ?? "").Split('.').Select(Ui.Encode)));
+
+    /// <summary>
+    /// An address (a target, a redirect), encoded, with a break opportunity after its dots and slashes: <c>http://</c>, <c>nas.</c>, <c>example.</c>,
+    /// <c>org:8123</c>. A port stays with its name, and nothing breaks inside <c>//</c>.
+    /// </summary>
+    public static IHtmlContent BreakableUrl(string? url)
+    {
+        var text = url ?? "";
+        var html = new System.Text.StringBuilder();
+        var start = 0;
+        for (var i = 0; i < text.Length - 1; i++)
+        {
+            if (!IsSeparator(text[i]) || IsSeparator(text[i + 1])) continue;
+            html.Append(Ui.Encode(text[start..(i + 1)])).Append("<wbr>");
+            start = i + 1;
+        }
+        return new HtmlString(html.Append(Ui.Encode(text[start..])).ToString());
+    }
+
+    private static bool IsSeparator(char c) => c is '.' or '/';
 }

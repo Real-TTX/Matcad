@@ -59,11 +59,11 @@
                     <div class="mat-alert mat-alert--danger" role="alert" id="login-error">@Ui.Icon("x-circle")<div class="mat-alert__body">@Model.Error</div></div>
                 }
                 <mat-field label="Username or e-mail address" asp-for="Username">
-                    <input asp-for="Username" class="mat-input" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus required data-msg-required="Please enter your username or e-mail address." />
+                    <input asp-for="Username" class="mat-input" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus="@string.IsNullOrWhiteSpace(Model.Username)" required data-msg-required="Please enter your username or e-mail address." />
                 </mat-field>
                 <mat-field label="Password" asp-for="Password">
                     <div class="mat-input-icon mat-input-icon--end">
-                        <input asp-for="Password" type="password" class="mat-input" autocomplete="current-password" required data-msg-required="Please enter your password." />
+                        <input asp-for="Password" type="password" class="mat-input" autocomplete="current-password" autofocus="@(!string.IsNullOrWhiteSpace(Model.Username))" required data-msg-required="Please enter your password." />
                         <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm mat-input-icon__btn" data-password-toggle="Password" aria-pressed="false" aria-label="Show the password" data-tip="Show or hide"><icon name="eye" class="mat-toggle-on" /><icon name="eye-off" class="mat-toggle-off" /></button>
                     </div>
                 </mat-field>

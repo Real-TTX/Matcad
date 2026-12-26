@@ -1,9 +1,8 @@
 @page
 @model Matcad.Pages.Settings.UserModel
 @{
-    ViewData["Title"] = Model.IsNew ? "New user" : "Edit user";
-    ViewData["PageSub"] = "An account that can sign in to Matcad.";
-    ViewData["Crumbs"] = Crumbs.Of(("Settings", "/Settings"), ("Users", "/Settings/Users"), (Model.IsNew ? "New user" : "Edit user", null));
+    ViewData["Title"] = Model.Heading;
+    ViewData["Crumbs"] = Crumbs.Of(("Users", "/Settings/Users"), (Model.Heading, null));
     ViewData["Width"] = "narrow";
     var passwordHint = Model.IsNew ? "At least 8 characters."
         : Model.WithoutPassword ? "At least 8 characters. Signs in through MatIdentity so far; a password adds the local sign-in."
@@ -46,7 +45,7 @@
         @if (!Model.IsNew && !Model.LastAdmin)
         {
             <span class="mat-btn-row__spacer"></span>
-            <button type="submit" class="mat-btn mat-btn--danger" asp-page-handler="Delete" formnovalidate data-confirm="Delete the user @Model.Username? This cannot be undone." data-confirm-ok="Delete">
+            <button type="submit" class="mat-btn mat-btn--danger" asp-page-handler="Delete" formnovalidate data-confirm="Delete the user @Model.Heading? This cannot be undone." data-confirm-ok="Delete">
                 @Ui.Icon("trash")<span>Delete</span>
             </button>
         }

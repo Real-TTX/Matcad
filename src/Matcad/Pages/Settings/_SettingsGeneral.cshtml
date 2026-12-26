@@ -12,7 +12,7 @@
                 </div>
                 <div class="mat-stack">
                     <div class="mat-form__grid">
-                        <mat-field label="Base domain" asp-for="BaseDomain" hint="The parent domain of protected routes: one Matcad sign-in counts on all its subdomains.">
+                        <mat-field label="Base domain" asp-for="BaseDomain" hint="One Matcad sign-in counts on all its subdomains.">
                             <input asp-for="BaseDomain" class="mat-input" placeholder="example.com" autocapitalize="none" spellcheck="false" />
                         </mat-field>
                         <mat-field label="Matcad host" asp-for="MatcadHost" hint="Serves this interface through Caddy under this name.">
@@ -20,8 +20,8 @@
                         </mat-field>
                     </div>
                     <div class="mat-setting">
-                        <label class="mat-setting__text" for="SystemRouteEnabled"><strong>System route</strong><small>This interface under the Matcad host. Off: reachable on port 4433 only.</small></label>
-                        <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="SystemRouteEnabled" /><span class="mat-switch__track"></span><span class="mat-sr-only">System route</span></label>
+                        <label class="mat-setting__text" for="SystemRouteEnabled"><strong>Open Matcad under this host</strong><small>Off: only on port 4433.</small></label>
+                        <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="SystemRouteEnabled" /><span class="mat-switch__track"></span><span class="mat-sr-only">Open Matcad under this host</span></label>
                     </div>
                 </div>
             </div>
@@ -32,11 +32,11 @@
                     <p>What a visitor of a route with a Matcad login sees first.</p>
                 </div>
                 <div class="mat-form__grid">
-                    <mat-field label="Login behaviour" asp-for="PortalMode" hint="Inline shows the login on the site the visitor asked for, Redirect on the Matcad host; Unauthorized answers 401 without a form." class="mat-field--full">
+                    <mat-field label="Login behaviour" asp-for="PortalMode">
                         <select asp-for="PortalMode" class="mat-select">
-                            <option value="inline">Inline: on the protected site</option>
-                            <option value="redirect">Redirect: to the Matcad host</option>
-                            <option value="unauthorized">Unauthorized: a plain 401</option>
+                            <option value="inline">On the protected site</option>
+                            <option value="redirect">On the Matcad host</option>
+                            <option value="unauthorized">No form, answer 401</option>
                         </select>
                     </mat-field>
                     <mat-field label="Login portal address" asp-for="AuthPortalUrl" hint="Empty uses the Matcad host." data-show-if="#PortalMode" data-show-value="redirect">
@@ -48,7 +48,7 @@
             <div class="mat-form__section">
                 <div class="mat-form__section-head">
                     <h2 class="mat-fs-lg">Unknown hosts</h2>
-                    <p>A name that points to Caddy but has no route. Plain HTTP only: over HTTPS such a name fails at the certificate.</p>
+                    <p>What a name without a route gets over plain HTTP.</p>
                 </div>
                 <div class="mat-form__grid">
                     <mat-field label="Answer for a host without a route" asp-for="UnknownHost">

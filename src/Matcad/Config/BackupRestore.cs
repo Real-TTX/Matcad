@@ -41,7 +41,7 @@ public static class BackupRestore
         var logins = users.SelectMany(u => new[] { u.Username, u.Email }
             .Where(l => !string.IsNullOrEmpty(l)).Distinct(StringComparer.OrdinalIgnoreCase)).ToList();
         if (logins.Count != logins.Distinct(StringComparer.OrdinalIgnoreCase).Count())
-            return (users, "The backup contains user names or e-mail addresses that are used twice.");
+            return (users, "The backup contains usernames or e-mail addresses that are used twice.");
         var subjects = users.Where(u => u.ExternalSubject != null).Select(u => u.ExternalSubject).ToList();
         if (subjects.Count != subjects.Distinct(StringComparer.Ordinal).Count())
             return (users, "The backup links two users with the same MatIdentity account.");

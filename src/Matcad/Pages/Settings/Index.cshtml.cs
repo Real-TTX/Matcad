@@ -109,6 +109,9 @@ public class IndexModel : PageModel
     /// <summary>Whether Docker discovery is on as saved (the empty state of the containers follows the stored switch, not one that was just refused).</summary>
     public bool DockerOn => _store.Settings.Docker.Enabled;
 
+    /// <summary>The example data writes over the settings: only while there is nothing to lose.</summary>
+    public bool CanLoadExample => ExampleData.IsEmpty(_store);
+
     /// <summary>Routes with a country rule of their own: the default does not apply to them.</summary>
     public int RoutesWithOwnRule => _store.Routes.Count(r => r.Region?.Mode is RegionModes.Allow or RegionModes.Block);
 
@@ -306,14 +309,18 @@ public class IndexModel : PageModel
         if (Posted(nameof(LogRetentionMaxRows)) && !HasError(nameof(LogRetentionMaxRows)))
         {
             if (LogRetentionMaxRows is { } rows) s.LogRetentionMaxRows = rows < 0 ? 0 : rows;
-            else Fail(nameof(LogRetentionMaxRows), "Please enter a number of rows (0 = no limit).");
+            else Fail(nameof(LogRetentionMaxRows), "Please enter a number of requests (0 = no limit).");
         }
         // Caddy's logging follows these two (the push below): with both off it writes no access log.
         if (Posted(nameof(RequestLogEnabled))) s.RequestLogEnabled = RequestLogEnabled;
         if (Posted(nameof(LiveLogEnabled))) s.LiveLogEnabled = LiveLogEnabled;
 
         // Blank: the address of the configuration (Matcad__Caddy__AdminUrl), else http://caddy:2019 (CaddyService.AdminUrl).
-        if (Posted(nameof(CaddyAdminUrl))) s.CaddyAdminUrl = string.IsNullOrWhiteSpace(CaddyAdminUrl) ? "" : CaddyAdminUrl.Trim();
+        if (Posted(nameof(CaddyAdminUrl)))
+        {
+            if (CaddyAdminAddress.Normalize(CaddyAdminUrl) is { } adminUrl) s.CaddyAdminUrl = adminUrl;
+            else Fail(nameof(CaddyAdminUrl), "An address like http://caddy:2019.");
+        }
         if (Posted(nameof(AcmeEmail))) s.AcmeEmail = AcmeEmail?.Trim() ?? "";
         if (Posted(nameof(AcmePropagationDelaySeconds))) s.AcmePropagationDelaySeconds = AcmePropagationDelaySeconds < 0 ? 0 : AcmePropagationDelaySeconds;
         if (Posted(nameof(AcmePropagationTimeoutSeconds))) s.AcmePropagationTimeoutSeconds = AcmePropagationTimeoutSeconds < 0 ? -1 : AcmePropagationTimeoutSeconds;
@@ -331,10 +338,13 @@ public class IndexModel : PageModel
         if (failed) return await RefusedAsync(tab);
 
         _store.SaveSettings(s); // the Docker part and the region rule are kept (their own forms)
-        var (ok, error) = await _caddy.ApplyAsync();
-        TempData[ok ? "Flash" : "FlashError"] = ok
-            ? "Settings saved and Caddy configuration updated."
-            : $"Settings saved, but Caddy refused the configuration: {error}";
+        var (ok, error, failure) = await _caddy.ApplyAsync();
+        TempData[ok ? "Flash" : "FlashError"] = ok ? "Settings saved." : failure switch
+        {
+            CaddyApplyFailure.Unreachable => $"Settings saved, but Caddy could not be reached at {_caddy.AdminUrl}.",
+            CaddyApplyFailure.Refused => $"Settings saved, but Caddy refused the configuration: {error}",
+            _ => $"Settings saved, but Caddy did not take the configuration: {error}",
+        };
         return BackTo(tab);
     }
 
@@ -373,7 +383,12 @@ public class IndexModel : PageModel
 
     public async Task<IActionResult> OnPostLoadExampleAsync()
     {
-        Matcad.Config.ExampleData.Seed(_store, User.GetUserId());
+        if (!CanLoadExample)
+        {
+            TempData["FlashError"] = "The example data is only for an empty Matcad. Nothing was changed.";
+            return BackTo("backup");
+        }
+        ExampleData.Seed(_store, User.GetUserId());
         var (ok, error) = await _caddy.ApplyAsync();
         TempData[ok ? "Flash" : "FlashError"] = ok
             ? "Example data loaded (routes are disabled)."
@@ -496,8 +511,8 @@ public class IndexModel : PageModel
 
         var (ok, error) = await _caddy.ApplyAsync();
         TempData[ok ? "Flash" : "FlashError"] = ok
-            ? "Region settings saved and Caddy configuration updated."
-            : $"Region settings saved. Caddy push failed: {error}";
+            ? "Settings saved."
+            : $"Settings saved, but Caddy did not take the configuration: {error}";
         // The database is fetched as soon as something needs it; until then a route with a country rule answers 503.
         if (geo.Needed && geo.CaddyPath == null)
         {

@@ -13,7 +13,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <meta name="robots" content="noindex" />
-    <title>@ViewData["Title"] · @Ui.App.Name</title>
+    <title>@ViewData["Title"]</title>
+    <link rel="icon" href="/auth/img/logo.svg" type="image/svg+xml" />
     @*
         The login portal of a Matcad authentication. In "inline" portal mode it is served through the protected host itself (Caddy proxies only /auth/* to
         Matcad), where the static files of the app are not reachable: the toolkit and the styles of the app are served under /auth/ui/ and /auth/css/ for this page. There is no manifest and no

@@ -2,7 +2,6 @@
 @model Matcad.Pages.Providers.IndexModel
 @{
     ViewData["Title"] = "DNS providers";
-    ViewData["PageSub"] = "The DNS services Matcad uses to prove a domain is yours for a wildcard certificate.";
     ViewData["Crumbs"] = Crumbs.Of(("DNS providers", null));
 }
 
@@ -13,19 +12,13 @@
     {
         if (Model.Toolbar.SearchActive)
         {
-            <div class="mat-empty">
-                <span class="mat-empty__icon">@Ui.Icon("search")</span>
-                <div class="mat-empty__title">Nothing matches</div>
-                <p>Change the search, or reset it.</p>
-                <a class="mat-btn mat-btn--primary" asp-page="Index">@Ui.Icon("refresh")<span>Reset the tools</span></a>
-            </div>
+            <partial name="_NothingMatches" model="Model.Toolbar" />
         }
         else
         {
             <div class="mat-empty mat-empty--first">
                 <span class="mat-empty__icon">@Ui.Icon("cloud")</span>
-                <div class="mat-empty__title">No DNS provider yet</div>
-                <p>You only need one for wildcard certificates (<code>*.domain</code>). Single hosts get theirs without.</p>
+                <div class="mat-empty__title">No DNS providers yet</div>
                 <a class="mat-btn mat-btn--primary" asp-page="Edit">@Ui.Icon("plus")<span>New provider</span></a>
             </div>
         }
@@ -39,19 +32,35 @@
                     <tr>
                         <th scope="col">Name</th>
                         <th scope="col">Type</th>
-                        <th scope="col">Used by</th>
-                        <th scope="col" class="mat-hide-sm">Credentials</th>
+                        <th scope="col">Domains</th>
+                        <th scope="col" class="mat-hide-sm">Used by</th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach (var p in Model.Items)
                     {
                         var routes = Model.RouteCount(p);
+                        var certificates = Model.CertificatesOf(p);
                         <tr>
                             <td data-label="Name" class="mat-table__primary"><div class="mat-table__name mat-row"><a asp-page="Edit" asp-route-id="@p.Id">@p.Name</a>@Ui.ManagedBy(p.ManagedBy)</div></td>
                             <td data-label="Type"><span class="mat-tag">@Matcad.Config.ProviderTypes.DisplayName(p.Type)</span></td>
-                            <td data-label="Used by" class="mat-muted">@(routes == 0 ? "No route" : routes == 1 ? "1 route" : $"{routes} routes")</td>
-                            <td data-label="Credentials" class="mat-hide-sm mat-muted mat-mono">@string.Join(", ", p.Credentials.Keys)</td>
+                            <td data-label="Domains">
+                                @if (certificates.Count == 0)
+                                {
+                                    @Ui.None
+                                }
+                                else
+                                {
+                                    <span class="mat-row">
+                                        <span>@HostText.Breakable(UsedBy.Short(certificates.Select(c => c.Name).ToList(), UsedBy.Shown))</span>
+                                        @if (certificates.FirstOrDefault(c => c.Tone == "error") is { } failed)
+                                        {
+                                            <a class="mat-pill mat-pill--error" href="/Certificates?q=@Uri.EscapeDataString(failed.Name)" title="@failed.Why">Failed</a>
+                                        }
+                                    </span>
+                                }
+                            </td>
+                            <td data-label="Used by" class="mat-hide-sm">@(routes == 0 ? Ui.None : new Microsoft.AspNetCore.Html.HtmlString(routes == 1 ? "1 route" : $"{routes} routes"))</td>
                         </tr>
                     }
                 </tbody>

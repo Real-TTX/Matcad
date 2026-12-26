@@ -4,7 +4,7 @@
 @using Matcad.Services
 @{
     ViewData["Title"] = "Dashboard";
-    ViewData["PageSub"] = "How the proxy is doing, what needs a look, and the requests as they arrive.";
+    ViewData["Crumbs"] = Crumbs.Of(("Dashboard", null));
     var s = Model.Status;
     var admin = Model.IsAdmin;
     var alerts = Model.CaddyUnreachable || Model.FailedPush != null;
@@ -32,17 +32,21 @@
     {
         null => Text("nothing pushed yet"),
         { Ok: false } => Text("the last push failed"),
-        { } last => new HtmlString("config pushed " + Ui.LocalTime(last.At.UtcDateTime, "time")),
+        { } last => new HtmlString("config pushed " + Ui.LocalTime(last.At.UtcDateTime, "ago")),
     };
 
-    // Certificates: a problem first, then the next end.
-    var days = Model.CertificateDaysLeft;
-    var certTone = s.CertificateErrors > 0 ? "danger" : days < ShellStatus.CertificateWarnDays ? "warning" : "";
-    var certDelta = IndexModel.CertificateDelta(s, days, Model.UncheckedCertificates);
+    var certificates = IndexModel.CertificateFigure(s, Model.CertificateDaysLeft, Model.UncheckedCertificates);
+
+    // Server errors: how many of all requests, and the host that has the most of them. A few are the ordinary noise of a proxy: red only from one percent.
+    var errorShare = Model.Requests24h == 0 ? 0 : Model.ServerErrors24h * 100.0 / Model.Requests24h;
+    IHtmlContent errorDelta = Model.TopErrorHost is { } top
+        ? new HtmlString($"{Ui.Encode(StatisticsModel.Percent(errorShare))} of requests, {(top.Value == Model.ServerErrors24h ? "all" : top.Value.ToString("N0"))} from {HostText.Breakable(top.Key)}")
+        : Text("none in the last 24 hours");
 
     // The bars of the last day: the height is the share of the busiest hour (a request is never invisible), the red part the share of server errors.
     var peak = Math.Max(1, Model.PeakHour);
     int Height(int count) => count == 0 ? 0 : Math.Max(3, (int)Math.Round(count * 100.0 / peak));
+    string BarTip(TrafficHour h) => $"{h.Count:N0} {(h.Count == 1 ? "request" : "requests")}" + (h.ServerErrors > 0 ? $", {h.ServerErrors:N0} {(h.ServerErrors == 1 ? "server error" : "server errors")}" : "");
     int ErrorShare(TrafficHour h) => h.Count == 0 ? 0 : Math.Max(8, (int)Math.Round(h.ServerErrors * 100.0 / h.Count));
 }
 
@@ -73,20 +77,20 @@ else if (Model.FailedPush is { } push)
     </div>
 }
 
-<div class="mat-stats" role="group" aria-label="The proxy at a glance">
+<div class="mat-stats mc-stats6" role="group" aria-label="The proxy at a glance">
     @{ Stat(admin ? "/Settings?tab=caddy" : null, caddyTone, "server", "Caddy", caddyValue, caddyDelta); }
     @if (Model.RequestLogOn)
     {
         Stat("/Statistics", "", "activity", "Requests", Model.Requests24h.ToString("N0"), Text("in the last 24 hours"));
-        Stat("/Statistics?status=5", Model.ServerErrors24h > 0 ? "danger" : "", "x-circle", "Server errors", Model.ServerErrors24h.ToString("N0"), Text("5xx in the last 24 hours"));
+        Stat("/Statistics?status=5", errorShare >= 1 ? "danger" : "", "x-circle", "Server errors", Model.ServerErrors24h.ToString("N0"), errorDelta);
     }
     else
     {
         Stat("/Statistics", "", "activity", "Requests", "Off", Text("The request history is off"));
         Stat("/Statistics?status=5", "", "x-circle", "Server errors", "Off", Text("nothing new is stored"));
     }
-    @{ Stat("/Routes", "", "route", "Routes", s.Routes.ToString("N0"), Text(s.RoutesDisabled == 0 ? "none switched off" : $"{s.RoutesDisabled:N0} switched off")); }
-    @{ Stat("/Certificates", certTone, "shield", "Certificates", s.Certificates.ToString("N0"), Text(certDelta)); }
+    @{ Stat("/Routes", "", "route", "Routes", (s.Routes + s.RoutesDisabled).ToString("N0"), Text(s.RoutesDisabled == 0 ? "all active" : $"{s.Routes:N0} active, {s.RoutesDisabled:N0} disabled")); }
+    @{ Stat("/Certificates", certificates.Tone, "shield", "Certificates", certificates.Value, Text(certificates.Delta)); }
     @if (s.UpstreamErrorHosts is { } failing)
     {
         Stat("/Statistics?status=5&range=1h", failing > 0 ? "danger" : "", "alert", "Upstreams", failing == 0 ? "OK" : failing.ToString("N0"),
@@ -99,6 +103,53 @@ else if (Model.FailedPush is { } push)
 </div>
 
 <div class="mat-cols">
+    @* What is wrong comes first, in the markup too: that is the order on a phone and for a screen reader. *@
+    @if (!Model.FirstRun || Model.NeedsAttention.Count > 0)
+    {
+        var worst = Model.NeedsAttention.Any(a => a.Tone == "error") ? "error" : "warn";
+        <section class="mat-card mat-card--flush mat-col-12 mat-col-lg-5" aria-labelledby="attention-title">
+            <div class="mat-card__head">
+                @Ui.Icon("bell")<h2 class="mat-card__title" id="attention-title">Needs attention</h2>
+                @if (Model.NeedsAttention.Count > 0)
+                {
+                    <span class="mat-badge mat-badge--@worst">@Model.NeedsAttention.Count</span>
+                }
+            </div>
+            <div class="mat-card__body">
+                @if (Model.NeedsAttention.Count == 0)
+                {
+                    <p class="mc-dash__calm">@Ui.Icon("check-circle")@(alerts ? "Nothing else needs your attention." : "Nothing needs your attention.")</p>
+                }
+                else
+                {
+                    <ul class="mat-itemlist" aria-labelledby="attention-title">
+                        @foreach (var a in Model.NeedsAttention)
+                        {
+                            var tone = a.Tone == "error" ? "Error: " : "Warning: ";
+                            <li class="mat-item mat-item--wrap">
+                                @if (a.Href != null)
+                                {
+                                    <a class="mat-item__main" href="@a.Href">
+                                        <span class="mat-item__lead"><span class="mat-item__tile mat-item__tile--@a.Tone">@Ui.Icon(a.Icon)</span></span>
+                                        <span class="mat-item__body"><span class="mat-item__title"><span class="mat-sr-only">@tone</span>@a.Title</span><span class="mat-item__text">@a.Text</span></span>
+                                        <span class="mat-item__end">@Ui.Icon("chevron-right", "mat-item__chevron")</span>
+                                    </a>
+                                }
+                                else
+                                {
+                                    <div class="mat-item__main">
+                                        <span class="mat-item__lead"><span class="mat-item__tile mat-item__tile--@a.Tone">@Ui.Icon(a.Icon)</span></span>
+                                        <span class="mat-item__body"><span class="mat-item__title"><span class="mat-sr-only">@tone</span>@a.Title</span><span class="mat-item__text">@a.Text</span></span>
+                                    </div>
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+        </section>
+    }
+
     @if (Model.FirstRun)
     {
         var done = Model.GetStarted.Count(t => t.Done);
@@ -146,7 +197,6 @@ else if (Model.FailedPush is { } push)
                     <div class="mat-empty mc-dash__empty">
                         <span class="mat-empty__icon">@Ui.Icon("pause")</span>
                         <div class="mat-empty__title">The request history is off</div>
-                        <p>No requests are stored, so there is nothing to count.</p>
                         @if (admin)
                         {
                             <a class="mat-btn mat-btn--secondary" href="/Settings?tab=logs">@Ui.Icon("settings")<span>Turn it on</span></a>
@@ -158,7 +208,6 @@ else if (Model.FailedPush is { } push)
                     <div class="mat-empty mc-dash__empty">
                         <span class="mat-empty__icon">@Ui.Icon("bar-chart")</span>
                         <div class="mat-empty__title">No requests in the last 24 hours</div>
-                        <p>Every request Caddy answers is counted here.</p>
                     </div>
                 }
                 else
@@ -168,7 +217,7 @@ else if (Model.FailedPush is { } push)
                         <div class="mc-bars mc-bars--spark" role="img" aria-label="@label">
                             @foreach (var h in Model.Hours)
                             {
-                                <span class="mc-bars__bar"><span class="mc-bars__fill" data-mc-value="@Height(h.Count)">@if (h.ServerErrors > 0)
+                                <span class="mc-bars__bar" data-mc-at="@Ui.Iso(h.At)" data-mc-kind="clock" data-mc-tip="@BarTip(h)"><span class="mc-bars__fill" data-mc-value="@Height(h.Count)">@if (h.ServerErrors > 0)
                                     {
                                         <span class="mc-spark__err" data-mc-value="@ErrorShare(h)"></span>
                                     }</span></span>
@@ -176,69 +225,10 @@ else if (Model.FailedPush is { } push)
                         </div>
                         <div class="mc-spark__axis" aria-hidden="true"><span>24 h ago</span><span>12 h ago</span><span>now</span></div>
                         <figcaption class="mc-spark__caption">
-                            <span><strong>@Model.Requests24h.ToString("N0")</strong> requests</span>
-                            <span>at most <strong>@Model.PeakHour.ToString("N0")</strong> an hour</span>
-                            <span class="mc-spark__key"><span class="mc-spark__swatch" aria-hidden="true"></span><strong>@Model.ServerErrors24h.ToString("N0")</strong> server errors</span>
+                            <span>Peak <strong>@Model.PeakHour.ToString("N0")</strong> an hour</span>
+                            <span class="mc-spark__key"><span class="mc-spark__swatch" aria-hidden="true"></span>Server errors</span>
                         </figcaption>
                     </figure>
-                }
-            </div>
-        </section>
-    }
-
-    @if (!Model.FirstRun || Model.NeedsAttention.Count > 0)
-    {
-        var worst = Model.NeedsAttention.Any(a => a.Tone == "error") ? "error" : "warn";
-        <section class="mat-card mat-card--flush mat-col-12 mat-col-lg-5" aria-labelledby="attention-title">
-            <div class="mat-card__head">
-                @Ui.Icon("bell")<h2 class="mat-card__title" id="attention-title">Needs attention</h2>
-                @if (Model.NeedsAttention.Count > 0)
-                {
-                    <span class="mat-badge mat-badge--@worst">@Model.NeedsAttention.Count</span>
-                }
-            </div>
-            <div class="mat-card__body">
-                @if (Model.NeedsAttention.Count == 0)
-                {
-                    <div class="mat-empty mc-dash__empty">
-                        <span class="mat-empty__icon">@Ui.Icon("check-circle")</span>
-                        @if (alerts)
-                        {
-                            <div class="mat-empty__title">Nothing else needs attention</div>
-                            <p>Only the problem with Caddy above.</p>
-                        }
-                        else
-                        {
-                            <div class="mat-empty__title">All good</div>
-                            <p>The upstreams answer, the certificates are valid and every rule has what it needs.</p>
-                        }
-                    </div>
-                }
-                else
-                {
-                    <ul class="mat-itemlist" aria-labelledby="attention-title">
-                        @foreach (var a in Model.NeedsAttention)
-                        {
-                            var tone = a.Tone == "error" ? "Error: " : "Warning: ";
-                            <li class="mat-item mat-item--wrap">
-                                @if (a.Href != null)
-                                {
-                                    <a class="mat-item__main" href="@a.Href">
-                                        <span class="mat-item__lead"><span class="mat-item__tile mat-item__tile--@a.Tone">@Ui.Icon(a.Icon)</span></span>
-                                        <span class="mat-item__body"><span class="mat-item__title"><span class="mat-sr-only">@tone</span>@a.Title</span><span class="mat-item__text">@a.Text</span></span>
-                                        <span class="mat-item__end">@Ui.Icon("chevron-right", "mat-item__chevron")</span>
-                                    </a>
-                                }
-                                else
-                                {
-                                    <div class="mat-item__main">
-                                        <span class="mat-item__lead"><span class="mat-item__tile mat-item__tile--@a.Tone">@Ui.Icon(a.Icon)</span></span>
-                                        <span class="mat-item__body"><span class="mat-item__title"><span class="mat-sr-only">@tone</span>@a.Title</span><span class="mat-item__text">@a.Text</span></span>
-                                    </div>
-                                }
-                            </li>
-                        }
-                    </ul>
                 }
             </div>
         </section>

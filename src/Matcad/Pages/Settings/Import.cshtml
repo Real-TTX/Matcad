@@ -1,49 +1,62 @@
 @page
+@using Matcad.Services
 @model Matcad.Pages.Settings.ImportModel
 @{
     ViewData["Title"] = "Import a Caddyfile";
-    ViewData["PageSub"] = "Paste a Caddyfile, check what Matcad makes of it, then apply it.";
     ViewData["Crumbs"] = Crumbs.Of(("Settings", "/Settings"), ("Backup", "/Settings?tab=backup"), ("Import a Caddyfile", null));
     ViewData["Width"] = "narrow";
+
+    async Task CaddyfileField()
+    {
+        <mat-field label="Caddyfile" asp-for="Caddyfile">
+            <textarea asp-for="Caddyfile" rows="12" class="mat-textarea mat-mono" spellcheck="false" placeholder="example.com {&#10;    reverse_proxy backend:8080&#10;}" required data-msg-required="Please paste a Caddyfile."></textarea>
+        </mat-field>
+    }
 }
 
-<form method="post" class="mat-form" novalidate>
-    <section class="mat-card" aria-labelledby="caddyfile-title">
-        <div class="mat-card__head">@Ui.Icon("upload")<h2 class="mat-card__title" id="caddyfile-title">Caddyfile</h2></div>
-        <div class="mat-card__body mat-stack">
-            <p class="mat-muted">
-                Hosts, <code>reverse_proxy</code>, redirects, <code>basic_auth</code> and DNS providers become routes, authentications and providers; the rest is kept as <strong>raw passthrough</strong>.
-            </p>
-            @if (Model.Error != null)
-            {
-                <div class="mat-alert mat-alert--danger" role="alert">@Ui.Icon("x-circle")<div class="mat-alert__body">@Model.Error</div></div>
-            }
-            <mat-field label="Caddyfile" asp-for="Caddyfile" hint="Caddy turns it into JSON first (its own adapter), so it has to be valid for Caddy.">
-                <textarea asp-for="Caddyfile" rows="12" class="mat-textarea mat-mono" spellcheck="false" placeholder="example.com {&#10;    reverse_proxy backend:8080&#10;}" required data-msg-required="Please paste a Caddyfile."></textarea>
-            </mat-field>
-        </div>
-    </section>
+@if (Model.Preview is not { } plan)
+{
+    <form method="post" class="mat-form" novalidate>
+        <section class="mat-card" aria-labelledby="caddyfile-title">
+            <div class="mat-card__head">@Ui.Icon("upload")<h2 class="mat-card__title" id="caddyfile-title">Caddyfile</h2></div>
+            <div class="mat-card__body mat-stack">
+                <p class="mat-muted">Paste a Caddyfile. You see the routes before anything is saved.</p>
+                @if (Model.Error != null)
+                {
+                    <div class="mat-alert mat-alert--danger" role="alert">@Ui.Icon("x-circle")<div class="mat-alert__body">@Model.Error</div></div>
+                }
+                @{ await CaddyfileField(); }
+            </div>
+        </section>
 
-    <mat-form-buttons>
-        <button type="submit" class="mat-btn @(Model.Preview == null ? "mat-btn--primary" : "mat-btn--secondary")" asp-page-handler="Preview">@Ui.Icon("eye")<span>@(Model.Preview == null ? "Preview" : "Preview again")</span></button>
-        <a class="mat-btn mat-btn--secondary" href="/Settings?tab=backup">@Ui.Icon("back")<span>Back</span></a>
-    </mat-form-buttons>
-</form>
-
-@if (Model.Preview is { } plan)
+        <mat-form-buttons>
+            <button type="submit" class="mat-btn mat-btn--primary" asp-page-handler="Preview">@Ui.Icon("eye")<span>Preview</span></button>
+            <a class="mat-btn mat-btn--secondary" href="/Settings?tab=backup">@Ui.Icon("back")<span>Back</span></a>
+        </mat-form-buttons>
+    </form>
+}
+else
 {
     var refused = Model.Rows.Count(r => r.Refusal != null);
     var skipped = Model.Rows.Count(r => r.Exists);
-    var imported = Model.Rows.Count - refused - skipped;
+    // Blocks that become no route are kept only while the extra JSON is empty, and only when it does not open them.
+    var kept = Model.ExtraJsonFree ? plan.Kept.Count(k => k.AsExtraJson) : 0;
     // Columns only for what the Caddyfile has: an empty column only narrows the others.
     var auth = Model.Rows.Any(r => r.Entry.BasicUsers.Count > 0);
-    var providers = Model.Rows.Any(r => r.Entry.ProviderName != null);
-    var counts = string.Join(" · ", new[] { imported == 1 ? "1 new route" : $"{imported} new routes", skipped > 0 ? $"{skipped} skipped" : null, refused > 0 ? $"{refused} refused" : null }.Where(c => c != null));
+    var providers = Model.Rows.Any(r => r.Entry.Provider != null);
+    var counts = string.Join(" · ", new[]
+    {
+        Model.NewRoutes == 1 ? "1 new route" : $"{Model.NewRoutes} new routes",
+        skipped > 0 ? $"{skipped} skipped" : null,
+        refused > 0 ? $"{refused} refused" : null,
+        kept > 0 ? $"{kept} kept as extra JSON" : null,
+        plan.Kept.Count > kept ? $"{plan.Kept.Count - kept} not imported" : null,
+    }.Where(c => c != null));
 
     <form method="post" class="mat-form" novalidate>
         <input type="hidden" asp-for="Caddyfile" id="apply-caddyfile" />
 
-        <section class="mat-card @(Model.Rows.Count > 0 ? "mat-card--flush" : null)" aria-labelledby="preview-title">
+        <section class="mat-card mat-card--flush" aria-labelledby="preview-title">
             <div class="mat-card__head">
                 @Ui.Icon("eye")
                 <div>
@@ -51,12 +64,12 @@
                     <p class="mat-card__sub">@counts</p>
                 </div>
             </div>
-            @if (Model.Rows.Count > 0)
-            {
-                <div class="mat-card__body">
+            <div class="mat-card__body">
+                @if (Model.Rows.Count + plan.Kept.Count > 0)
+                {
                     <div class="mat-table-wrap">
                         <table class="mat-table">
-                            <caption class="mat-sr-only">The routes of the Caddyfile and what the import does with each</caption>
+                            <caption class="mat-sr-only">The blocks of the Caddyfile and what the import does with each</caption>
                             <thead><tr><th scope="col">Host</th><th scope="col">Import</th><th scope="col">Target</th>@if (auth) { <th scope="col" class="mat-hide-sm">Authentication</th> }@if (providers) { <th scope="col" class="mat-hide-sm">DNS provider</th> }</tr></thead>
                             <tbody>
                                 @foreach (var row in Model.Rows)
@@ -77,68 +90,83 @@
                                             }
                                             else
                                             {
-                                                <span class="mat-pill mat-pill--ok">New route</span>
+                                                <span class="mat-pill mat-pill--info">New</span>
+                                                @if (row.Entry.LosesDns) { <span class="mat-muted">@CaddyfileImporter.NoDns</span> }
                                             }
                                         </td>
                                         <td data-label="Target" class="mat-mono mc-wrap">
                                             @if (r.Upstream != null) { @r.Upstream }
                                             else if (r.FallbackUrl != null) { <span class="mat-row"><span class="mat-tag">@Ui.Icon("arrow-right")Redirect</span><span>@r.FallbackUrl</span></span> }
-                                            else { <text>-</text> }
+                                            else { @Ui.None }
                                         </td>
-                                        @if (auth) { <td data-label="Authentication" class="mat-hide-sm">@(row.Entry.BasicUsers.Count > 0 ? $"Basic Auth ({row.Entry.BasicUsers.Count})" : "-")</td> }
-                                        @if (providers) { <td data-label="DNS provider" class="mat-hide-sm">@(row.Entry.ProviderName ?? "-")</td> }
+                                        @if (auth) { <td data-label="Authentication" class="mat-hide-sm">@Ui.OrNone(row.Entry.BasicUsers.Count > 0 ? $"Basic Auth ({row.Entry.BasicUsers.Count})" : null)</td> }
+                                        @if (providers) { <td data-label="DNS provider" class="mat-hide-sm">@Ui.OrNone(Model.ProviderName(row.Entry))</td> }
+                                    </tr>
+                                }
+                                @foreach (var block in plan.Kept)
+                                {
+                                    <tr class="mc-off">
+                                        <td class="mat-table__primary" data-label="Host"><div class="mat-table__name"><span class="mat-mono mc-wrap">@block.Hosts</span></div></td>
+                                        <td data-label="Import">
+                                            @if (block.AsExtraJson && Model.ExtraJsonFree)
+                                            {
+                                                <span class="mat-pill mat-pill--plain">Kept as extra JSON</span> <span class="mat-muted">@block.Reason</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="mat-pill mat-pill--warn">Not imported</span> <span class="mat-muted">@block.Reason@(block.AsExtraJson ? " The extra JSON is already in use." : null)</span>
+                                            }
+                                        </td>
+                                        <td data-label="Target" class="mat-hide-sm">@Ui.None</td>
+                                        @if (auth) { <td data-label="Authentication" class="mat-hide-sm">@Ui.None</td> }
+                                        @if (providers) { <td data-label="DNS provider" class="mat-hide-sm">@Ui.None</td> }
                                     </tr>
                                 }
                             </tbody>
                         </table>
                     </div>
-                </div>
-            }
-            else
-            {
-                <div class="mat-card__body">
+                }
+                else
+                {
                     <div class="mat-empty">
                         <span class="mat-empty__icon">@Ui.Icon("route")</span>
                         <div class="mat-empty__title">No routes in this Caddyfile</div>
-                        <p>Nothing becomes a route; what is there can still be kept as raw passthrough.</p>
                     </div>
-                </div>
-            }
+                }
+            </div>
         </section>
 
-        @if (plan.Notes.Count > 0)
+        @if (Model.Warnings != null)
         {
-            <div class="mat-alert mat-alert--info">
-                @Ui.Icon("info")
+            <div class="mat-alert mat-alert--warning">
+                @Ui.Icon("alert")
                 <div class="mat-alert__body">
-                    @if (plan.Notes.Count == 1)
-                    {
-                        @plan.Notes[0]
-                    }
-                    else
-                    {
-                        <ul class="mat-alert__list">
-                            @foreach (var note in plan.Notes) { <li>@note</li> }
-                        </ul>
-                    }
+                    <strong>Caddy has a remark.</strong>
+                    <ul class="mat-alert__list">@foreach (var warning in Model.Warnings.Split('\n')) { <li>@warning</li> }</ul>
                 </div>
             </div>
         }
-        @if (plan.Providers.Count > 0)
+        @if (Model.NewRoutes == 0 && Model.Rows.Count > 0 && refused == 0 && plan.Kept.Count == 0)
         {
-            <div class="mat-alert mat-alert--info">@Ui.Icon("cloud")<div class="mat-alert__body">@(plan.Providers.Count == 1 ? "1 DNS provider" : $"{plan.Providers.Count} DNS providers") found: one with the same type and credentials as an existing provider is reused, any other is added.</div></div>
-        }
-        @if (!string.IsNullOrWhiteSpace(plan.RawRemainder))
-        {
-            <div class="mat-alert mat-alert--info">@Ui.Icon("code")<div class="mat-alert__body">What does not become a route goes into the extra JSON (Settings, Caddy) as raw passthrough, if that is still empty.</div></div>
-        }
-        @if (Model.Warnings != null)
-        {
-            <p class="mat-hint">Warnings of Caddy's adapter: <code>@Model.Warnings</code></p>
+            <p class="mat-muted">All hosts already have a route.</p>
         }
 
         <mat-form-buttons>
-            <button type="submit" class="mat-btn mat-btn--primary" asp-page-handler="Apply" data-confirm="Import @(imported == 1 ? "1 route" : $"{imported} routes") now?" data-confirm-ok="Import">@Ui.Icon("save")<span>Apply the import</span></button>
+            @if (Model.NewRoutes > 0 || kept > 0)
+            {
+                <button type="submit" class="mat-btn mat-btn--primary" asp-page-handler="Apply">@Ui.Icon("upload")<span>@(Model.NewRoutes switch { 0 => "Keep as extra JSON", 1 => "Import 1 route", var n => $"Import {n} routes" })</span></button>
+            }
+            <a class="mat-btn mat-btn--secondary" href="/Settings?tab=backup">@Ui.Icon("back")<span>Back</span></a>
         </mat-form-buttons>
     </form>
+
+    <details class="mat-collapse">
+        <summary>Change the Caddyfile @Ui.Icon("chevron-down", "mat-accordion__chev")</summary>
+        <div class="mat-accordion__body">
+            <form method="post" class="mat-form" novalidate>
+                @{ await CaddyfileField(); }
+                <div class="mat-actions"><button type="submit" class="mat-btn mat-btn--secondary" asp-page-handler="Preview">@Ui.Icon("eye")<span>Preview again</span></button></div>
+            </form>
+        </div>
+    </details>
 }

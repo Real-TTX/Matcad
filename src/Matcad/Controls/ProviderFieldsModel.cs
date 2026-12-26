@@ -14,7 +14,7 @@ public class ProviderFieldsModel
     /// <summary>Values to show in the fields of the known types, keyed by "type:key": stored values that are no secret, and what was
     /// just typed when the form comes back (a test or a refused save).</summary>
     public Dictionary<string, string> Values { get; set; } = new();
-    /// <summary>"type:key" of the credentials that have a stored value (shown as "Saved - leave empty to keep").</summary>
+    /// <summary>"type:key" of the credentials that have a stored value (shown as "Saved. Leave empty to keep it.").</summary>
     public HashSet<string> Saved { get; set; } = new();
     /// <summary>Rows of the custom type: the key, the value to show (only what was just typed) and whether a value is stored.</summary>
     public List<(string Key, string Value, bool Saved)> CustomRows { get; set; } = new();

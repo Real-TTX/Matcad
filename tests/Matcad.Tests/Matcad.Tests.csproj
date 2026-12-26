@@ -19,6 +19,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- What a real Caddy makes of Caddyfiles (CaddyfileImporterTests). -->
+    <EmbeddedResource Include="CaddyfileImport.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 

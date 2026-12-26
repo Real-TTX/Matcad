@@ -38,8 +38,6 @@ public class SetupModel : PageModel
     // --- provider ---
     [BindProperty] public string ProviderName { get; set; } = "";
     [BindProperty] public string ProviderType { get; set; } = "netcup";
-    [BindProperty] public int PropagationDelay { get; set; } = 120;
-    [BindProperty] public int PropagationTimeout { get; set; } = -1;
 
     public string? Error { get; private set; }
     public DnsTestResult? TestResult { get; private set; }
@@ -168,11 +166,15 @@ public class SetupModel : PageModel
 
         _store.UpsertProvider(new ProviderConfig { Name = ProviderName.Trim(), Type = module, Credentials = creds }, User.GetUserId());
 
-        // Persist the DNS-01 propagation tuning (recommended for slow providers).
-        var s = _store.Settings.Clone();
-        s.AcmePropagationDelaySeconds = PropagationDelay < 0 ? 0 : PropagationDelay;
-        s.AcmePropagationTimeoutSeconds = PropagationTimeout < 0 ? -1 : PropagationTimeout;
-        _store.SaveSettings(s);
+        // The name servers of netcup are slow: wait two minutes and leave out Caddy's own look at them. Every other provider is fine with
+        // Caddy's defaults, and what somebody set under Settings, Caddy stays.
+        if (module == "netcup" && _store.Settings is { AcmePropagationDelaySeconds: 0, AcmePropagationTimeoutSeconds: 0 })
+        {
+            var s = _store.Settings.Clone();
+            s.AcmePropagationDelaySeconds = 120;
+            s.AcmePropagationTimeoutSeconds = -1;
+            _store.SaveSettings(s);
+        }
 
         await MarkComplete();
         return RedirectToPage(new { step = "done" });

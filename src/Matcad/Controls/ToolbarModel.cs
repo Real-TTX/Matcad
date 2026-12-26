@@ -44,6 +44,9 @@ public sealed class ToolbarModel
 
     public string DefaultSort { get; init; } = string.Empty;
 
+    /// <summary>What the page is set to besides its tools (the period of the statistics): the form sends it along and every address keeps it.</summary>
+    public IReadOnlyList<(string Name, string Value)> Keep { get; init; } = [];
+
     public int Total { get; init; }
 
     public int Matching { get; init; }
@@ -59,16 +62,24 @@ public sealed class ToolbarModel
     public string SortLabel => SortOptions.FirstOrDefault(o => o.Value == (Sort ?? DefaultSort))?.Label ?? string.Empty;
 
     /// <summary>The address of the list with every tool in effect except <paramref name="remove"/> (a filter name, "q" or "sort").</summary>
-    public string UrlWithout(string remove)
+    public string UrlWithout(string remove) => UrlWith(f => f.Name != remove, search: remove != "q", sort: remove != "sort");
+
+    /// <summary>The address of the list with the search and the sort in effect, without any filter.</summary>
+    public string UrlWithoutFilters() => UrlWith(_ => false, search: true, sort: true);
+
+    /// <summary>The address of the whole list: no search, no filter, no sort.</summary>
+    public string UrlCleared() => UrlWith(_ => false, search: false, sort: false);
+
+    private string UrlWith(Func<FilterField, bool> keep, bool search, bool sort)
     {
-        var pairs = new List<(string, string?)>();
-        if (remove != "q" && SearchActive)
+        var pairs = Keep.Select(k => (k.Name, (string?)k.Value)).ToList();
+        if (search && SearchActive)
             pairs.Add(("q", Search));
 
-        foreach (var f in Filters.Where(f => !string.IsNullOrEmpty(f.Selected) && f.Name != remove))
+        foreach (var f in Filters.Where(f => !string.IsNullOrEmpty(f.Selected) && keep(f)))
             pairs.Add((f.Name, f.Selected));
 
-        if (remove != "sort" && SortActive)
+        if (sort && SortActive)
         {
             pairs.Add(("sort", Sort));
             if (Descending)

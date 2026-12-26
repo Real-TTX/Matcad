@@ -1,11 +1,15 @@
 @page "/auth/portal"
 @model Matcad.Pages.Auth.PortalModel
 @{
-    ViewData["Title"] = "Sign in";
     Layout = "_PortalLayout";
     var b = Model.AuthConfig;
-    var title = !string.IsNullOrWhiteSpace(b?.BrandTitle) ? b!.BrandTitle : Ui.App.Name;
-    var text = !string.IsNullOrWhiteSpace(b?.BrandText) ? b!.BrandText : "Protected area - please sign in";
+    // Visitors do not know Matcad: the page names the site they want to open.
+    var heading = Model.Heading;
+    ViewData["Title"] = heading == null ? "Sign in" : $"Sign in - {heading}";
+    var text = b == null ? "This sign-in link is no longer valid."
+        : !string.IsNullOrWhiteSpace(b.BrandText) ? b.BrandText
+        : Model.SignedInAs == null ? "Please sign in to continue." : null;
+    var hasName = !string.IsNullOrWhiteSpace(Model.Username);
     // The accent is checked as #rgb or #rrggbb when it is saved; the layout re-colours the page with it.
     ViewData["BrandAccent"] = BrandAccent.Normalize(b?.BrandColor);
     var throttled = Response.StatusCode == 429; // held back by the throttle: a pause, not a wrong password
@@ -21,12 +25,16 @@
             {
                 @Ui.Logo("lg", "/auth/img")
             }
-            <h1>@title</h1>
+            <h1>@HostText.Breakable(heading ?? "Sign in")</h1>
         </div>
-        <p class="mat-muted">@text</p>
+        @if (text != null) { <p class="mat-muted">@text</p> }
     </div>
 
-    @if (Model.SignedInAs != null)
+    @if (b == null)
+    {
+        @* Nothing to sign in to: a form could never work. *@
+    }
+    else if (Model.SignedInAs != null)
     {
         @* Signed in already (a protected site can link here to sign out): who, and the way out. Another account can still sign in below. *@
         <form method="post" asp-page-handler="SignOut" class="mat-stack" id="portal-session">
@@ -70,11 +78,11 @@
                 <div class="mat-alert mat-alert--danger" role="alert" id="portal-error">@Ui.Icon("x-circle")<div class="mat-alert__body">@Model.Error</div></div>
             }
             <mat-field label="Username" asp-for="Username">
-                <input asp-for="Username" class="mat-input" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus="@(Model.SignedInAs == null)" required data-msg-required="Please enter your username." />
+                <input asp-for="Username" class="mat-input" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus="@(Model.SignedInAs == null && !hasName)" required data-msg-required="Please enter your username." />
             </mat-field>
             <mat-field label="Password" asp-for="Password">
                 <div class="mat-input-icon mat-input-icon--end">
-                    <input asp-for="Password" type="password" class="mat-input" autocomplete="current-password" required data-msg-required="Please enter your password." />
+                    <input asp-for="Password" type="password" class="mat-input" autocomplete="current-password" autofocus="@(Model.SignedInAs == null && hasName)" required data-msg-required="Please enter your password." />
                     <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm mat-input-icon__btn" data-password-toggle="Password" aria-pressed="false" aria-label="Show the password" data-tip="Show or hide"><icon name="eye" class="mat-toggle-on" /><icon name="eye-off" class="mat-toggle-off" /></button>
                 </div>
             </mat-field>

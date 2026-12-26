@@ -22,9 +22,13 @@ public class EditModel : PageModel
     [BindProperty] public string Type { get; set; } = "netcup";
 
     public bool IsNew => Id is null or 0;
+    /// <summary>The name of the page: the provider as it is saved, not what a refused form had in its field.</summary>
+    public string Heading => Stored?.Name ?? "New provider";
     /// <summary>The tool that manages the provider (Mattiverse), shown on the page: a change by hand may be overwritten.</summary>
-    public string? ManagedBy { get; private set; }
-    /// <summary>Result of a "Test credentials" run (Ok = true/false, or null = no test for this type).</summary>
+    public ManagedByModel Managed => new(Stored?.ManagedBy, "provider");
+    /// <summary>The routes that use it: while there is one it cannot be deleted.</summary>
+    public UsedBy UsedBy => new(_routes.All().Where(r => !IsNew && r.ProviderId == Id));
+    /// <summary>Result of a "Test connection" run (Ok = true/false, or null = no test for this type).</summary>
     public DnsTestResult? TestResult { get; private set; }
     /// <summary>The type picker and the credential fields (stored secrets are never put into the page).</summary>
     public ProviderFieldsModel Fields { get; private set; } = new() { TypeFieldName = nameof(Type), Type = "netcup" };
@@ -36,9 +40,8 @@ public class EditModel : PageModel
         if (!IsNew)
         {
             var p = Stored;
-            if (p == null) return RedirectToPage("Index");
+            if (p == null) return Gone();
             Name = p.Name;
-            ManagedBy = p.ManagedBy;
             Fields = ProviderFieldsModel.ForStored(nameof(Type), p, Type);
             Type = Fields.Type;
         }
@@ -50,7 +53,6 @@ public class EditModel : PageModel
     private (string Module, Dictionary<string, string> Credentials, bool Ok) ReadForm(ProviderConfig? stored)
     {
         ModelState.Clear();
-        ManagedBy = stored?.ManagedBy;
         var (module, posted, error) = ProviderFieldsModel.Read(Request.Form, Type);
         Fields = ProviderFieldsModel.ForPosted(nameof(Type), Type, module, posted, stored);
         if (error != null) Fields.AddReadError(error, module);
@@ -60,7 +62,7 @@ public class EditModel : PageModel
     public async Task<IActionResult> OnPostAsync()
     {
         var stored = Stored;
-        if (!IsNew && stored == null) return RedirectToPage("Index");
+        if (!IsNew && stored == null) return Gone();
         var (module, credentials, valid) = ReadForm(stored);
         if (string.IsNullOrWhiteSpace(Name))
         {
@@ -75,8 +77,8 @@ public class EditModel : PageModel
 
         // A wildcard route that uses the provider needs the new credentials in Caddy.
         var (ok, applyError) = await _caddy.ApplyAsync();
-        if (ok) TempData["Flash"] = $"Provider '{provider.Name}' saved.";
-        else TempData["FlashError"] = $"Provider '{provider.Name}' saved, but the Caddy push failed: {applyError}";
+        if (ok) TempData["Flash"] = $"Provider {provider.Name} saved.";
+        else TempData["FlashError"] = $"Provider {provider.Name} saved, but Caddy did not take the configuration: {applyError}";
         return RedirectToPage("Index");
     }
 
@@ -94,15 +96,22 @@ public class EditModel : PageModel
         if (Id is > 0)
         {
             var name = Stored?.Name;
-            if (_routes.All().Any(r => r.ProviderId == Id))
+            if (UsedBy is { Any: true } used)
             {
-                TempData["FlashError"] = "The provider is used by a route and cannot be deleted.";
+                TempData["FlashError"] = $"The provider is used by {used.Names} and cannot be deleted.";
                 return RedirectToPage("Edit", new { id = Id });
             }
+            if (name == null) return Gone();
             _store.DeleteProvider(Id.Value);
             await _caddy.ApplyAsync();
-            TempData["Flash"] = $"Provider '{name}' deleted.";
+            TempData["Flash"] = $"Provider {name} deleted.";
         }
+        return RedirectToPage("Index");
+    }
+
+    private IActionResult Gone()
+    {
+        TempData["FlashError"] = "This provider no longer exists.";
         return RedirectToPage("Index");
     }
 }

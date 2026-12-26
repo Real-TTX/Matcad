@@ -167,7 +167,7 @@ public class DockerService : BackgroundService
         var ports = (c.Ports ?? [])
             .Where(x => string.Equals(x.Type, "tcp", StringComparison.OrdinalIgnoreCase) && x.PrivatePort > 0)
             .Select(x => x.PrivatePort).Distinct().OrderBy(x => x).ToList();
-        return ports.Count == 0 ? "-" : string.Join(", ", ports);
+        return string.Join(", ", ports);
     }
 
     private static int ResolvePort(IDictionary<string, string> labels, DockerContainer c)

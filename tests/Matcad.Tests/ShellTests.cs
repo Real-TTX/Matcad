@@ -72,7 +72,7 @@ public sealed class ShellTests(ShellFactory factory) : IClassFixture<ShellFactor
         var menu = Menu(body);
         Assert.Matches("^\\s*<li><a class=\"mat-nav__item mat-nav__item--primary\" href=\"/Routes/Edit\">", menu);
         var groups = Regex.Matches(menu, "<li class=\"mat-nav__group\" role=\"presentation\">([^<]+)</li>").Select(m => m.Groups[1].Value).ToList();
-        Assert.Equal(["Overview", "Proxy", "System"], groups);
+        Assert.Equal(["Proxy", "Administration"], groups);
         var links = Regex.Matches(menu, "<a class=\"mat-nav__item[^\"]*\" href=\"([^\"]+)\"").Select(m => m.Groups[1].Value).ToList();
         Assert.Equal(["/Routes/Edit", "/", "/Statistics", "/Logs", "/Routes", "/Authentications", "/Certificates", "/Providers",
             "/Settings", "/Settings/Users", "/Settings/Connections", "/Settings/Audit"], links);
@@ -104,7 +104,7 @@ public sealed class ShellTests(ShellFactory factory) : IClassFixture<ShellFactor
         var (_, body) = await browser.GetAsync("/");
 
         var menu = Menu(body);
-        Assert.DoesNotContain("System", menu);
+        Assert.DoesNotContain("Administration", menu);
         Assert.DoesNotContain("/Settings", menu);
         Assert.DoesNotContain("/Providers", menu);
         Assert.Contains("href=\"/Logs\"", menu);
@@ -146,11 +146,12 @@ public sealed class ShellTests(ShellFactory factory) : IClassFixture<ShellFactor
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("<li aria-current=\"page\">Live log</li>", on);
         Assert.Contains("<h1>Live log</h1>", on);
-        Assert.Contains("class=\"mat-page__sub\"", on);
+        Assert.DoesNotContain("class=\"mat-page__sub\"", on); // the title says it
         Assert.Contains("id=\"log-stream\"", on);
         Assert.Contains("id=\"log-q\"", on); // the text filter of the full page
         Assert.Contains("id=\"log-pause\" aria-pressed=\"false\"", on);
-        Assert.Contains("data-log-filter=\"errors\"", on);
+        Assert.Contains("data-log-filter=\"4\"", on);
+        Assert.Contains("data-log-filter=\"5\"", on);
         Assert.Contains("href=\"https://db-ip.com\"", on);
         Assert.Matches("<script src=\"/js/live-log\\.js\\?v=[^\"]+\"></script>", on);
 
@@ -170,7 +171,7 @@ public sealed class ShellTests(ShellFactory factory) : IClassFixture<ShellFactor
 
         var (_, fresh) = await browser.GetAsync("/");
 
-        Assert.Contains("<div class=\"mat-stats\"", fresh);
+        Assert.Contains("<div class=\"mat-stats mc-stats6\"", fresh);
         Assert.Contains("href=\"/Statistics?status=5\"", fresh);
         Assert.Contains("Get started", fresh);
         Assert.Contains("mat-itemlist mat-itemlist--tasks", fresh);
@@ -193,7 +194,7 @@ public sealed class ShellTests(ShellFactory factory) : IClassFixture<ShellFactor
         Assert.Contains("Needs attention", used);
         Assert.Contains("A route with a country rule answers 503", used);
         Assert.Contains("href=\"/Settings?tab=region\"", used);
-        Assert.DoesNotContain("All good", used);
+        Assert.DoesNotContain("Nothing needs your attention", used);
     }
 }
 

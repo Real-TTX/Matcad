@@ -273,6 +273,18 @@ public sealed class RequestLogQueries
         }
         return Enumerable.Range(0, 24).Select(i => new TrafficHour(Utc(start + i * Hour), hours[i], errors[i])).ToList();
     }
+
+    /// <summary>The host with the most 5xx answers of the last 24 hours, with their number (the dashboard's figure says where they come from).</summary>
+    public Task<TrafficCount?> TopServerErrorHostAsync(CancellationToken ct = default)
+    {
+        var start = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 24 * Hour;
+        return _db.RequestLogs
+            .Where(r => r.Timestamp >= start && r.Status >= 500)
+            .GroupBy(r => r.Host)
+            .OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
+            .Select(g => new TrafficCount(g.Key, g.Count()))
+            .FirstOrDefaultAsync(ct);
+    }
 }
 
 /// <summary>One hour of <see cref="RequestLogQueries.Last24HoursAsync"/>: <see cref="At"/> is the UTC instant it starts.</summary>

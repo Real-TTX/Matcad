@@ -8,32 +8,39 @@ namespace Matcad.Pages.Settings;
 
 /// <summary>
 /// Imports an existing Caddyfile: adapts it to JSON (Caddy's own adapter), maps
-/// the recognizable parts to Matcad routes/providers/basic-auth, and keeps the
-/// rest as raw passthrough. Preview first, then apply.
+/// the blocks it understands as a whole to Matcad routes/providers/basic-auth, and keeps
+/// the others as extra JSON where that does not open them. Preview first, then apply.
 /// </summary>
 public class ImportModel : PageModel
 {
     private readonly CaddyfileAdapter _adapter;
     private readonly CaddyfileImporter _importer;
     private readonly ConfigStore _store;
+    private readonly RouteProvider _routes;
     private readonly CaddyService _caddy;
-    public ImportModel(CaddyfileAdapter adapter, CaddyfileImporter importer, ConfigStore store, CaddyService caddy)
-    { _adapter = adapter; _importer = importer; _store = store; _caddy = caddy; }
+    public ImportModel(CaddyfileAdapter adapter, CaddyfileImporter importer, ConfigStore store, RouteProvider routes, CaddyService caddy)
+    { _adapter = adapter; _importer = importer; _store = store; _routes = routes; _caddy = caddy; }
 
     [BindProperty] public string Caddyfile { get; set; } = "";
     public string? Error { get; private set; }
     public string? Warnings { get; private set; }
     public CaddyfileImporter.Plan? Preview { get; private set; }
 
-    /// <summary>The routes of the preview the route rules refuse ("host: reason"): they are not imported.</summary>
-    public List<string> Refused { get; } = [];
-
     /// <summary>A route of the preview and what the import will do with it: refused (the reason), skipped (its host exists) or imported.</summary>
     public sealed record PreviewRow(CaddyfileImporter.ImportRoute Entry, string? Refusal, bool Exists);
 
     public List<PreviewRow> Rows { get; } = [];
 
+    /// <summary>How many routes the import adds.</summary>
+    public int NewRoutes => Rows.Count(r => r is { Refusal: null, Exists: false });
+
+    /// <summary>The extra JSON is free for the blocks that become no route; what is in it is never written over.</summary>
+    public bool ExtraJsonFree => string.IsNullOrWhiteSpace(_store.Settings.RawCaddyJson);
+
     public void OnGet() { }
+
+    /// <summary>The preview and the import decide the same way, with the routes and the extra JSON of this moment.</summary>
+    private CaddyfileImporter.Plan Analyze(string json) => _importer.Analyze(json, _routes.All(), _store.Settings.RawCaddyJson);
 
     public async Task<IActionResult> OnPostPreviewAsync()
     {
@@ -42,13 +49,12 @@ public class ImportModel : PageModel
         var res = await _adapter.AdaptAsync(Caddyfile, HttpContext.RequestAborted);
         if (res.Json == null) { Error = res.Error; return Page(); }
         Warnings = res.Warnings;
-        Preview = _importer.Analyze(res.Json);
+        Preview = Analyze(res.Json);
         var existingHosts = _store.Routes.Select(r => r.Host).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var ir in Preview.Routes)
         {
             // Any id stands for the provider: it is known only once the import stored it.
-            var error = CaddyfileImporter.BuildRoute(ir, ir.ProviderName is null ? null : long.MaxValue, out var route);
-            if (error != null) Refused.Add($"{ir.Route.Host}: {error}");
+            var error = CaddyfileImporter.BuildRoute(ir, ir.Provider is null ? null : long.MaxValue, out var route);
             Rows.Add(new PreviewRow(ir, error, error == null && existingHosts.Contains(route.Host)));
         }
         return Page();
@@ -58,7 +64,7 @@ public class ImportModel : PageModel
     {
         var res = await _adapter.AdaptAsync(Caddyfile, HttpContext.RequestAborted);
         if (res.Json == null) { Error = res.Error; return Page(); }
-        var plan = _importer.Analyze(res.Json);
+        var plan = Analyze(res.Json);
         var actor = User.GetUserId();
 
         // Providers: reuse an existing provider only when its type AND credentials
@@ -66,15 +72,12 @@ public class ImportModel : PageModel
         // credentials). This prevents silently attaching imported wildcard routes
         // to the seeded example provider - or any same-type provider whose secrets
         // differ - which would break the DNS-01 challenge and thus HTTPS.
-        var providerIdByType = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        var providerIds = new Dictionary<ProviderConfig, long>();
         foreach (var p in plan.Providers)
         {
-            var match = _store.Providers.FirstOrDefault(e =>
-                e.Type.Equals(p.Type, StringComparison.OrdinalIgnoreCase)
-                && SameCredentials(e.Credentials, p.Credentials));
-            if (match != null) { providerIdByType[p.Type] = match.Id; continue; }
-            _store.UpsertProvider(p, actor);
-            providerIdByType[p.Type] = p.Id;
+            var stored = Stored(p);
+            if (stored == null) _store.UpsertProvider(p, actor);
+            providerIds[p] = (stored ?? p).Id;
         }
 
         var existingHosts = _store.Routes.Select(r => r.Host).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -82,7 +85,7 @@ public class ImportModel : PageModel
         int imported = 0, skipped = 0;
         foreach (var ir in plan.Routes)
         {
-            long? providerId = ir.ProviderName != null && providerIdByType.TryGetValue(ir.ProviderName, out var pid) ? pid : null;
+            long? providerId = ir.Provider != null ? providerIds[ir.Provider] : null;
             var error = CaddyfileImporter.BuildRoute(ir, providerId, out var route);
             if (error != null) { refused.Add($"{ir.Route.Host}: {error}"); continue; }
             if (existingHosts.Contains(route.Host)) { skipped++; continue; }
@@ -103,36 +106,40 @@ public class ImportModel : PageModel
             imported++;
         }
 
-        // Raw remainder -> merge into the raw passthrough (only if it's currently empty).
-        var rawNote = "";
+        var said = new List<string> { $"{Routes(imported)} imported." };
+        if (skipped > 0) said.Add($"{Routes(skipped)} skipped, the host already has one.");
+
+        // What becomes no route goes into the extra JSON, but only while that is empty.
+        var lost = false;
         if (!string.IsNullOrWhiteSpace(plan.RawRemainder))
         {
-            if (string.IsNullOrWhiteSpace(_store.Settings.RawCaddyJson))
+            lost = !ExtraJsonFree;
+            if (!lost)
             {
                 var s = _store.Settings.Clone();
                 s.RawCaddyJson = plan.RawRemainder;
                 _store.SaveSettings(s);
-                rawNote = " Unmapped parts were stored as raw passthrough.";
             }
-            else
-            {
-                rawNote = " Note: unmapped parts were NOT applied because the raw config field is already in use - merge them manually.";
-            }
+            var kept = plan.Kept.Where(k => k.AsExtraJson).ToList();
+            said.Add(lost
+                ? $"Not imported, the extra JSON is already in use: {string.Join("; ", kept.Select(k => k.Hosts))}."
+                : $"{(kept.Count == 1 ? "1 block is" : $"{kept.Count} blocks are")} kept as extra JSON.");
         }
+        var left = plan.Kept.Where(k => !k.AsExtraJson).ToList();
+        if (left.Count > 0) said.Add($"Not imported: {string.Join(" ", left.Select(k => $"{k.Hosts}: {k.Reason}"))}");
+        if (refused.Count > 0) said.Add($"Refused: {string.Join(" ", refused)}");
 
-        var refusedNote = refused.Count == 0 ? "" : $" Not imported (the route rules refuse them): {string.Join("; ", refused)}.";
         var (ok, pushError) = await _caddy.ApplyAsync();
-        TempData[ok ? "Flash" : "FlashError"] =
-            $"Imported {imported} route(s), skipped {skipped} (host already exists)." + refusedNote + rawNote +
-            (ok ? "" : $" Caddy push failed: {pushError}");
+        if (!ok) said.Add($"Caddy did not take the configuration: {pushError}");
+        // Something is missing or not in effect: that has to be read, a toast is gone after a moment.
+        TempData[ok && !lost && left.Count == 0 && refused.Count == 0 ? "Flash" : "FlashWarn"] = string.Join(" ", said);
         return RedirectToPage("/Routes/Index");
     }
 
-    private static bool SameCredentials(Dictionary<string, string> a, Dictionary<string, string> b)
-    {
-        if (a.Count != b.Count) return false;
-        foreach (var (k, v) in a)
-            if (!b.TryGetValue(k, out var bv) || bv != v) return false;
-        return true;
-    }
+    private static string Routes(int count) => count == 1 ? "1 route" : $"{count} routes";
+
+    private ProviderConfig? Stored(ProviderConfig p) => _store.Providers.FirstOrDefault(e => CaddyfileImporter.SameProvider(e, p));
+
+    /// <summary>The name of the DNS provider a route gets: the stored one with these credentials, else the one the import adds.</summary>
+    public string? ProviderName(CaddyfileImporter.ImportRoute entry) => entry.Provider is { } p ? (Stored(p) ?? p).Name : null;
 }

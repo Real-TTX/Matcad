@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Matcad.Auth;
 using Matcad.Config;
+using Matcad.Controls;
 using Matcad.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -36,8 +37,13 @@ public partial class EditModel : PageModel
     [BindProperty] public string? LogoSource { get; set; }
 
     public bool IsNew => Id is null or 0;
+    private AuthenticationConfig? Stored => IsNew ? null : _store.Authentications.FirstOrDefault(x => x.Id == Id);
+    /// <summary>The name of the page: the authentication as it is saved, not what a refused form had in its field.</summary>
+    public string Heading => Stored?.Name ?? "New authentication";
     /// <summary>The tool that manages the authentication (Mattiverse): a change by hand may be overwritten.</summary>
-    public string? ManagedBy { get; private set; }
+    public ManagedByModel Managed => new(Stored?.ManagedBy, "authentication");
+    /// <summary>The routes that use it: while there is one it cannot be deleted.</summary>
+    public UsedBy UsedBy => new(_routes.All().Where(r => !IsNew && r.AuthenticationId == Id));
     /// <summary>The rows of the users table. A row without a hash is not saved yet: its password has to be typed (again).</summary>
     public List<BasicAuthUser> ExistingUsers { get; private set; } = new();
 
@@ -45,9 +51,9 @@ public partial class EditModel : PageModel
     {
         if (!IsNew)
         {
-            var a = _store.Authentications.FirstOrDefault(x => x.Id == Id);
-            if (a == null) return RedirectToPage("Index");
-            Name = a.Name; Type = a.Type; ExistingUsers = a.Users; ManagedBy = a.ManagedBy;
+            var a = Stored;
+            if (a == null) return Gone();
+            Name = a.Name; Type = a.Type; ExistingUsers = a.Users;
             BrandTitle = a.BrandTitle; BrandColor = a.BrandColor; BrandText = a.BrandText; BrandLogo = a.BrandLogo;
             BrandLogoLayout = string.IsNullOrWhiteSpace(a.BrandLogoLayout) ? "left" : a.BrandLogoLayout;
         }
@@ -56,9 +62,8 @@ public partial class EditModel : PageModel
 
     public async Task<IActionResult> OnPostAsync()
     {
-        var existing = IsNew ? null : _store.Authentications.FirstOrDefault(x => x.Id == Id);
-        if (!IsNew && existing == null) return RedirectToPage("Index");
-        ManagedBy = existing?.ManagedBy;
+        var existing = Stored;
+        if (!IsNew && existing == null) return Gone();
 
         // Both Basic Auth and Matcad keep their login accounts in Users. A blank password keeps the existing one.
         var previous = (existing?.Users ?? new()).ToDictionary(u => u.Username, u => u.PasswordHash, StringComparer.OrdinalIgnoreCase);
@@ -95,7 +100,7 @@ public partial class EditModel : PageModel
         _store.UpsertAuthentication(auth, User.GetUserId());
         var warning = SaveWarning(auth, skipped);
         if (warning != null) TempData["FlashWarn"] = warning;
-        await ApplyAndFlash($"Authentication '{auth.Name}' saved.");
+        await ApplyAndFlash($"Authentication {auth.Name} saved");
         return RedirectToPage("Index");
     }
 
@@ -108,15 +113,22 @@ public partial class EditModel : PageModel
             parts.Add(skipped.Count == 1
                 ? $"The new user '{skipped[0]}' has no password, so it was not saved."
                 : $"The new users {string.Join(", ", skipped.Select(s => $"'{s}'"))} have no password, so they were not saved.");
-        if (auth.Type == AuthType.BasicAuth && auth.Users.Count == 0)
-        {
-            var routes = _routes.All().Count(r => r.Enabled && r.AuthenticationId == auth.Id);
-            if (routes > 0)
-                parts.Add(routes == 1
-                    ? $"'{auth.Name}' has no users: the route that uses it answers 503 until it has one."
-                    : $"'{auth.Name}' has no users: the {routes} routes that use it answer 503 until it has one.");
-        }
+        if (ClosedBy(auth) is { } closed) parts.Add(closed);
         return parts.Count == 0 ? null : string.Join(" ", parts);
+    }
+
+    /// <summary>What is wrong with the authentication as it is saved: it has no users, so its routes answer 503. Null when nothing is.</summary>
+    public string? ClosedRoutes => Stored is { } saved ? ClosedBy(saved) : null;
+
+    private string? ClosedBy(AuthenticationConfig auth)
+    {
+        if (auth.Type != AuthType.BasicAuth || auth.Users.Count > 0) return null;
+        return _routes.All().Count(r => r.Enabled && r.AuthenticationId == auth.Id) switch
+        {
+            0 => null,
+            1 => $"'{auth.Name}' has no users: the route that uses it answers 503 until it has one.",
+            var routes => $"'{auth.Name}' has no users: the {routes} routes that use it answer 503 until it has one.",
+        };
     }
 
     /// <summary>The key of an error about the users table as a whole (a name listed twice).</summary>
@@ -165,23 +177,30 @@ public partial class EditModel : PageModel
     {
         if (Id is > 0)
         {
-            if (_routes.All().Any(r => r.AuthenticationId == Id))
+            if (UsedBy is { Any: true } used)
             {
-                TempData["FlashError"] = "Authentication is used by at least one route and cannot be deleted.";
+                TempData["FlashError"] = $"The authentication is used by {used.Names} and cannot be deleted.";
                 return RedirectToPage("Edit", new { id = Id });
             }
-            var name = _store.Authentications.FirstOrDefault(x => x.Id == Id)?.Name;
+            var name = Stored?.Name;
+            if (name == null) return Gone();
             _store.DeleteAuthentication(Id.Value);
-            await ApplyAndFlash($"Authentication '{name}' deleted.");
+            await ApplyAndFlash($"Authentication {name} deleted");
         }
+        return RedirectToPage("Index");
+    }
+
+    private IActionResult Gone()
+    {
+        TempData["FlashError"] = "This authentication no longer exists.";
         return RedirectToPage("Index");
     }
 
     private async Task ApplyAndFlash(string success)
     {
         var (ok, error) = await _caddy.ApplyAsync();
-        if (ok) TempData["Flash"] = success + " Caddy configuration updated.";
-        else TempData["FlashError"] = success + $" But the Caddy push failed: {error}";
+        if (ok) TempData["Flash"] = success + ".";
+        else TempData["FlashError"] = $"{success}, but Caddy did not take the configuration: {error}";
     }
 
     /// <summary>What the login page may put into the src of its logo: an http(s) address, a path, or an image this page embedded.</summary>

@@ -103,11 +103,12 @@ public sealed class FixConfigTests : IDisposable
         var store = Store(cfg);
         var caddy = new Recording { Bootstrap = true };
 
-        var (ok, error) = await Caddy(store, cfg, caddy).ApplyAsync();
+        var (ok, error, failure) = await Caddy(store, cfg, caddy).ApplyAsync();
         await Monitor(store, cfg, Caddy(store, cfg, caddy)).WatchCaddyAsync(CancellationToken.None);
 
         Assert.False(ok);
         Assert.Contains("routes.json could not be read", error);
+        Assert.Equal(CaddyApplyFailure.Other, failure); // neither unreachable nor refused: nothing was sent
         Assert.Contains("routes.json could not be read", store.ConfigFailureSummary());
         Assert.Equal(0, caddy.Loads);
     }

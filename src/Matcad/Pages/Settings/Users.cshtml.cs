@@ -1,6 +1,7 @@
 using Matcad.Auth;
 using Matcad.Controls;
 using Matcad.Data;
+using MatPlatform;
 using Matcad.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -11,7 +12,8 @@ namespace Matcad.Pages.Settings;
 public class UsersModel : PageModel
 {
     private readonly AuthService _auth;
-    public UsersModel(AuthService auth) => _auth = auth;
+    private readonly MatPlatformSettings _platform;
+    public UsersModel(AuthService auth, MatPlatformSettings platform) { _auth = auth; _platform = platform; }
 
     [BindProperty(SupportsGet = true)] public string? Q { get; set; }
     /// <summary>Filter: Admin or User.</summary>
@@ -27,6 +29,9 @@ public class UsersModel : PageModel
     /// <summary>How many administrators there are: the last one cannot be demoted or deleted.</summary>
     public int Admins { get; private set; }
 
+    /// <summary>Whether to say how each account signs in: without MatIdentity it is always the password. An account that is still linked keeps the column.</summary>
+    public bool ShowSignIn { get; private set; }
+
     /// <summary>The account of whoever looks at the list.</summary>
     public long? Me => User.GetUserId();
 
@@ -36,6 +41,7 @@ public class UsersModel : PageModel
     public async Task OnGetAsync()
     {
         var all = await _auth.ListUsers();
+        ShowSignIn = _platform.IdentityEnabled || all.Any(u => SignInOf(u).MatIdentity);
         Admins = all.Count(u => u.Role == UserRole.Admin);
         var items = all.AsEnumerable();
 
@@ -44,6 +50,7 @@ public class UsersModel : PageModel
                                      || (u.Email?.Contains(Q.Trim(), StringComparison.OrdinalIgnoreCase) ?? false));
         if (Enum.TryParse<UserRole>(Role, ignoreCase: true, out var role))
             items = items.Where(u => u.Role == role);
+        if (!ShowSignIn) Source = null; // a filter nobody could see or take back
         if (Source == "local") items = items.Where(u => SignInOf(u).Local);
         else if (Source == "matidentity") items = items.Where(u => SignInOf(u).MatIdentity);
 
@@ -54,6 +61,8 @@ public class UsersModel : PageModel
             : (descending ? items.OrderByDescending(u => u.Username, StringComparer.OrdinalIgnoreCase) : items.OrderBy(u => u.Username, StringComparer.OrdinalIgnoreCase));
         Items = items.ToList();
 
+        var byRole = new FilterField("role", "Role", [new("Admin", "Admin"), new("User", "User")], Role);
+        var bySource = new FilterField("source", "Sign-in", [new("local", "With a password"), new("matidentity", "Through MatIdentity")], Source);
         Toolbar = new ToolbarModel
         {
             Id = "users",
@@ -65,12 +74,8 @@ public class UsersModel : PageModel
             Noun = "users",
             Total = all.Count,
             Matching = Items.Count,
-            Filters =
-            [
-                new FilterField("role", "Role", [new("Admin", "Admin"), new("User", "User")], Role),
-                new FilterField("source", "Sign-in", [new("local", "With a password"), new("matidentity", "Through MatIdentity")], Source),
-            ],
-            SortOptions = [new("name", "User name"), new("created", "Created")],
+            Filters = ShowSignIn ? [byRole, bySource] : [byRole],
+            SortOptions = [new("name", "Username"), new("created", "Created")],
             DefaultSort = "name",
             Sort = sort,
             Descending = descending,

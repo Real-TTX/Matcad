@@ -1,10 +1,30 @@
 @page
 @model Matcad.Pages.Certificates.IndexModel
+@using Matcad.Services
 @{
     ViewData["Title"] = "Certificates";
-    ViewData["PageSub"] = "What Caddy serves for the active routes. It renews them on its own.";
     ViewData["Crumbs"] = Crumbs.Of(("Certificates", null));
     var tools = Model.Toolbar.SearchActive || Model.Toolbar.ActiveFilters > 0;
+    const int shownHosts = 3;
+
+    // Why Caddy could not get it the last time it tried: one sentence, when that was, and Caddy's own words for whoever has to look deeper.
+    void Reason(CertificateFailure failure, bool wildcard, string before = "")
+    {
+        <span>@before@CertificateText.Short(failure.Error, wildcard)</span>
+        <span class="mat-muted">Last try @Ui.LocalTime(failure.At.UtcDateTime, "ago")</span>
+        <details class="mat-collapse mc-cert-message">
+            <summary>Message from Caddy@(Ui.Icon("chevron-down", "mat-accordion__chev"))</summary>
+            <div class="mat-accordion__body"><div class="mat-code" data-mc-reason>@failure.Error</div></div>
+        </details>
+    }
+
+    // A host covers itself; a name breaks only after a dot (mc-hosts): never "example.c / om".
+    void Hosts(IEnumerable<string> hosts)
+    {
+        <ul class="mc-list mc-hosts">
+            @foreach (var h in hosts) { <li class="mat-mono">@HostText.Breakable(h)</li> }
+        </ul>
+    }
 }
 
 <div class="mat-list">
@@ -14,19 +34,13 @@
     {
         if (tools)
         {
-            <div class="mat-empty">
-                <span class="mat-empty__icon">@Ui.Icon("search")</span>
-                <div class="mat-empty__title">Nothing matches</div>
-                <p>Change the search or the filter, or reset them.</p>
-                <a class="mat-btn mat-btn--primary" asp-page="Index">@Ui.Icon("refresh")<span>Reset the tools</span></a>
-            </div>
+            <partial name="_NothingMatches" model="Model.Toolbar" />
         }
         else
         {
             <div class="mat-empty mat-empty--first">
                 <span class="mat-empty__icon">@Ui.Icon("shield")</span>
                 <div class="mat-empty__title">No certificates yet</div>
-                <p>An active route with a public host name gets one.</p>
                 <a class="mat-btn mat-btn--primary" asp-page="/Routes/Edit">@Ui.Icon("plus")<span>New route</span></a>
             </div>
         }
@@ -39,7 +53,7 @@
                 <thead>
                     <tr>
                         <th scope="col">Certificate</th>
-                        <th scope="col">State</th>
+                        <th scope="col">Status</th>
                         <th scope="col">Expires</th>
                         <th scope="col" class="mat-hide-sm">Challenge</th>
                         <th scope="col" class="mat-hide-sm">Covers</th>
@@ -51,11 +65,12 @@
                         <tr>
                             <td data-label="Certificate" class="mat-table__primary">
                                 <div class="mat-table__name mat-row">
-                                    <span class="mat-mono mc-wrap">@HostText.Breakable(r.Subject)</span>
+                                    @if (Model.RouteOf(r) is { } route) { <a class="mat-mono mc-wrap" asp-page="/Routes/Edit" asp-route-id="@route">@HostText.Breakable(r.Subject)</a> }
+                                    else { <span class="mat-mono mc-wrap">@HostText.Breakable(r.Subject)</span> }
                                     @if (r.Wildcard) { <span class="mat-tag">Wildcard</span> }
                                 </div>
                             </td>
-                            <td data-label="State">
+                            <td data-label="Status">
                                 @switch (r.Tone)
                                 {
                                     case "ok" or "warn" when r.Failure is { } renewal:
@@ -63,48 +78,46 @@
                                         <div class="mc-cert-state">
                                             @if (r.Tone == "ok") { <span class="mat-pill mat-pill--ok">Valid</span> }
                                             else { <span class="mat-pill mat-pill--warn">Expires soon</span> }
-                                            <span class="mat-muted mat-text-break" data-mc-reason>Last try failed: @renewal.Error</span>
+                                            @{ Reason(renewal, r.Wildcard, "The renewal failed. "); }
                                         </div>
                                         break;
                                     case "ok": <span class="mat-pill mat-pill--ok">Valid</span> break;
                                     case "warn": <span class="mat-pill mat-pill--warn">Expires soon</span> break;
                                     case "error":
-                                        @* A word in the pill; what went wrong stands beside it, in full (TABLE-03): why Caddy could not get it when its
-                                           TLS log says so, else what the check saw. *@
+                                        @* A word in the pill; what went wrong stands under it (TABLE-03): why Caddy could not get it when its TLS log
+                                           says so, else what the check saw. *@
                                         <div class="mc-cert-state">
                                             <span class="mat-pill mat-pill--error">Failed</span>
-                                            @if (r.Failure is { } failure)
-                                            {
-                                                <span class="mat-text-danger mat-text-break" data-mc-reason>@failure.Error</span>
-                                                <span class="mat-muted">Caddy tried @Ui.LocalTime(failure.At.UtcDateTime, "short")@(r.Check?.Error is { } seen ? $"; the check saw: {seen}" : "")</span>
-                                            }
-                                            else
-                                            {
-                                                <span class="mat-text-danger mat-text-break">@r.Check!.Error</span>
-                                            }
+                                            @if (r.Failure is { } failure) { Reason(failure, r.Wildcard); }
+                                            else { <span>@CertificateText.Short(r.Check!.Error!, r.Wildcard)</span> }
                                         </div>
                                         break;
                                     default: <span class="mat-pill">Not checked yet</span> break;
                                 }
                             </td>
-                            <td data-label="Expires" class="mat-table__keep-label">
+                            <td data-label="Expires" class="@(r.Check?.NotAfter == null ? "mat-hide-sm" : "mat-table__keep-label mat-nowrap")">
                                 @if (r.Check?.NotAfter is { } end)
                                 {
                                     @Ui.LocalTime(end.UtcDateTime, "date")
                                     <span class="mat-muted">(@(r.DaysLeft == 1 ? "1 day" : $"{r.DaysLeft} days"))</span>
                                 }
-                                else { <span class="mat-muted">-</span> }
+                                else { @Ui.None }
                             </td>
-                            <td data-label="Challenge" class="mat-hide-sm">@(r.Wildcard ? $"DNS ({r.Provider})" : "HTTP")</td>
+                            <td data-label="Challenge" class="mat-hide-sm">
+                                @if (!r.Wildcard) { <text>HTTP</text> }
+                                else if (Model.ProviderOf(r) is not { } provider) { <text>DNS </text><span class="mat-muted">(no provider)</span> }
+                                else if (Model.IsAdmin) { <text>DNS (</text><a asp-page="/Providers/Edit" asp-route-id="@provider.Id">@provider.Name</a><text>)</text> }
+                                else { <text>DNS (@provider.Name)</text> }
+                            </td>
                             <td data-label="Covers" class="mat-hide-sm">
-                                @if (!r.Wildcard) { <span class="mat-muted">this host</span> }
-                                else if (r.Covers.Count == 0) { <span class="mat-muted">no subdomain routes yet</span> }
-                                else
+                                @if (r.Covers.Count == 0) { @Ui.None }
+                                else { Hosts(r.Covers.Take(shownHosts)); }
+                                @if (r.Covers.Count > shownHosts)
                                 {
-                                    @* A name breaks only after a dot, and the column keeps room for one (mc-hosts): never "example.c / om". *@
-                                    <ul class="mc-list mc-hosts">
-                                        @foreach (var h in r.Covers) { <li class="mat-mono">@HostText.Breakable(h)</li> }
-                                    </ul>
+                                    <details class="mat-collapse mc-hosts__more">
+                                        <summary>+@(r.Covers.Count - shownHosts) more@(Ui.Icon("chevron-down", "mat-accordion__chev"))</summary>
+                                        <div class="mat-accordion__body">@{ Hosts(r.Covers.Skip(shownHosts)); }</div>
+                                    </details>
                                 }
                             </td>
                         </tr>
@@ -125,14 +138,13 @@
         {
             <button type="submit" class="mat-btn mat-btn--primary">@Ui.Icon("refresh")<span>Check now</span></button>
             <span class="mat-muted" role="status">
-                @if (Model.CheckedAt is { } at && Model.UncheckedCount > 0)
+                @if (Model.CheckedAt is { } at)
                 {
+                    <text>Last check </text>@Ui.LocalTime(at.UtcDateTime, "ago")
                     @* Rows planned after the last check say "Not checked yet": the time of that check is not theirs. *@
-                    var n = Model.UncheckedCount;
-                    <text>Last checked </text>@Ui.LocalTime(at.UtcDateTime, "short")<text>; @(n == 1 ? "1 certificate is" : $"{n} certificates are") not part of that check yet. Check now includes @(n == 1 ? "it" : "them"), else Caddy is asked again within six hours.</text>
+                    if (Model.UncheckedCount is > 0 and var n) { <text>, @(n == 1 ? "1 certificate" : $"{n} certificates") not included</text> }
                 }
-                else if (Model.CheckedAt is { } at2) { <text>Last checked </text>@Ui.LocalTime(at2.UtcDateTime, "short")<text>. Caddy is asked again every six hours.</text> }
-                else { <text>Not checked yet.</text> }
+                else { <text>Not checked yet</text> }
             </span>
         }
     </form>

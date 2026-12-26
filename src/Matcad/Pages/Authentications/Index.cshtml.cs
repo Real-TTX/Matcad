@@ -1,5 +1,6 @@
 using Matcad.Config;
 using Matcad.Controls;
+using Matcad.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -8,7 +9,8 @@ namespace Matcad.Pages.Authentications;
 public class IndexModel : PageModel
 {
     private readonly ConfigStore _store;
-    public IndexModel(ConfigStore store) => _store = store;
+    private readonly RouteProvider _routes;
+    public IndexModel(ConfigStore store, RouteProvider routes) { _store = store; _routes = routes; }
 
     [BindProperty(SupportsGet = true)] public string? Q { get; set; }
     [BindProperty(SupportsGet = true)] public string? Type { get; set; }
@@ -19,10 +21,16 @@ public class IndexModel : PageModel
     public ToolbarModel Toolbar { get; private set; } = null!;
     public IReadOnlyList<AuthenticationConfig> Items { get; private set; } = [];
 
-    public int RouteCount(AuthenticationConfig a) => _store.Routes.Count(r => r.AuthenticationId == a.Id);
+    private List<RouteConfig> _all = [];
+    public UsedBy UsedBy(AuthenticationConfig a) => new(_all.Where(r => r.AuthenticationId == a.Id));
+
+    /// <summary>The active routes that answer 503 because this Basic Auth has no user (fail closed, <see cref="FailClosed"/>).</summary>
+    public int ClosedRoutes(AuthenticationConfig a, UsedBy used) =>
+        a is { Type: AuthType.BasicAuth, Users.Count: 0 } ? used.Routes.Count(r => r.Enabled) : 0;
 
     public void OnGet()
     {
+        _all = _routes.All();
         var items = _store.Authentications.AsEnumerable();
 
         if (!string.IsNullOrWhiteSpace(Q))

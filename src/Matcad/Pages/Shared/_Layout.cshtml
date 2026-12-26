@@ -2,12 +2,16 @@
 @inject Matcad.Config.ConfigStore ConfigStore
 @inject Matcad.Services.ProxyMonitor ProxyMonitor
 @inject Matcad.Services.CaddyService CaddyService
+@inject Matcad.Services.RouteProvider RouteProvider
+@inject Matcad.Services.GeoIpDatabase GeoIp
+@inject Matcad.Services.CertificateFailures CertificateFailures
 @{
-    // A page fills these in: Title, PageSub (one line under the title), Crumbs (the breadcrumb below the app name, see Crumbs.Of) and Width ("narrow" for a form).
+    // A page fills these in: Title, Crumbs (the breadcrumb below the app name, see Crumbs.Of), Width ("narrow" for a form) and, only for something the
+    // page does not show itself, PageSub (one line under the title).
     var isAdmin = User.IsInRole("Admin");
     var page = ViewContext.RouteData.Values["page"]?.ToString() ?? "";
     var name = User.Identity?.Name ?? "";
-    var role = isAdmin ? "Administrator" : "User";
+    var role = isAdmin ? "Admin" : "User";
 
     var title = ViewData["Title"] as string;
     var sub = ViewData["PageSub"] as string;
@@ -25,18 +29,21 @@
         _ => Under(item),
     };
 
-    // A badge says how many need a look (SHELL-14); the words after the number are for a screen reader.
-    void Item(string folder, string href, string icon, string text, int badge = 0, string badgeText = "")
+    // A badge says how many need a look (SHELL-14), red when something is broken; the words after the number are for a screen reader.
+    void Item(string folder, string href, string icon, string text, NavBadge? badge = null)
     {
         var current = IsCurrent(folder);
-        <li><a class="mat-nav__item @(current ? "is-active" : "")" href="@href" aria-current="@(current ? "page" : null)">@Ui.Icon(icon)<span>@text</span>@if (badge > 0)
+        <li><a class="mat-nav__item @(current ? "is-active" : "")" href="@href" aria-current="@(current ? "page" : null)">@Ui.Icon(icon)<span>@text</span>@if (badge is { Count: > 0 })
             {
-                <span class="mat-nav__badge mat-nav__badge--warn">@badge<span class="mat-sr-only"> @badgeText</span></span>
+                <span class="mat-nav__badge mat-nav__badge--@badge.Tone">@badge.Count<span class="mat-sr-only"> @badge.Text</span></span>
             }</a></li>
     }
 
-    // Only what the monitor keeps in memory: the frame of every page asks no database and never Caddy.
-    var certificateBadge = ShellStatus.CertificatesNeedingAttention(ProxyMonitor, DateTimeOffset.Now);
+    // Only what is in memory: the frame of every page asks no database and never Caddy.
+    var routes = RouteProvider.All();
+    var certificateBadge = ShellStatus.Certificates(Matcad.Pages.Certificates.IndexModel.RowsOf(
+        Matcad.Config.CertificatePlanner.Plan(routes, ConfigStore.Providers), ProxyMonitor.CheckOf, CertificateFailures.OfCertificate));
+    var closedBadge = ShellStatus.ClosedRoutes(routes, FailClosed.For(ConfigStore, GeoIp));
     var caddy = ShellStatus.Caddy(ProxyMonitor, CaddyService);
 
     // The flash of a redirect after a POST (SHELL-12): "done" is a toast, something to read is an alert at the top of the content.
@@ -67,18 +74,17 @@
             <nav class="mat-nav__scroll" aria-label="Main">
                 <ul class="mat-nav__list">
                     <li><a class="mat-nav__item mat-nav__item--primary" href="/Routes/Edit">@Ui.Icon("plus")<span>New route</span></a></li>
-                    <li class="mat-nav__group" role="presentation">Overview</li>
                     @{ Item("/Index", "/", "dashboard", "Dashboard"); }
                     @{ Item("/Statistics", "/Statistics", "bar-chart", "Statistics"); }
                     @{ Item("/Logs", "/Logs", "activity", "Live log"); }
                     <li class="mat-nav__group" role="presentation">Proxy</li>
-                    @{ Item("/Routes", "/Routes", "route", "Routes"); }
+                    @{ Item("/Routes", "/Routes", "route", "Routes", closedBadge); }
                     @{ Item("/Authentications", "/Authentications", "lock", "Authentications"); }
-                    @{ Item("/Certificates", "/Certificates", "shield", "Certificates", certificateBadge, certificateBadge == 1 ? "expires soon or failed" : "expire soon or failed"); }
+                    @{ Item("/Certificates", "/Certificates", "shield", "Certificates", certificateBadge); }
                     @if (isAdmin)
                     {
                         Item("/Providers", "/Providers", "cloud", "DNS providers");
-                        <li class="mat-nav__group" role="presentation">System</li>
+                        <li class="mat-nav__group" role="presentation">Administration</li>
                         Item("/Settings", "/Settings", "settings", "Settings");
                         Item("/Settings/Users", "/Settings/Users", "users", "Users");
                         Item("/Settings/Connections", "/Settings/Connections", "plug", "Connections");
@@ -176,7 +182,8 @@
 
                 <div class="mat-page__head">
                     <div class="mat-page__title">
-                        <h1>@title</h1>
+                        @* The name of an object can be a host longer than a phone: it breaks after a dot. *@
+                        <h1>@HostText.Breakable(title)</h1>
                         @if (!string.IsNullOrEmpty(sub))
                         {
                             <p class="mat-page__sub">@sub</p>
@@ -194,7 +201,7 @@
             <span class="mat-avatar" aria-hidden="true">@Ui.Initials(name)</span>
             <div><strong>@name</strong><small>@role</small></div>
         </div>
-        <a class="mat-menu__item" role="menuitem" href="/Account/Profile">@Ui.Icon("user")<span>Show account</span></a>
+        <a class="mat-menu__item" role="menuitem" href="/Account/Profile">@Ui.Icon("user")<span>Account</span></a>
         <div class="mat-menu__sep" role="separator"></div>
         <form method="post" asp-page="/Logout">
             <button type="submit" class="mat-menu__item" role="menuitem">@Ui.Icon("logout")<span>Sign out</span></button>

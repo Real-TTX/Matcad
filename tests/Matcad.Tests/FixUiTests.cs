@@ -117,24 +117,24 @@ public sealed class FixUiPageTests(QuietFactory factory) : IClassFixture<QuietFa
         var (_, dashboard) = await browser.GetAsync("/");
         var (_, certificates) = await browser.GetAsync("/Certificates");
 
-        Assert.Equal("2 not checked yet", StatDelta(dashboard, "/Certificates"));
-        Assert.Contains("2 certificates are not part of that check yet", certificates);
-        Assert.DoesNotContain("Caddy is asked again every six hours", certificates);
+        Assert.Equal("2 of 2", StatDelta(dashboard, "/Certificates"));
+        Assert.Contains(", 2 certificates not included", certificates);
 
         // One of them is in the check now.
         site.MonitorSaw([new CertificateCheck("one.tile.example", DateTimeOffset.Now.AddDays(60), null)], DateTimeOffset.Now);
         (_, dashboard) = await browser.GetAsync("/");
         (_, certificates) = await browser.GetAsync("/Certificates");
-        Assert.Equal("1 not checked yet", StatDelta(dashboard, "/Certificates"));
-        Assert.Contains("1 certificate is not part of that check yet", certificates);
+        Assert.Equal("1 of 2", StatDelta(dashboard, "/Certificates"));
+        Assert.Contains(", 1 certificate not included", certificates);
 
         // Both: the next end, and the time of the check is theirs.
         site.MonitorSaw([new CertificateCheck("one.tile.example", DateTimeOffset.Now.AddDays(60), null),
             new CertificateCheck("two.tile.example", DateTimeOffset.Now.AddDays(40), null)], DateTimeOffset.Now);
         (_, dashboard) = await browser.GetAsync("/");
         (_, certificates) = await browser.GetAsync("/Certificates");
-        Assert.StartsWith("the next expires in 3", StatDelta(dashboard, "/Certificates"));
-        Assert.Contains("Caddy is asked again every six hours", certificates);
+        Assert.StartsWith("next expires in 3", StatDelta(dashboard, "/Certificates"));
+        Assert.Contains("Last check <time data-local=\"ago\"", certificates);
+        Assert.DoesNotContain("not included", certificates);
     }
 
     [Fact]
@@ -143,14 +143,17 @@ public sealed class FixUiPageTests(QuietFactory factory) : IClassFixture<QuietFa
         ProxyStatus Status(int certificates, bool checkedAtAll, int errors = 0) =>
             new(certificates, 0, null, certificates, null, errors, checkedAtAll, 0, true, null);
 
-        Assert.Equal("no HTTPS route yet", Pages.IndexModel.CertificateDelta(Status(0, true), null, 0));
-        Assert.Equal("not checked yet", Pages.IndexModel.CertificateDelta(Status(3, false), null, 3));
-        Assert.Equal("3 not checked yet", Pages.IndexModel.CertificateDelta(Status(3, true), null, 3));
-        Assert.Equal("1 with a problem", Pages.IndexModel.CertificateDelta(Status(3, true, errors: 1), 40, 1));
-        Assert.Equal("the next expires in 5 days", Pages.IndexModel.CertificateDelta(Status(3, true), 5, 1)); // soon wins over unchecked
-        Assert.Equal("1 not checked yet", Pages.IndexModel.CertificateDelta(Status(3, true), 40, 1));
-        Assert.Equal("the next expires in 40 days", Pages.IndexModel.CertificateDelta(Status(3, true), 40, 0));
-        Assert.Equal("not checked yet", Pages.IndexModel.CertificateDelta(Status(3, true), null, 0)); // the old "checked"
+        Assert.Equal(("None", "no HTTPS route yet", ""), Pages.IndexModel.CertificateFigure(Status(0, true), null, 0));
+        Assert.Equal(("Not checked yet", "3 of 3", ""), Pages.IndexModel.CertificateFigure(Status(3, false), null, 3));
+        Assert.Equal(("Not checked yet", "3 of 3", ""), Pages.IndexModel.CertificateFigure(Status(3, true), null, 3));
+        Assert.Equal(("1 failed", "of 3", "danger"), Pages.IndexModel.CertificateFigure(Status(3, true, errors: 1), 40, 1));
+        Assert.Equal(("Expires soon", "the first in 5 days", "warning"), Pages.IndexModel.CertificateFigure(Status(3, true), 5, 1)); // soon wins over unchecked
+        Assert.Equal(("Not checked yet", "1 of 3", ""), Pages.IndexModel.CertificateFigure(Status(3, true), 40, 1));
+        Assert.Equal(("All valid", "next expires in 40 days", ""), Pages.IndexModel.CertificateFigure(Status(3, true), 40, 0));
+        Assert.Equal(("Not checked yet", "3 of 3", ""), Pages.IndexModel.CertificateFigure(Status(3, true), null, 0)); // never just "checked"
+        // A failure Caddy's log knows counts before the first check too.
+        Assert.Equal(("1 failed", "of 3", "danger"), Pages.IndexModel.CertificateFigure(
+            Status(3, false) with { CertificateProblems = [new CertificateProblem("a.example", "HTTP challenge: refused", false)] }, null, 3));
     }
 
     [Fact]
@@ -290,15 +293,16 @@ public sealed class FixUiPageTests(QuietFactory factory) : IClassFixture<QuietFa
         var openRow = Regex.Match(list, "(?s)<tr class=\"mat-group__item[^\"]*\">(?:(?!</tr>).)*open\\.example(?:(?!</tr>).)*</tr>").Value;
         Assert.Contains("<span class=\"mat-pill mat-pill--ok\">Active</span>", openRow);
         var offRow = Regex.Match(list, "(?s)<tr class=\"mat-group__item[^\"]*\">(?:(?!</tr>).)*off\\.example(?:(?!</tr>).)*</tr>").Value;
-        Assert.Contains("<span class=\"mat-pill\">Inactive</span>", offRow); // not served at all: no 503
+        Assert.Contains("<span class=\"mat-pill\">Disabled</span>", offRow); // not served at all: no 503
 
         Assert.Contains("closed.example", filtered);
         Assert.DoesNotContain("open.example", filtered);
         Assert.Contains("<option value=\"closed\" selected=\"selected\">Answers 503</option>", filtered);
 
         Assert.Contains("closed.example answers 503", dashboard);
-        Assert.Contains("href=\"/Routes?status=closed\"", dashboard);
-        Assert.DoesNotContain("All good", dashboard);
+        var closedId = site.Store.Routes.Single(r => r.Host == "closed.example").Id;
+        Assert.Contains($"href=\"/Routes/Edit?id={closedId}\"", dashboard); // one route: to where it is repaired
+        Assert.DoesNotContain("Nothing needs your attention", dashboard);
     }
 
     [Fact]

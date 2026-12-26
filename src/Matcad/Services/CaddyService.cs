@@ -77,15 +77,16 @@ public class CaddyService
     /// <summary>The outcome of the last push of the config (null = none yet since the start), for the platform status.</summary>
     public CaddyApplyResult? LastApply { get; private set; }
 
-    /// <summary>Regenerates and pushes the config. Returns (success, error?).</summary>
-    public async Task<(bool Ok, string? Error)> ApplyAsync(CancellationToken ct = default)
+    /// <summary>Regenerates and pushes the config. The answer is the outcome of this very call; <see cref="LastApply"/> can be that of another push
+    /// (one that finished in between, or an older one when this call sent nothing).</summary>
+    public async Task<CaddyPush> ApplyAsync(CancellationToken ct = default)
     {
         // A config file that could not be read loaded as empty: pushing that would take its routes (or settings) off the proxy. A failed
         // sequences.json (id counters, not part of the config) does not stop the push.
         if (_store.ConfigFailureSummary() is { } failed)
         {
             _log.LogWarning("Not pushing to Caddy: {Reason}", failed);
-            return (false, failed);
+            return new(false, failed, CaddyApplyFailure.Other);
         }
 
         // One push at a time, each built when it is its turn: two quick changes cannot reach Caddy in reverse order
@@ -94,7 +95,7 @@ public class CaddyService
         try
         {
             var result = await PushAsync(ct);
-            LastApply = new CaddyApplyResult(DateTimeOffset.Now, result.Ok, result.Error);
+            LastApply = new CaddyApplyResult(DateTimeOffset.Now, result.Ok, result.Error, result.Failure);
             return result;
         }
         finally
@@ -107,29 +108,31 @@ public class CaddyService
     public async Task<bool> IsReachableAsync(CancellationToken ct = default) => (await ProbeAsync(ct)).Reachable;
 
     // Called under _pushLock only.
-    private async Task<(bool Ok, string? Error)> PushAsync(CancellationToken ct)
+    private async Task<CaddyPush> PushAsync(CancellationToken ct)
     {
         // Every push tries the country rules again, so a fixed setup (the module in the image, the file visible to Caddy) recovers by itself.
         _geo?.ClearRefusal();
-        var (ok, error, usedGeo) = await PostAsync(ct);
+        var (ok, error, failure, usedGeo) = await PostAsync(ct);
         // Caddy refuses the WHOLE config when its country matcher cannot load (an older matcad-caddy image without the module, or a file it
         // cannot open). Then the routes with a country rule answer 503 instead, and every other change still reaches Caddy.
-        if (ok || _geo == null || !usedGeo || error?.Contains(GeoMatcher, StringComparison.Ordinal) != true) return (ok, error);
+        if (ok || _geo == null || !usedGeo || error?.Contains(GeoMatcher, StringComparison.Ordinal) != true) return new(ok, error, failure);
         _geo.MarkRefusedByCaddy(error);
         _log.LogWarning("Caddy refused the country rules; the routes that have one answer 503 until it takes them.");
-        (ok, error, _) = await PostAsync(ct);
-        return (ok, error);
+        (ok, error, failure, _) = await PostAsync(ct);
+        return new(ok, error, failure);
     }
 
     private const string GeoMatcher = "maxmind_geolocation";
 
     /// <summary>One POST /load of the config as it is built now; UsedGeo: the config had the country matcher in it.</summary>
-    private async Task<(bool Ok, string? Error, bool UsedGeo)> PostAsync(CancellationToken ct)
+    private async Task<(bool Ok, string? Error, CaddyApplyFailure Failure, bool UsedGeo)> PostAsync(CancellationToken ct)
     {
         var usedGeo = false;
+        var built = false;
         try
         {
             var json = BuildJson();
+            built = true;
             usedGeo = json.Contains($"\"{GeoMatcher}\"", StringComparison.Ordinal);
             var client = _http.CreateClient();
             client.Timeout = TimeSpan.FromSeconds(15);
@@ -138,16 +141,16 @@ public class CaddyService
             if (resp.IsSuccessStatusCode)
             {
                 _log.LogInformation("Pushed config to Caddy ({Routes} routes).", _store.Routes.Count);
-                return (true, null, usedGeo);
+                return (true, null, CaddyApplyFailure.None, usedGeo);
             }
             var body = await resp.Content.ReadAsStringAsync(ct);
             _log.LogError("Caddy rejected config ({Status}): {Body}", resp.StatusCode, body);
-            return (false, $"{(int)resp.StatusCode}: {body}", usedGeo);
+            return (false, $"{(int)resp.StatusCode}: {body}", CaddyApplyFailure.Refused, usedGeo);
         }
         catch (Exception ex)
         {
             _log.LogError(ex, "Failed to reach Caddy admin API at {Url}", AdminUrl);
-            return (false, ex.Message, usedGeo);
+            return (false, ex.Message, built ? CaddyApplyFailure.Unreachable : CaddyApplyFailure.Other, usedGeo);
         }
     }
 
@@ -202,8 +205,18 @@ public class CaddyService
     }
 }
 
+/// <summary>The outcome of one <see cref="CaddyService.ApplyAsync"/>; most callers only take <c>var (ok, error)</c>.</summary>
+public readonly record struct CaddyPush(bool Ok, string? Error, CaddyApplyFailure Failure)
+{
+    public void Deconstruct(out bool ok, out string? error) => (ok, error) = (Ok, Error);
+}
+
 /// <summary>When Matcad last pushed its config to Caddy and whether Caddy took it.</summary>
-public sealed record CaddyApplyResult(DateTimeOffset At, bool Ok, string? Error);
+public sealed record CaddyApplyResult(DateTimeOffset At, bool Ok, string? Error, CaddyApplyFailure Failure = CaddyApplyFailure.None);
+
+/// <summary>Why a push failed: Caddy did not answer, Caddy answered with a refusal, or nothing was sent (a config file that could not be read,
+/// a config that could not be built).</summary>
+public enum CaddyApplyFailure { None, Unreachable, Refused, Other }
 
 /// <summary>What one look at Caddy's admin API found: whether it answers, and whether it runs a config other than Matcad's (it needs the config again).</summary>
 public sealed record CaddyProbe(bool Reachable, bool RunsBootstrapConfig);

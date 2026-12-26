@@ -1,9 +1,11 @@
 @page
 @model Matcad.Pages.Authentications.EditModel
 @{
-    ViewData["Title"] = Model.IsNew ? "New authentication" : "Edit authentication";
-    ViewData["PageSub"] = "Who may open the routes that use it, and how the login page looks.";
-    ViewData["Crumbs"] = Crumbs.Of(("Authentications", "/Authentications"), (Model.IsNew ? "New authentication" : "Edit authentication", null));
+    ViewData["Title"] = Model.Heading;
+    ViewData["Crumbs"] = Crumbs.Of(("Authentications", "/Authentications"), (Model.Heading, null));
+    var used = Model.UsedBy;
+    // Without a user there is an empty row to fill in (a row that stays empty is not saved).
+    var users = Model.ExistingUsers.Count > 0 ? Model.ExistingUsers : [new BasicAuthUser()];
 
     // The logo: none (the Matcad logo), an address, or an image that was uploaded (kept as a data address in a hidden field).
     var logo = Model.BrandLogo?.Trim() ?? "";
@@ -24,18 +26,16 @@
         (nameof(Model.BrandColor), "BrandColor", "Accent colour"), (nameof(Model.BrandLogo), "BrandLogo", "Logo address"), (nameof(Model.LogoFile), "LogoFile", "Logo image"));
 }
 
-<form method="post" enctype="multipart/form-data" class="mat-form" novalidate>
+<form method="post" enctype="multipart/form-data" class="mat-form" novalidate data-mc-guard="@(Model.Request.Method == "POST" ? "unsaved" : "")">
     <input type="hidden" asp-for="Id" />
 
     <partial name="_ErrorSummary" model="errors" />
 
-    @if (!string.IsNullOrWhiteSpace(Model.ManagedBy))
+    @if (Model.ClosedRoutes is { } closedRoutes)
     {
-        <div class="mat-alert mat-alert--info" role="note">
-            @Ui.Icon("info")
-            <div class="mat-alert__body">@Ui.ManagedBy(Model.ManagedBy) <span>Another tool keeps this authentication: what you change here may be overwritten.</span></div>
-        </div>
+        <div class="mat-alert mat-alert--danger" role="alert">@Ui.Icon("x-circle")<div class="mat-alert__body">@closedRoutes</div></div>
     }
+    <partial name="_ManagedBy" model="Model.Managed" />
 
     <section class="mat-card" aria-labelledby="auth-title">
         <div class="mat-card__head">@Ui.Icon("lock")<h2 class="mat-card__title" id="auth-title">Authentication</h2></div>
@@ -59,22 +59,26 @@
     <section class="mat-card" aria-labelledby="auth-users-title">
         <div class="mat-card__head">@Ui.Icon("users")<h2 class="mat-card__title" id="auth-users-title">Users</h2></div>
         <div class="mat-card__body mat-stack">
-            <p class="mat-muted">The accounts that may sign in. Leave a password empty to keep it. Without a user nobody gets in.</p>
+            @if (Model.ClosedRoutes == null)
+            {
+                <p class="mat-muted">Without a user nobody gets in.</p>
+            }
             @* Not is-invalid: that would mark every field of the table; the line under it and the summary name the user. *@
             <div class="mat-field">
                 <div class="mat-table-wrap">
-                    <table class="mat-table" id="basic-users" aria-describedby="basic-users-err">
+                    <table class="mat-table mat-anchor" id="basic-users" aria-describedby="basic-users-err">
                         <caption class="mat-sr-only">Users of this authentication</caption>
                         <thead><tr><th scope="col">Username</th><th scope="col">Password</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
                         <tbody>
-                            @for (var i = 0; i < Model.ExistingUsers.Count; i++)
+                            @for (var i = 0; i < users.Count; i++)
                             {
-                                var u = Model.ExistingUsers[i];
+                                var u = users[i];
                                 var saved = !string.IsNullOrEmpty(u.PasswordHash);
+                                var named = !string.IsNullOrEmpty(u.Username);
                                 <tr>
                                     <td data-label="Username"><input name="Usernames" id="user-name-@i" value="@u.Username" class="mat-input" aria-label="Username" autocapitalize="none" autocomplete="off" spellcheck="false" aria-invalid="@(usersError != null && duplicates.Contains(u.Username) ? "true" : null)" aria-describedby="@(usersError != null ? "basic-users-err" : null)" /></td>
-                                    <td data-label="Password"><input name="Passwords" id="user-password-@i" type="password" class="mat-input" placeholder="@(saved ? "Unchanged" : "Type the password")" aria-label="Password of @u.Username" autocomplete="new-password" /></td>
-                                    <td class="mat-table__cell-actions"><div class="mat-table__actions"><button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-remove-row aria-label="Remove the user @u.Username" data-tip="Remove">@Ui.Icon("trash")</button></div></td>
+                                    <td data-label="Password"><input name="Passwords" id="user-password-@i" type="password" class="mat-input" placeholder="@(saved ? "Unchanged" : named ? "Type the password" : null)" aria-label="@(named ? $"Password of {u.Username}" : "Password")" autocomplete="new-password" /></td>
+                                    <td class="mat-table__cell-actions"><div class="mat-table__actions"><button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-remove-row aria-label="@(named ? $"Remove the user {u.Username}" : "Remove the user")" data-tip="Remove">@Ui.Icon("trash")</button></div></td>
                                 </tr>
                             }
                         </tbody>
@@ -99,18 +103,17 @@
         <div class="mat-card__head">@Ui.Icon("login")<h2 class="mat-card__title" id="auth-login-title">Login page</h2></div>
         <div class="mat-card__body mat-stack">
             <p class="mat-muted">
-                Visitors without a login see this page and then return to where they were.
                 @* The settings are an administrator's: a user gets the words, not a link that is refused. *@
-                @if (User.IsInRole("Admin")) {<text>Where it is shown is set under <a asp-page="/Settings/Index">Settings</a>.</text>}
-                else {<text>Where it is shown is set by an administrator under Settings.</text>}
+                @if (User.IsInRole("Admin")) {<text>Where this page is shown is set under <a asp-page="/Settings/Index">Settings</a>.</text>}
+                else {<text>Where this page is shown is set by an administrator under Settings.</text>}
             </p>
             <div class="mat-cols">
                 <div class="mat-col-12 mat-col-lg-7">
                     <div class="mat-stack">
-                        <mat-field label="Title" asp-for="BrandTitle" hint="Empty shows Matcad.">
+                        <mat-field label="Title" asp-for="BrandTitle" hint="Empty shows the address of the site.">
                             <input asp-for="BrandTitle" class="mat-input" data-preview="title" />
                         </mat-field>
-                        <mat-field label="Welcome text" asp-for="BrandText" hint="Empty shows “Protected area - please sign in”.">
+                        <mat-field label="Welcome text" asp-for="BrandText" hint="Empty shows “Please sign in to continue.”">
                             <input asp-for="BrandText" class="mat-input" data-preview="text" />
                         </mat-field>
                         <mat-field label="Accent colour" asp-for="BrandColor" hint="Empty keeps the colour of Matcad.">
@@ -170,9 +173,9 @@
                                     <div class="mc-brand @(Model.BrandLogoLayout == "top" ? "mc-brand--top" : "")" id="preview-brand">
                                         <img class="mc-brand__img" id="preview-logo" alt="" src="@(logoMissing ? null : previewLogo)" hidden="@logoMissing" />
                                         <span id="preview-logo-fallback" hidden="@(!logoMissing)">@Ui.Logo("lg")</span>
-                                        <h3 id="preview-title">@(string.IsNullOrWhiteSpace(Model.BrandTitle) ? "Matcad" : Model.BrandTitle)</h3>
+                                        <h3 id="preview-title">@(string.IsNullOrWhiteSpace(Model.BrandTitle) ? "app.example.com" : Model.BrandTitle)</h3>
                                     </div>
-                                    <p class="mat-muted" id="preview-text">@(string.IsNullOrWhiteSpace(Model.BrandText) ? "Protected area - please sign in" : Model.BrandText)</p>
+                                    <p class="mat-muted" id="preview-text">@(string.IsNullOrWhiteSpace(Model.BrandText) ? "Please sign in to continue." : Model.BrandText)</p>
                                 </div>
                                 <div class="mat-form" aria-hidden="true">
                                     <div class="mat-field"><span class="mat-label">Username</span><input type="text" class="mat-input" tabindex="-1" readonly /></div>
@@ -193,8 +196,9 @@
         <a class="mat-btn mat-btn--secondary" asp-page="Index">@Ui.Icon("back")<span>Back</span></a>
         @if (!Model.IsNew)
         {
-            <span class="mat-btn-row__spacer"></span>
-            <button type="submit" class="mat-btn mat-btn--danger" asp-page-handler="Delete" formnovalidate data-confirm="Delete the authentication @Model.Name? This cannot be undone." data-confirm-ok="Delete">
+            <span class="mat-btn-row__spacer mc-used" id="used-by">@(used.Any ? $"Used by {used.Names}." : null)</span>
+            <button type="submit" class="mat-btn mat-btn--danger" asp-page-handler="Delete" formnovalidate disabled="@used.Any" aria-describedby="@(used.Any ? "used-by" : null)"
+                    data-confirm="@Model.Managed.Ask($"Delete the authentication {Model.Heading}? This cannot be undone.")" data-confirm-ok="Delete">
                 @Ui.Icon("trash")<span>Delete</span>
             </button>
         }

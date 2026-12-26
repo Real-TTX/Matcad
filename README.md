@@ -54,15 +54,15 @@ lose the YAML-in-your-head part.
 - **Skip TLS verification** per route for HTTPS backends with self-signed certs
 - Add a subdomain to an existing domain with one click
 - **Guards and upstream headers** (optional; in the route editor the guards are under *Access*, the Host header and the headers to the
-  upstream under *Upstream*): refuse every request that lacks a secret header or does not come from an allowed IP address, send another
+  upstream under *Connection*): refuse every request that lacks a secret header or does not come from an allowed IP address, send another
   `Host` header (and TLS server name) to the upstream and set your own headers on the request to it - the building blocks for a chain of
   two proxies, see below
 - **Country rules** (region block): a route lets in only the listed countries, or all but them (403 for the rest), with a default
   for every route under *Settings -> Region*; the GeoIP database (DB-IP Country Lite) is fetched by itself as soon as a rule needs it,
   then once a month. See below
-- **One route editor** for all of it: one page with the sections Host, Target, Upstream, Paths, Access, Response and Logging and an
-  index beside them (on a narrow screen behind a button in the top bar); a section the chosen target does not have is hidden, and a
-  refused save keeps what you typed and shows each error at its field
+- **One route editor** for all of it: one page with the sections Host, Target, Access, Connection, Paths, Response and Logging and an
+  index beside them (on a narrow screen behind a button in the top bar); a section the chosen target does not have is hidden, what is
+  rarely set is folded with its state beside it, and a refused save keeps what you typed and goes to the first refused field
 
 **Certificates (automatic HTTPS)**
 - **Wildcard certificates** via the ACME DNS-01 challenge
@@ -94,8 +94,8 @@ lose the YAML-in-your-head part.
   that tripped holds even while a flood of attempts from many addresses fills the counters.
   A browser that signed in to the account before (it keeps a cookie for 90 days) still gets
   in, so nobody can lock you out by guessing your name
-- **Users** (*System -> Users*, administrators): every account with its role and how it signs
-  in (password, MatIdentity), with search, filters and sorting; the last administrator cannot be
+- **Users** (*Administration -> Users*, administrators): every account with its role and, with
+  MatIdentity, how it signs in, with search, filters and sorting; the last administrator cannot be
   deleted
 - Choose how unauthenticated visitors see it: **inline** on the site, a **redirect**
   to a login host, or a plain **401**
@@ -111,7 +111,7 @@ lose the YAML-in-your-head part.
   **needs attention** (failing health checks, routes that answer 503 because Matcad keeps them closed, certificates that
   fail or run out soon, country rules without their GeoIP database, hosts whose upstream answered 502/504) and the live
   requests; a fresh install shows its first steps in place of the traffic
-- A **live log** (*Live log* in the menu): every request as Caddy answers it, newest first, with pause, errors only, a text
+- A **live log** (*Live log* in the menu): every request as Caddy answers it, newest first, with pause, only the 4xx or the 5xx, a text
   filter and the client's country. It says *Off* only when the live log is switched off; after a sign-out the page goes to
   the sign-in, a lost connection shows *Disconnected* and comes back by itself, and a tab in the background gives its
   connection back until it is shown again
@@ -122,18 +122,24 @@ lose the YAML-in-your-head part.
   a route can be left out of the log (*Logging* in the route editor). Headers are never written; the stored requests and the
   live log keep the path without its query string (Caddy's own `access.log` on the `caddy-logs` volume - the current file and
   one rolled file of 10 MB - still has the whole address until it rolls over)
-- **Statistics** with filters (time range, host, status class, method, path, country, client): key figures, traffic over
+- **Statistics** for the last hour, day, 7 or 30 days or everything, with filters (host, status class, method, path, country, client): key figures, traffic over
   time with its errors (the hours in your browser's time zone, with a table of the numbers), status codes as shares of all requests and
   **top hosts, paths, clients and countries**, each of which filters the page; the routes list opens the requests of a host.
   Countries need *Countries in the log* (*Settings -> Region*)
-- An **audit log** (*System -> Audit log*): who changed which route, provider, authentication, setting or user, who deleted
+- An **audit log** (*Administration -> Audit log*): who changed which route, provider, authentication, setting or user, who deleted
   the stored requests, and which accounts had their sign-in held back
 
 **Getting your config in**
 - **Caddyfile import**: paste a Caddyfile, preview what maps to routes / providers /
-  auth - every route with what becomes of it (new, skipped, or refused with the reason) -
-  and keep anything unmappable as raw passthrough (the running Caddy reads the
-  Caddyfile, so it has to be reachable; routes are checked like on the route page)
+  auth - every route with what becomes of it (new, skipped, refused, kept as extra JSON or not imported, with
+  the reason). A site becomes a route only when Matcad understands all of it; any other site is kept as
+  extra JSON, or not imported when it would lose its protection there (a client certificate, a listen address,
+  a route that answers for its host). Kept sites go from http:// to https:// like the routes; a kept wildcard
+  site gets no certificate, because its DNS challenge is not taken over. A name that a wildcard before it
+  answers for in the Caddyfile does not become a route. Each wildcard gets the DNS provider of its own credentials;
+  one that is stored already is reused, and one with settings Matcad cannot store (route53) is not taken over. Only a wildcard route has the DNS challenge:
+  the preview marks a name that had it and now has to be reachable from the internet. The running Caddy reads the Caddyfile, so it has to be reachable; routes
+  are checked like on the route page
 - **Docker discovery**: turn running containers into routes via labels
 - **Backup / restore** (*Settings -> Backup*) in Matcad's own format, plus a raw Caddy-JSON escape hatch
   (*Settings -> Caddy*); a backup is checked before it replaces anything, and the Caddy admin address of
@@ -145,18 +151,18 @@ lose the YAML-in-your-head part.
 - **MatOS Services** (`acmedns`): the free address `<name>.my.mattiverse.de` of a MatOS gets one
   wildcard certificate through the DNS challenge of MatOS Services (its API is acme-dns's); MatOS
   sets this provider up itself with a credential that may set only that name's `_acme-challenge` record
-- A **Test credentials** button that checks the provider's API before you rely on it (netcup, Cloudflare)
+- A **Test connection** button that checks the provider's API before you rely on it (netcup, Cloudflare)
 - Stored credentials are never shown again (an empty field keeps them)
 
 **Settings** (administrators): one tab each, and a tab loads only what it shows
-- *General*: base domain, Matcad host and the system route, the login portal, unknown hosts
+- *General*: base domain, the Matcad host and whether it is open under it, the login portal, unknown hosts
 - *Caddy*: whether Caddy answers and how the last push went (with *Push the config again*), the admin address,
   the ACME e-mail address and the DNS propagation times, the extra JSON, and the config Matcad generates next to
   the one Caddy runs (secrets hidden)
-- *Logs*: the two log switches, retention, what is stored, *Delete the stored requests*
-- *Region*: the GeoIP database (state, *Update now*), the default country rule, *Countries in the log*
+- *Logs*: the two log switches, retention, what is stored (with *Delete*)
+- *Region*: the default country rule, *Countries in the log*, the GeoIP database (state, *Update now*)
 - *Docker*: discovery and the containers it sees
-- *Backup*: export, restore, the Caddyfile import, example data and *Run the setup again*
+- *Backup*: download, restore, the Caddyfile import, *Run the setup* and, while Matcad is empty, the example data
 - A refused form keeps what you typed and shows each error at its field; nothing is saved
 
 ## Screenshots
@@ -177,14 +183,13 @@ protection (login, guarded, country rule).
 
 ### Certificates
 
-![The certificates page: wildcard and individual certificates with what they cover and their challenge, not checked yet](docs/images/certificates.png)
+![The certificates page: wildcard and individual certificates with what they cover and their challenge, one that expires soon first](docs/images/certificates.png)
 
 Every certificate Caddy manages for the active routes: the wildcard ones with the hosts they cover and their DNS
 provider, the individual ones with the HTTP challenge. Matcad asks Caddy for each one every six hours (or on *Check now*)
 and shows when it expires; one that runs out within 14 days or has a problem comes first. A certificate added since the
-last check says *Not checked yet* until Matcad checks it by itself, 30 seconds after the routes stop changing. (The demo
-has no Caddy that serves the certificates, so all of them say so there.) When Caddy could not get a certificate, the row says
-why, in Caddy's own words with a short prefix (*DNS challenge: ...*, *HTTP challenge: ...*, *ACME: ...*): Matcad reads it from
+last check says *Not checked yet* until Matcad checks it by itself, 30 seconds after the routes stop changing. When Caddy could not get a certificate, the row says
+why in one sentence, with Caddy's own message folded below it: Matcad reads it from
 Caddy's TLS log (`tls.log` beside the access log) and keeps the last failure per name until Caddy gets the certificate.
 
 ### Creating a route
@@ -192,15 +197,15 @@ Caddy's TLS log (`tls.log` beside the access log) and keeps the last failure per
 ![The route editor with its index: a wildcard host, its name and its DNS provider](docs/images/route-edit.png)
 
 Single host or wildcard; reverse proxy, redirect or TLS passthrough. Pick "Wildcard" and the host
-becomes `*.your-domain` with the DNS provider for its certificate; enter a bare domain that no wildcard covers and Matcad
-warns you it would get its own certificate. The editor is one page of sections (Host, Target, Upstream, Paths, Access,
-Response, Logging) with an index; the buttons stay in reach while you scroll.
+becomes `*.your-domain` with the DNS provider for its certificate; for a single host
+the line under the field says whether a wildcard covers it or it gets its own certificate. The editor is one page of sections
+(Host, Target, Access, Connection, Paths, Response, Logging) with an index; the buttons stay in reach while you scroll.
 
 ### Route options: load balancing, health checks and locations
 
-![The Upstream and Paths sections of a route: a second upstream, round robin, a health check and two locations](docs/images/route-options.png)
+![The Connection and Paths sections of a route: a second upstream, round robin, a health check and two locations](docs/images/route-options.png)
 
-Under *Upstream* more upstreams with round robin, least connections or first available and an active health check (path,
+Under *Connection* more upstreams with round robin, least connections or first available and an active health check (path,
 interval, expected status); under *Paths* locations: paths such as `/api` with their own upstream (optionally stripping the
 path) or a redirect; under *Response* compression and embedding in a frame. A redirect route can keep the path and answers
 301, 302, 307 or 308.
@@ -345,17 +350,17 @@ and, after the routes of the extra JSON and before the unknown-host answer, `{ "
 
 ![The statistics of the last 7 days: requests, error rate, duration, clients, traffic per day, status codes and the top hosts, paths and clients](docs/images/statistics.png)
 
-Filter by time range, host, status class, method, path, country or client address, then read the key figures (requests,
+Choose the period, filter by host, status class, method, path, country or client address, then read the key figures (requests,
 error rate, server errors, duration, clients), traffic over time with its errors, the status codes as shares of all
-requests and the top hosts, paths, clients and countries - a host, client, country or status class filters the page.
-The latest 100 matching requests are listed below. While the request history is off the page shows what was stored
+requests and the top hosts, paths, clients and countries - each of them filters the page, and a chosen host
+leads to its route. The latest matching requests are listed below (25, up to 100 on request). While the request history is off the page shows what was stored
 before and says so.
 
 ### Live log
 
 ![The live log: every request as Caddy answers it, newest first, with its status, duration and client](docs/images/live-log.png)
 
-Every request as Caddy answers it, newest first: pause to read, show only the errors, or filter by host, path or address.
+Every request as Caddy answers it, newest first: pause to read, show only the 4xx or the 5xx, or filter by host, path, status or address.
 
 ### The login portal, branded per authentication
 
@@ -368,7 +373,7 @@ accent colour, logo, welcome text and logo placement, with a live preview.
 
 ![The audit log: who created or changed which route, authentication, setting or user](docs/images/audit-log.png)
 
-Who changed what, on the pages or through the API: names only, never a secret, kept for a year. Long lists are paged,
+Who changed what, on the pages or through the API: names only (of the settings, too), never a value, kept for a year. Long lists are paged,
 and the search stays in every link.
 
 ### First-run setup
@@ -468,7 +473,7 @@ open page, a banner) that reconnects automatically and refreshes the page afterw
 ### DNS providers and wildcard certificates
 
 For a `*.domain` wildcard certificate, add a DNS provider under *Providers*
-(there is a **Test credentials** button), then create a wildcard route and point
+(there is a **Test connection** button), then create a wildcard route and point
 it at that provider. Single hosts use Caddy's HTTP challenge and need no provider.
 The bundled Caddy ships these `caddy-dns` modules: netcup, cloudflare,
 digitalocean, hetzner, route53, gandi, desec, ovh, acmedns. To use others, build the
@@ -718,7 +723,7 @@ X-Api-Key: <MAT_API_KEY>
   whose binding it is (`"matdrive"`), `null` for every other route, so a tool that cleans up
   its own routes by `managedBy` can leave the bindings alone.
 
-**Connections** (*System -> Connections*, administrators): the Connections area of the
+**Connections** (*Administration -> Connections*, administrators): the Connections area of the
 platform contract. It shows what Matcad uses (sign-in through MatIdentity, set by the
 `MATIDENTITY_*` variables) and what it offers: the apps bound to `web.route`, who manages
 each, and *Remove*. *Connect an app by hand* asks for a name only, and a route needs a host

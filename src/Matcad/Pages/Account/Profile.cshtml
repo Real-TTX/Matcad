@@ -2,7 +2,6 @@
 @model Matcad.Pages.Account.ProfileModel
 @{
     ViewData["Title"] = "Account";
-    ViewData["PageSub"] = "Who you are in Matcad, your password, and how you sign in.";
     ViewData["Crumbs"] = Crumbs.Of(("Account", null));
     ViewData["Width"] = "narrow";
 
@@ -42,7 +41,7 @@
             </div>
             <dl class="mat-kv">
                 <dt>Role</dt>
-                <dd>@(Model.Role == UserRole.Admin ? "Administrator" : "User")</dd>
+                <dd>@(Model.Role == UserRole.Admin ? "Admin" : "User")</dd>
             </dl>
         </div>
     </section>

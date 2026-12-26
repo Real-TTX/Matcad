@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using System.Reflection;
 using Matcad.Config;
 using Matcad.Data;
@@ -57,7 +58,7 @@ public sealed class CertificatesPageTests(MatcadFactory factory) : IClassFixture
         Assert.Contains("*.certs.example.com", body);
         Assert.Contains("app.certs.example.com", body); // covered by the wildcard
         Assert.Contains("alone.example.org", body);
-        Assert.Contains("DNS (cert-dns)", body);
+        Assert.Contains("DNS (cert-dns)", Regex.Replace(body, "</?a[^>]*>", "")); // an administrator gets the name as a link
         Assert.DoesNotContain(">k<", body);
 
         var check = await browser.PostFormAsync("/Certificates", "/Certificates?handler=Check", new());
@@ -73,6 +74,10 @@ public sealed class CertificatesPageTests(MatcadFactory factory) : IClassFixture
         var auth = factory.Services.CreateScope().ServiceProvider.GetRequiredService<AuthService>();
         if (await auth.FindByLogin("cert-admin") == null)
             await auth.CreateUser("cert-admin", null, "cert-admin-password", UserRole.Admin, null);
+        var store = factory.Services.GetRequiredService<ConfigStore>();
+        var settings = store.Settings.Clone();
+        settings.SetupCompleted = true; // without it every page leads to the setup, whichever test of the class runs first
+        store.SaveSettings(settings);
         var browser = new Browser(factory);
         await browser.LoginAsync("cert-admin", "cert-admin-password");
 

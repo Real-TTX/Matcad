@@ -64,8 +64,8 @@
     else { logoImg.removeAttribute('src'); logoImg.hidden = true; logoFallback.hidden = false; }
   }
 
-  bindText('title', $('preview-title'), 'Matcad');
-  bindText('text', $('preview-text'), 'Protected area - please sign in');
+  bindText('title', $('preview-title'), 'app.example.com');
+  bindText('text', $('preview-text'), 'Please sign in to continue.');
 
   // The colour picker of the toolkit writes the value and says so with these events.
   color.addEventListener('input', applyColor);

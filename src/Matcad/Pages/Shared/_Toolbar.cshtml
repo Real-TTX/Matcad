@@ -18,6 +18,14 @@
     var matching = Model.Matching.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
     var count = Model.Matching == Model.Total ? $"{total} {noun}" : $"{matching} of {total} {noun}";
 
+    // The way back of a dialog, only while it has something to take back.
+    void Reset(bool set, string url)
+    {
+        if (!set) { return; }
+        <span class="mat-btn-row__spacer"></span>
+        <a class="mat-btn mat-btn--ghost mat-btn--end" href="@url">Reset</a>
+    }
+
     void FilterAndSort()
     {
         if (Model.Filters.Count > 0)
@@ -77,7 +85,12 @@
     </div>
 }
 
-<form id="@form" method="get" action="@Model.Action" hidden></form>
+<form id="@form" method="get" action="@Model.Action" hidden>
+    @foreach (var (name, value) in Model.Keep)
+    {
+        <input type="hidden" name="@name" value="@value" />
+    }
+</form>
 
 @if (!Model.SearchField)
 {
@@ -99,8 +112,7 @@
                 <div class="mat-btn-row mat-btn-row--plain">
                     <button type="submit" form="@form" class="mat-btn mat-btn--primary">@Ui.Icon("search")<span>Apply</span></button>
                     <button type="button" class="mat-btn mat-btn--secondary" data-dialog-close>Cancel</button>
-                    <span class="mat-btn-row__spacer"></span>
-                    <a class="mat-btn mat-btn--ghost mat-btn--end" href="@Model.UrlWithout("q")">Clear search</a>
+                    @{ Reset(Model.SearchActive, Model.UrlWithout("q")); }
                 </div>
             </div>
         </div>
@@ -130,17 +142,12 @@
                         </select>
                     </div>
                 }
-                @if (Model.SearchActive || Model.SortActive)
-                {
-                    <p class="mat-hint">The search and the sort in effect are kept.</p>
-                }
             </div>
             <div class="mat-dialog__foot">
                 <div class="mat-btn-row mat-btn-row--plain">
                     <button type="submit" form="@form" class="mat-btn mat-btn--primary">@Ui.Icon("sliders")<span>Apply</span></button>
                     <button type="button" class="mat-btn mat-btn--secondary" data-dialog-close>Cancel</button>
-                    <span class="mat-btn-row__spacer"></span>
-                    <a class="mat-btn mat-btn--ghost mat-btn--end" href="@Model.Action">Reset everything</a>
+                    @{ Reset(Model.ActiveFilters > 0, Model.UrlWithoutFilters()); }
                 </div>
             </div>
         </div>
@@ -178,8 +185,7 @@
                 <div class="mat-btn-row mat-btn-row--plain">
                     <button type="submit" form="@form" class="mat-btn mat-btn--primary">@Ui.Icon("sort")<span>Apply</span></button>
                     <button type="button" class="mat-btn mat-btn--secondary" data-dialog-close>Cancel</button>
-                    <span class="mat-btn-row__spacer"></span>
-                    <a class="mat-btn mat-btn--ghost mat-btn--end" href="@Model.UrlWithout("sort")">Default order</a>
+                    @{ Reset(Model.SortActive, Model.UrlWithout("sort")); }
                 </div>
             </div>
         </div>

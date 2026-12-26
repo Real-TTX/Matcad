@@ -5,7 +5,7 @@ public sealed record Crumb(string Text, string? Url = null);
 
 public static class Crumbs
 {
-    /// <summary>The trail below the app name: <c>Crumbs.Of(("Routes", "/Routes"), ("Edit route", null))</c>.</summary>
+    /// <summary>The trail below the app name: <c>Crumbs.Of(("Routes", "/Routes"), (route.Host, null))</c>.</summary>
     public static IReadOnlyList<Crumb> Of(params (string Text, string? Url)[] items)
         => items.Select(i => new Crumb(i.Text, i.Url)).ToList();
 }

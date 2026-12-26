@@ -68,7 +68,8 @@ public class CaddyfileAdapter
             if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("result", out var result))
                 return new Result(null, "Caddy's answer has no adapted config.", null);
             var warnings = doc.RootElement.TryGetProperty("warnings", out var w) && w.ValueKind == JsonValueKind.Array
-                ? w.EnumerateArray().Select(WarningText).Where(t => t.Length > 0).ToList()
+                // How the file is indented ("not formatted") changes nothing about the import.
+                ? w.EnumerateArray().Select(WarningText).Where(t => t.Length > 0 && !t.Contains("not formatted", StringComparison.Ordinal)).ToList()
                 : [];
             return new Result(result.GetRawText(), null, warnings.Count == 0 ? null : string.Join("\n", warnings));
         }

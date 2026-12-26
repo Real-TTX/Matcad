@@ -21,6 +21,9 @@ public class UserModel : PageModel
 
     public bool IsNew => Id is null or 0;
 
+    /// <summary>The name of the page: the user as saved, not what a refused form had in its field.</summary>
+    public string Heading { get; private set; } = "New user";
+
     /// <summary>The account is the only administrator (stored): it cannot be demoted or deleted.</summary>
     public bool LastAdmin { get; private set; }
 
@@ -32,7 +35,7 @@ public class UserModel : PageModel
         if (!IsNew)
         {
             var u = await _auth.GetUser(Id!.Value);
-            if (u == null) return RedirectToPage("Users");
+            if (u == null) return Gone();
             Username = u.Username;
             Email = u.Email;
             Role = u.Role;
@@ -44,6 +47,7 @@ public class UserModel : PageModel
 
     private async Task DescribeAsync(User? stored)
     {
+        if (stored != null) Heading = stored.Username;
         LastAdmin = stored is { Role: UserRole.Admin } && await IsLastAdmin();
         WithoutPassword = stored != null && string.IsNullOrEmpty(stored.PasswordHash);
     }
@@ -55,7 +59,7 @@ public class UserModel : PageModel
         Username = (Username ?? "").Trim();
         var email = AuthService.NormalizeEmail(Email);
         var user = IsNew ? null : await _auth.GetUser(Id!.Value);
-        if (!IsNew && user == null) return RedirectToPage("Users");
+        if (!IsNew && user == null) return Gone();
 
         if ((!string.IsNullOrEmpty(Password) || IsNew) && AuthService.ValidatePassword(Password) is { } passwordError)
             ModelState.AddModelError(nameof(Password), passwordError);
@@ -83,7 +87,7 @@ public class UserModel : PageModel
                 keepSession: user.Id == User.GetUserId() ? Request.GetSessionToken() : null);
         }
 
-        TempData["Flash"] = $"User '{Username}' saved.";
+        TempData["Flash"] = $"User {Username} saved.";
         return RedirectToPage("Users");
     }
 
@@ -96,17 +100,21 @@ public class UserModel : PageModel
         if (Id is > 0)
         {
             var u = await _auth.GetUser(Id.Value);
-            if (u != null)
+            if (u == null) return Gone();
+            if (u.Role == UserRole.Admin && await IsLastAdmin())
             {
-                if (u.Role == UserRole.Admin && await IsLastAdmin())
-                {
-                    TempData["FlashError"] = "The last admin cannot be deleted.";
-                    return RedirectToPage("User", new { id = Id });
-                }
-                await _auth.DeleteUser(Id.Value);
-                TempData["Flash"] = $"User '{u.Username}' deleted.";
+                TempData["FlashError"] = "The last admin cannot be deleted.";
+                return RedirectToPage("User", new { id = Id });
             }
+            await _auth.DeleteUser(Id.Value);
+            TempData["Flash"] = $"User {u.Username} deleted.";
         }
+        return RedirectToPage("Users");
+    }
+
+    private IActionResult Gone()
+    {
+        TempData["FlashError"] = "This user no longer exists.";
         return RedirectToPage("Users");
     }
 

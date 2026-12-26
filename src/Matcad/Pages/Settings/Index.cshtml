@@ -4,7 +4,6 @@
     // One tab per address (?tab=): the tabs are links and only the tab that is shown is drawn (and loaded).
     var current = Matcad.Pages.Settings.IndexModel.TabList.First(t => t.Id == Model.Tab);
     ViewData["Title"] = "Settings";
-    ViewData["PageSub"] = "Domains and sign-in, Caddy, logs, countries, Docker and backups.";
     ViewData["Crumbs"] = Crumbs.Of(("Settings", "/Settings"), (current.Title, null));
 }
 

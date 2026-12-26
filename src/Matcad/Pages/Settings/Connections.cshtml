@@ -2,20 +2,12 @@
 @model Matcad.Pages.Settings.ConnectionsModel
 @{
     ViewData["Title"] = "Connections";
-    ViewData["PageSub"] = "What Matcad gets from other apps and what it gives them.";
-    ViewData["Crumbs"] = Crumbs.Of(("Settings", "/Settings"), ("Connections", null));
+    ViewData["Crumbs"] = Crumbs.Of(("Connections", null));
 }
 
-<div class="mat-alert mat-alert--info" role="note">
-    @Ui.Icon("route")
-    <div class="mat-alert__body">
-        <span class="mat-alert__title">Apps reach the web through routes</span>
-        <span>
-            Mattiverse binds every app it installs (<code>web.route</code>): a route to the app under its name of the domain or, without a domain,
-            on a port of its own. Each binding is listed here and on the <a asp-page="/Routes/Index">Routes</a> page. A name alone gives no host, port
-            or address: without Mattiverse, add the route on the Routes page.
-        </span>
-    </div>
+<div class="mc-connect-hint">
+    <p>Mattiverse connects apps by itself. Without it, add a route.</p>
+    <a class="mat-btn mat-btn--secondary" asp-page="/Routes/Edit">@Ui.Icon("plus")<span>New route</span></a>
 </div>
 
-<mat-connections />
+<div class="mc-connections"><mat-connections /></div>

@@ -1,0 +1,18 @@
+@model UsedBy
+@* The cell "Used by" of a list: the first routes by name, each the way to its page, then the rest as a number. A route without a page of its own
+   (from Docker, Matcad's own) is only named. *@
+@if (!Model.Any)
+{
+    @Ui.None
+}
+else
+{
+    <span class="mc-uses">
+        @foreach (var route in Model.Routes.Take(UsedBy.Shown))
+        {
+            if (route.IsDerived) { <span>@HostText.Breakable(UsedBy.NameOf(route))</span> }
+            else { <a asp-page="/Routes/Edit" asp-route-id="@route.Id">@HostText.Breakable(UsedBy.NameOf(route))</a> }
+        }
+        @if (Model.Routes.Count > UsedBy.Shown) { <span class="mat-muted" title="@string.Join(", ", Model.Routes.Skip(UsedBy.Shown).Select(UsedBy.NameOf))">+@(Model.Routes.Count - UsedBy.Shown)</span> }
+    </span>
+}

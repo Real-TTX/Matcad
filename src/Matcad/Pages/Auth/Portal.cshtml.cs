@@ -38,6 +38,22 @@ public class PortalModel : PageModel
     /// <summary>The user this browser is signed in as for the authentication (its cookie is valid); null when it is not. The page then offers the sign-out.</summary>
     public string? SignedInAs { get; private set; }
 
+    /// <summary>What the visitor signs in to: the title of the authentication, else the host they asked for - of the address they go back to, when it
+    /// is one the portal would send them to, else the one they are on. Null when there is neither (the portal opened on Matcad's own address).</summary>
+    public string? Heading
+    {
+        get
+        {
+            if (AuthConfig == null) return null;
+            if (!string.IsNullOrWhiteSpace(AuthConfig.BrandTitle)) return AuthConfig.BrandTitle.Trim();
+            var (baseDomain, currentHost) = Hosts();
+            if (Uri.TryCreate(SafeRedirect(Rd, baseDomain, currentHost), UriKind.Absolute, out var asked) && asked.Scheme is "http" or "https") return asked.Host;
+            var portalHost = Uri.TryCreate(_store.Settings.EffectivePortalUrl(), UriKind.Absolute, out var portal) ? portal.Host : null;
+            var onMatcad = new[] { _store.Settings.MatcadHost?.Trim(), portalHost }.Contains(currentHost, StringComparer.OrdinalIgnoreCase);
+            return !onMatcad && RouteEditor.IsHostName(currentHost) ? currentHost : null;
+        }
+    }
+
     /// <summary>The scope of the throttle and of the known-device cookie: one per authentication.</summary>
     private string Scope => $"portal{Auth}";
 
@@ -54,11 +70,7 @@ public class PortalModel : PageModel
     public IActionResult OnPost()
     {
         AuthConfig = Load();
-        if (AuthConfig == null)
-        {
-            Error = "Unknown login.";
-            return Page();
-        }
+        if (AuthConfig == null) return Page(); // the page says that the link is no longer valid
 
         // Cut before it is counted: a login longer than any user name is not kept in full by the throttle.
         var username = Username ?? "";

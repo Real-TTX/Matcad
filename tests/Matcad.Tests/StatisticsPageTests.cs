@@ -109,17 +109,17 @@ public sealed class StatisticsPageTests(MatcadFactory factory) : IClassFixture<M
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("aria-label=\"Breadcrumb\"", body);
-        Assert.Contains("class=\"mat-stats\"", body);
+        Assert.Contains("class=\"mat-stats mc-stats5\"", body);
         Assert.DoesNotContain("No requests stored yet", body);
-        // The chart: errors stacked in the bars, the busiest hour in its name and caption, no value only in a tooltip, the numbers as a table.
+        // The chart: errors stacked in the bars, the busiest hour in its name and caption, the numbers as a table (matcad.js repeats them as tooltips).
         var chart = Regex.Match(body, "(?s)<div class=\"mc-bars[^\"]*\" role=\"img\" aria-label=\"([^\"]+)\"(.*?)</div>\\s*</div>");
         Assert.True(chart.Success);
         Assert.Contains("Busiest hour", chart.Groups[1].Value);
         Assert.Contains("data-mc-err=", chart.Groups[2].Value);
         Assert.DoesNotContain("data-mc-err=\"\"", chart.Groups[2].Value); // a bar without errors has no stripe at all
-        Assert.DoesNotContain("title=", chart.Groups[2].Value);
+        Assert.Matches("data-mc-at=\"[^\"]+Z\" data-mc-kind=\"(clock|datetime)\" data-mc-tip=\"6 requests, \\d errors?\"", chart.Groups[2].Value);
         Assert.Contains("<figcaption class=\"mc-chart__caption\">", body);
-        Assert.Matches("<time data-mc-time=\"(hm|dhm)\" datetime=\"\\d{4}-\\d\\d-\\d\\dT\\d\\d:00:00Z\">", body);
+        Assert.Matches("<time data-local=\"(clock|datetime)\" datetime=\"\\d{4}-\\d\\d-\\d\\dT\\d\\d:00:00Z\">", body);
         Assert.Contains("<details class=\"mat-collapse\">", body);
         Assert.Contains("Show the numbers", body);
         // Status codes: one stacked meter of the total, told in words too.
@@ -165,10 +165,71 @@ public sealed class StatisticsPageTests(MatcadFactory factory) : IClassFixture<M
 
         Assert.Contains("Nothing matches", body);
         Assert.Contains("mat-empty mat-empty--framed", body);
-        Assert.Contains("Reset the tools", body);
+        Assert.Contains("Clear search and filter", body);
         Assert.Contains("href=\"/Statistics?range=all&amp;host=nobody.example.com\"", body);
         Assert.DoesNotContain("No requests stored yet", body);
         Assert.DoesNotContain("class=\"mat-stats\"", body);
+    }
+
+    [Fact]
+    public async Task The_period_is_chosen_with_one_click_and_stays_with_the_search_and_the_filters()
+    {
+        var browser = await SignedInAsync();
+
+        var (_, day) = await browser.GetAsync("/Statistics?host=a.example.com");
+        var (_, week) = await browser.GetAsync("/Statistics?host=a.example.com&range=7d");
+        var (_, unknown) = await browser.GetAsync("/Statistics?range=forever");
+
+        Assert.Contains("<nav class=\"mat-seg\" aria-label=\"Period\">", day);
+        Assert.Matches("<a class=\"mat-seg__btn is-active\" href=\"/Statistics\\?host=a\\.example\\.com\" title=\"Last 24 hours\" aria-current=\"true\">24 h</a>", day);
+        Assert.Contains("href=\"/Statistics?range=30d&amp;host=a.example.com\"", day);
+        Assert.Matches("<a class=\"mat-seg__btn is-active\"[^>]*>7 d</a>", week);
+        Assert.Matches("<a class=\"mat-seg__btn is-active\"[^>]*>All</a>", unknown);
+        // The period is no filter: no field in the dialog, no chip; the search and the chips keep it.
+        Assert.DoesNotContain("name=\"range\"", day);
+        Assert.Contains("<input type=\"hidden\" name=\"range\" value=\"7d\" />", week);
+        Assert.DoesNotContain("<select class=\"mat-select\" id=\"stats-f-range\"", week);
+        Assert.Contains("href=\"/Statistics?range=7d\"", week); // the chip that removes the host
+        var (_, nothing) = await browser.GetAsync("/Statistics?host=nobody.example.com&range=7d");
+        Assert.Matches("href=\"/Statistics\\?range=7d\">Clear search and filter</a>", nothing);
+    }
+
+    [Fact]
+    public async Task The_recent_requests_are_25_or_all_that_were_read()
+    {
+        var browser = await SignedInAsync();
+
+        var (_, few) = await browser.GetAsync("/Statistics?range=7d");
+        var (_, all) = await browser.GetAsync("/Statistics?range=7d&recent=100");
+
+        Assert.Equal(25, RecentRows(few));
+        Assert.Contains("href=\"/Statistics?range=7d&amp;recent=100#recent-title\">Show 40</a>", few);
+        Assert.Equal(40, RecentRows(all));
+        Assert.DoesNotContain(">Show 40</a>", all);
+    }
+
+    private static int RecentRows(string html) => Regex.Matches(html[html.IndexOf("id=\"recent-title\"", StringComparison.Ordinal)..], "<td data-label=\"Time\"").Count;
+
+    [Fact]
+    public async Task A_path_filters_except_the_root_and_a_chosen_host_leads_to_its_route()
+    {
+        var store = factory.Services.GetRequiredService<ConfigStore>();
+        store.UpsertRoute(new RouteConfig { Host = "*.example.com", Wildcard = true, Upstream = "w:80", Enabled = true }, null);
+        store.UpsertRoute(new RouteConfig { Host = "a.example.com", Upstream = "a:80", Enabled = true }, null);
+        var (wildcard, own) = (store.Routes.Single(r => r.Host == "*.example.com").Id, store.Routes.Single(r => r.Host == "a.example.com").Id);
+        var browser = await SignedInAsync();
+
+        var (_, everything) = await browser.GetAsync("/Statistics");
+        var (_, a) = await browser.GetAsync("/Statistics?host=a.example.com");
+        var (_, b) = await browser.GetAsync("/Statistics?host=b.example.com");
+        var (_, other) = await browser.GetAsync("/Statistics?host=other.example.org");
+
+        Assert.Contains("<a href=\"/Statistics?q=%2fapi\">/api</a>", everything);
+        Assert.DoesNotContain("href=\"/Statistics?q=%2f\"", everything); // "contains /" is every request
+        Assert.DoesNotContain("Open the route", everything);
+        Assert.Matches($"href=\"/Routes/Edit\\?id={own}\">.*?Open the route", a);
+        Assert.Matches($"href=\"/Routes/Edit\\?id={wildcard}\">.*?Open the route", b);
+        Assert.DoesNotContain("Open the route", other);
     }
 }
 
@@ -217,8 +278,9 @@ public sealed class StatisticsEmptyPageTests(MatcadFactory factory) : IClassFixt
         Assert.Contains("The request history is off, so no request is stored", off);
         Assert.Contains("href=\"/Settings?tab=logs\"", off);
 
-        Assert.Contains("Nothing matches", older);
-        Assert.Contains("No request was stored in the last 24 hours", older);
+        Assert.Contains("No requests in the last 24 hours", older);
+        Assert.DoesNotContain("Nothing matches", older); // no filter is in effect, only the period
+        Assert.DoesNotContain("Clear search and filter", older);
         Assert.Contains("href=\"/Statistics?range=all\"", older);
         Assert.Contains("class=\"mat-toolbar\"", older);
     }

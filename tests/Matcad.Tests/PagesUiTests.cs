@@ -47,7 +47,7 @@ public sealed class PagesUiTests(MatcadFactory factory) : IClassFixture<MatcadFa
 
         Assert.Matches("<td data-label=\"Name\" class=\"mat-table__primary\"><div class=\"mat-table__name mat-row\"><a href=\"/Authentications/Edit\\?id=\\d+\">Pages nobody</a>", auths);
         Assert.Contains("<span class=\"mat-pill mat-pill--warn\">No users</span>", auths);
-        Assert.Contains("No route", auths);
+        Assert.Contains("<td data-label=\"Used by\"><span class=\"mat-muted\">", auths); // an en dash
         Assert.Matches("<td data-label=\"Name\" class=\"mat-table__primary\">.*Pages dns</a>", providers);
     }
 

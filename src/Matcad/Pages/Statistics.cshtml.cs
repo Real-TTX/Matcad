@@ -34,6 +34,17 @@ public class StatisticsModel : PageModel
     [BindProperty(SupportsGet = true)] public string Country { get; set; } = "";  // ISO code of the client's country
     [BindProperty(SupportsGet = true)] public string Client { get; set; } = "";   // one client address
 
+    /// <summary>How many of the recent requests are shown: a few, or 100 on request.</summary>
+    [BindProperty(SupportsGet = true)] public int Recent { get; set; }
+
+    /// <summary>The periods to choose from: the value of the address, the short word of the button and the long one.</summary>
+    public static readonly IReadOnlyList<(string Value, string Label, string Title)> Periods =
+    [
+        ("1h", "1 h", "Last hour"), ("24h", "24 h", "Last 24 hours"), ("7d", "7 d", "Last 7 days"), ("30d", "30 d", "Last 30 days"), ("all", "All", "All stored requests"),
+    ];
+
+    private const int FewRecent = 25;
+
     /// <summary>The path search and the filters (rule LIST-03); everything is sent as one GET request.</summary>
     public ToolbarModel Toolbar { get; private set; } = null!;
 
@@ -56,17 +67,23 @@ public class StatisticsModel : PageModel
     public IReadOnlyList<TrafficCount> TopCountries => Stats.TopCountries;
     /// <summary>The host filter: the hosts of the routes and the hosts in the log.</summary>
     public IReadOnlyList<string> HostOptions { get; private set; } = [];
-    public IReadOnlyList<TrafficRequest> RecentRows => Stats.Recent;
+    public IReadOnlyList<TrafficRequest> RecentRows { get; private set; } = [];
+
+    /// <summary>How many recent requests there are to show (100 at most).</summary>
+    public int RecentAvailable => Stats.Recent.Count;
+
+    /// <summary>The page of the route that serves the chosen host; null without a host filter or without a route of one's own for it.</summary>
+    public string? RouteUrl { get; private set; }
 
     /// <summary>Anything is stored at all (the hosts in the log do not depend on the filters): tells "nothing yet" from "nothing matches" (LIST-11).</summary>
     public bool AnythingStored => Stats.Hosts.Count > 0;
 
-    /// <summary>A tool other than the defaults is in effect (the time or a filter or the search).</summary>
-    public bool ToolsActive => Range != "24h" || new[] { Host, Status, Method, Q, Country, Client }.Any(v => !string.IsNullOrWhiteSpace(v));
+    /// <summary>A filter or the search is in effect (the period is no filter: it always has a value).</summary>
+    public bool ToolsActive => new[] { Host, Status, Method, Q, Country, Client }.Any(v => !string.IsNullOrWhiteSpace(v));
 
     /// <summary>Countries are a part of the page when they are looked up or some are stored (or one is filtered by).</summary>
     public bool ShowCountries => _store.Settings.LogCountries || TopCountries.Count > 0 || !string.IsNullOrWhiteSpace(Country)
-        || RecentRows.Any(r => r.Country != null);
+        || Stats.Recent.Any(r => r.Country != null);
 
     /// <summary>The GeoIP database is there: without it no country is looked up.</summary>
     public bool GeoIpLoaded { get; private set; }
@@ -88,15 +105,36 @@ public class StatisticsModel : PageModel
 
     public async Task OnGetAsync()
     {
-        // The filter dialog sends an empty value for "Last 24 hours", the default.
         if (string.IsNullOrEmpty(Range)) Range = "24h";
+        else if (Periods.All(p => p.Value != Range)) Range = "all"; // what the query makes of an unknown period
         Stats = await _log.StatisticsAsync(new TrafficFilter(Range, Host, Status, Method, Q, Country, Client), HttpContext.RequestAborted);
         HostOptions = _routes.All().Where(r => !string.IsNullOrWhiteSpace(r.Host) && !r.Host.StartsWith("*.", StringComparison.Ordinal))
             .Select(r => r.Host.ToLowerInvariant()).Concat(Stats.Hosts)
             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToList();
+        RecentRows = Recent > FewRecent ? Stats.Recent : Stats.Recent.Take(FewRecent).ToList();
+        RouteUrl = RouteOf(Host) is { } route ? $"/Routes/Edit?id={route.Id}" : null;
         Peak = Series.Where(b => b.Count > 0).MaxBy(b => b.Count);
         GeoIpLoaded = _geoIp.Status.State != GeoIpState.Missing;
         Toolbar = BuildToolbar();
+    }
+
+    /// <summary>The stored route of a host: its own, else the wildcard one level up. Routes of Docker and the system have no page to open.</summary>
+    private RouteConfig? RouteOf(string? host)
+    {
+        var name = host?.Trim() ?? "";
+        if (name.Length == 0) return null;
+        RouteConfig? Of(string h) => _store.Routes.FirstOrDefault(r => r.ListenPort is not > 0 && h.Equals(r.Host, StringComparison.OrdinalIgnoreCase));
+        return Of(name) ?? (name.IndexOf('.') is var dot and > 0 ? Of("*" + name[dot..]) : null);
+    }
+
+    /// <summary>The page with 100 recent requests, at their table.</summary>
+    public string MoreRecentUrl
+    {
+        get
+        {
+            var url = UrlWith("range", Range == "24h" ? "" : Range);
+            return url + (url.Contains('?') ? "&" : "?") + "recent=100#recent-title";
+        }
     }
 
     /// <summary>The share of all matching requests in percent (0 without requests).</summary>
@@ -130,7 +168,6 @@ public class StatisticsModel : PageModel
     {
         var filters = new List<FilterField>
         {
-            new("range", "Time", [new("1h", "Last hour"), new("7d", "Last 7 days"), new("30d", "Last 30 days"), new("all", "All time")], Range == "24h" ? null : Range) { AllLabel = "Last 24 hours" },
             new("host", "Host", HostOptions.Select(h => new FilterOption(h, h)).ToList(), Selected(Host)) { AllLabel = "All hosts" },
             new("status", "Status", [new("2", "2xx successful"), new("3", "3xx redirected"), new("4", "4xx client error"), new("5", "5xx server error")], Selected(Status)) { AllLabel = "All status codes" },
             new("method", "Method", MethodOptions.Select(m => new FilterOption(m, m)).ToList(), Selected(Method)) { AllLabel = "All methods" },
@@ -160,6 +197,7 @@ public class StatisticsModel : PageModel
             Total = (int)Math.Min(Total, int.MaxValue),
             Matching = (int)Math.Min(Total, int.MaxValue),
             Filters = filters,
+            Keep = Range == "24h" ? [] : [("range", Range)],
         };
     }
 
