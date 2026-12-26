@@ -112,19 +112,10 @@ public class StatisticsModel : PageModel
             .Select(r => r.Host.ToLowerInvariant()).Concat(Stats.Hosts)
             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToList();
         RecentRows = Recent > FewRecent ? Stats.Recent : Stats.Recent.Take(FewRecent).ToList();
-        RouteUrl = RouteOf(Host) is { } route ? $"/Routes/Edit?id={route.Id}" : null;
+        RouteUrl = RouteLookup.Of(_store.Routes, Host) is { } route ? $"/Routes/Edit?id={route.Id}" : null;
         Peak = Series.Where(b => b.Count > 0).MaxBy(b => b.Count);
         GeoIpLoaded = _geoIp.Status.State != GeoIpState.Missing;
         Toolbar = BuildToolbar();
-    }
-
-    /// <summary>The stored route of a host: its own, else the wildcard one level up. Routes of Docker and the system have no page to open.</summary>
-    private RouteConfig? RouteOf(string? host)
-    {
-        var name = host?.Trim() ?? "";
-        if (name.Length == 0) return null;
-        RouteConfig? Of(string h) => _store.Routes.FirstOrDefault(r => r.ListenPort is not > 0 && h.Equals(r.Host, StringComparison.OrdinalIgnoreCase));
-        return Of(name) ?? (name.IndexOf('.') is var dot and > 0 ? Of("*" + name[dot..]) : null);
     }
 
     /// <summary>The page with 100 recent requests, at their table.</summary>

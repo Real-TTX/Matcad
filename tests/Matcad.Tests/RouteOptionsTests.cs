@@ -63,7 +63,7 @@ public sealed class RouteOptionsTests : IDisposable
         Assert.Equal(["subroute", "subroute", "headers", "encode", "reverse_proxy"], Names(handlers));
         var blocked = handlers[0]!["routes"]![0]!;
         Assert.Equal("198.51.100.0/24", blocked["match"]![0]!["remote_ip"]!["ranges"]![0]!.GetValue<string>()); // matched directly, no "not"
-        Assert.Equal(403, blocked["handle"]![0]!["status_code"]!.GetValue<int>());
+        Assert.Equal(403, blocked["handle"]![1]!["status_code"]!.GetValue<int>());
         Assert.Equal("max-age=31536000", handlers[2]!["response"]!["set"]!["Strict-Transport-Security"]![0]!.GetValue<string>());
         Assert.Equal(["zstd", "gzip"], handlers[3]!["prefer"]!.AsArray().Select(x => x!.GetValue<string>()));
     }

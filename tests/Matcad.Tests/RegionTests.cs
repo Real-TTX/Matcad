@@ -272,7 +272,7 @@ public sealed class RegionConfigTests : IDisposable
             {"match":[{"not":[
               {"client_ip":{"ranges":["127.0.0.0/8","10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","100.64.0.0/10","169.254.0.0/16","::1/128","fc00::/7","fe80::/10"]}},
               {"maxmind_geolocation":{"db_path":{{{JsonSerializer.Serialize(db)}}},"allow_countries":["AT","DE"]}}]}],
-             "handle":[{"handler":"static_response","status_code":403}],"terminal":true}
+             "handle":[{"handler":"log_append","key":"matcad_refused","value":"country"},{"handler":"static_response","status_code":403}],"terminal":true}
             """);
         Assert.True(JsonNode.DeepEquals(expected, Assert.Single(handlers[0]!["routes"]!.AsArray())), handlers[0]!.ToJsonString());
         Assert.DoesNotContain("private_ranges", Build().ToJsonString()); // Caddy expands that shortcut in a Caddyfile only

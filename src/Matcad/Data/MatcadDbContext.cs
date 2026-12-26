@@ -60,6 +60,10 @@ public class MatcadDbContext : DbContext
             e.HasIndex(x => new { x.Timestamp, x.Status }).HasDatabaseName("IxRequestLogTimestampStatus");
             // "Latest access per host" and host-filtered statistics.
             e.HasIndex(x => new { x.Host, x.Timestamp }).HasDatabaseName("IxRequestLogHostTimestamp");
+            // The page "Blocked" and its figure on the dashboard: only the few refused requests are in it, with what their groups need.
+            e.Property(x => x.Refusal).HasMaxLength(16);
+            e.HasIndex(x => new { x.Timestamp, x.Refusal, x.Country, x.Host, x.RemoteIp }).HasFilter("\"Refusal\" IS NOT NULL")
+                .HasDatabaseName("IxRequestLogRefused");
         });
 
         b.Entity<AuditEntry>(e =>

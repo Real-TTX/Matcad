@@ -4,15 +4,17 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Matcad.Services;
 
-/// <summary>What the statistics page filters by. Range: 1h, 24h, 7d, 30d or all; Status: the first digit of the status code; Country: an ISO code;
+/// <summary>What the statistics page filters by. Range: 1h, 24h, 7d, 30d or all; Status: the first digit of the status code (4 without what Matcad's rules
+/// refused), or "blocked" for just that; Country: an ISO code;
 /// Client: one client address, exactly as it is stored.</summary>
 public sealed record TrafficFilter(string Range, string? Host, string? Status, string? Method, string? PathContains, string? Country = null, string? Client = null);
 
 /// <summary>A bar of the series: <see cref="At"/> is the UTC instant it starts (the page can show it in local time), <see cref="Label"/> that instant in UTC;
-/// <see cref="Errors"/> of its <see cref="Count"/> were answered with 4xx or 5xx.</summary>
-public sealed record TrafficBucket(DateTime At, string Label, int Count, int Errors = 0);
+/// <see cref="Errors"/> of its <see cref="Count"/> were answered with 4xx or 5xx, and
+/// <see cref="Refused"/> were refused by a rule of Matcad (which is no error: the rule did its work).</summary>
+public sealed record TrafficBucket(DateTime At, string Label, int Count, int Errors = 0, int Refused = 0);
 public sealed record TrafficCount(string Key, int Value);
-public sealed record TrafficRequest(DateTime At, string Host, string Method, string Path, int Status, double DurationMs, string RemoteIp, string? Country = null);
+public sealed record TrafficRequest(DateTime At, string Host, string Method, string Path, int Status, double DurationMs, string RemoteIp, string? Country = null, string? Refusal = null);
 
 /// <summary>The statistics of the filtered request log.</summary>
 public sealed class TrafficStatistics
@@ -20,8 +22,11 @@ public sealed class TrafficStatistics
     public long Total { get; init; }
     public int C2xx { get; init; }
     public int C3xx { get; init; }
+    /// <summary>Without the requests that a rule of Matcad refused (<see cref="Refused"/>).</summary>
     public int C4xx { get; init; }
     public int C5xx { get; init; }
+    /// <summary>Refused by a rule of Matcad (<see cref="Refusals"/>).</summary>
+    public int Refused { get; init; }
     /// <summary>Without status 101 (a WebSocket is logged when it closes, after minutes or hours).</summary>
     public double AvgDurationMs { get; init; }
     public int DistinctHosts { get; init; }
@@ -82,7 +87,7 @@ public sealed class RequestLogQueries
         var byName = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         foreach (var (host, at) in seen)
         {
-            var name = WithoutPort(host);
+            var name = Config.RouteLookup.WithoutPort(host);
             byName[name] = byName.TryGetValue(name, out var known) ? Math.Max(known, at) : at;
         }
         var exact = routeHosts.Where(h => !h.StartsWith("*.", StringComparison.Ordinal)).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -108,24 +113,10 @@ public sealed class RequestLogQueries
         return result;
     }
 
-    private static string WithoutPort(string host)
-    {
-        if (host.StartsWith('[')) return host.IndexOf(']') is var end and > 0 ? host[..(end + 1)] : host;
-        var colon = host.IndexOf(':');
-        return colon > 0 && host.IndexOf(':', colon + 1) < 0 ? host[..colon] : host;
-    }
-
     public async Task<TrafficStatistics> StatisticsAsync(TrafficFilter filter, CancellationToken ct = default)
     {
         var now = DateTimeOffset.UtcNow;
-        long? from = filter.Range switch
-        {
-            "1h" => now.AddHours(-1).ToUnixTimeMilliseconds(),
-            "24h" => now.AddHours(-24).ToUnixTimeMilliseconds(),
-            "7d" => now.AddDays(-7).ToUnixTimeMilliseconds(),
-            "30d" => now.AddDays(-30).ToUnixTimeMilliseconds(),
-            _ => null // "all"
-        };
+        var from = StartOf(filter.Range, now);
 
         var hosts = (await LoggedHostsAsync(300, ct)).Select(h => h.Host).ToList();
 
@@ -152,8 +143,9 @@ public sealed class RequestLogQueries
         {
             "2" => q.Where(r => r.Status >= 200 && r.Status < 300),
             "3" => q.Where(r => r.Status >= 300 && r.Status < 400),
-            "4" => q.Where(r => r.Status >= 400 && r.Status < 500),
+            "4" => q.Where(r => r.Status >= 400 && r.Status < 500 && r.Refusal == null),
             "5" => q.Where(r => r.Status >= 500),
+            "blocked" => q.Where(r => r.Refusal != null),
             _ => q
         };
 
@@ -163,8 +155,9 @@ public sealed class RequestLogQueries
             Total = g.LongCount(),
             C2 = g.Count(r => r.Status >= 200 && r.Status < 300),
             C3 = g.Count(r => r.Status >= 300 && r.Status < 400),
-            C4 = g.Count(r => r.Status >= 400 && r.Status < 500),
+            C4 = g.Count(r => r.Status >= 400 && r.Status < 500 && r.Refusal == null),
             C5 = g.Count(r => r.Status >= 500),
+            Refused = g.Count(r => r.Refusal != null),
             Avg = g.Where(r => r.Status != 101).Average(r => (double?)r.DurationMs),
             Hosts = g.Select(r => r.Host).Distinct().Count(),
             Clients = g.Select(r => r.RemoteIp).Distinct().Count(),
@@ -180,6 +173,7 @@ public sealed class RequestLogQueries
             C3xx = totals.C3,
             C4xx = totals.C4,
             C5xx = totals.C5,
+            Refused = totals.Refused,
             AvgDurationMs = totals.Avg ?? 0,
             DistinctHosts = totals.Hosts,
             DistinctClients = totals.Clients,
@@ -188,40 +182,50 @@ public sealed class RequestLogQueries
             TopClients = await TopAsync(q.GroupBy(r => r.RemoteIp), ct),
             TopCountries = await TopAsync(q.Where(r => r.Country != null).GroupBy(r => r.Country!), ct),
             Recent = (await q.OrderByDescending(r => r.Timestamp).Take(100)
-                    .Select(r => new { r.Timestamp, r.Host, r.Method, r.Path, r.Status, r.DurationMs, r.RemoteIp, r.Country })
+                    .Select(r => new { r.Timestamp, r.Host, r.Method, r.Path, r.Status, r.DurationMs, r.RemoteIp, r.Country, r.Refusal })
                     .ToListAsync(ct))
-                .Select(r => new TrafficRequest(Utc(r.Timestamp), r.Host, r.Method, r.Path, r.Status, r.DurationMs, r.RemoteIp, r.Country)).ToList(),
+                .Select(r => new TrafficRequest(Utc(r.Timestamp), r.Host, r.Method, r.Path, r.Status, r.DurationMs, r.RemoteIp, r.Country, r.Refusal)).ToList(),
             Series = series,
             SeriesUnit = unit,
             Hosts = hosts,
         };
     }
 
+    /// <summary>Where a period (1h, 24h, 7d, 30d) starts, in UTC unix milliseconds; null = everything that is stored.</summary>
+    internal static long? StartOf(string range, DateTimeOffset now) => range switch
+    {
+        "1h" => now.AddHours(-1).ToUnixTimeMilliseconds(),
+        "24h" => now.AddHours(-24).ToUnixTimeMilliseconds(),
+        "7d" => now.AddDays(-7).ToUnixTimeMilliseconds(),
+        "30d" => now.AddDays(-30).ToUnixTimeMilliseconds(),
+        _ => null // "all"
+    };
+
     private static DateTime Utc(long timestamp) => DateTimeOffset.FromUnixTimeMilliseconds(timestamp).UtcDateTime;
 
-    private static async Task<IReadOnlyList<TrafficCount>> TopAsync(IQueryable<IGrouping<string, RequestLog>> groups, CancellationToken ct) =>
+    internal static async Task<IReadOnlyList<TrafficCount>> TopAsync(IQueryable<IGrouping<string, RequestLog>> groups, CancellationToken ct) =>
         (await groups.Select(g => new { g.Key, C = g.Count() }).OrderByDescending(x => x.C).Take(10).ToListAsync(ct))
             .Select(x => new TrafficCount(x.Key, x.C)).ToList();
 
     /// <summary>Requests over time, with a bucket size that gives a readable number of bars (integer division of the timestamp: UTC
     /// minutes, hours or days). At most 400 bars, the latest ones.</summary>
-    private static async Task<(List<TrafficBucket>, string)> SeriesAsync(IQueryable<RequestLog> q, long start, long end, CancellationToken ct)
+    internal static async Task<(List<TrafficBucket>, string)> SeriesAsync(IQueryable<RequestLog> q, long start, long end, CancellationToken ct)
     {
         var span = end - start;
         var (size, unit, format) = span <= Hour * 3 / 2 ? (Minute, "minute", "HH:mm")
             : span <= 2 * Day ? (Hour, "hour", "HH:mm")
             : (Day, "day", "MM-dd");
         var counts = await q.GroupBy(r => r.Timestamp / size)
-            .Select(g => new { g.Key, C = g.Count(), E = g.Count(r => r.Status >= 400) })
-            .ToDictionaryAsync(x => x.Key, x => (x.C, x.E), ct);
+            .Select(g => new { g.Key, C = g.Count(), E = g.Count(r => r.Status >= 400 && r.Refusal == null), R = g.Count(r => r.Refusal != null) })
+            .ToDictionaryAsync(x => x.Key, x => (x.C, x.E, x.R), ct);
 
         var list = new List<TrafficBucket>();
         var last = end / size;
         for (var b = Math.Max(start / size, last - 399); b <= last; b++)
         {
             var at = Utc(b * size);
-            var (count, errors) = counts.GetValueOrDefault(b);
-            list.Add(new TrafficBucket(at, at.ToString(format, CultureInfo.InvariantCulture), count, errors));
+            var (count, errors, refused) = counts.GetValueOrDefault(b);
+            list.Add(new TrafficBucket(at, at.ToString(format, CultureInfo.InvariantCulture), count, errors, refused));
         }
         return (list, unit);
     }

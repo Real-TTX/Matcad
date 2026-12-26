@@ -87,6 +87,7 @@ builder.Services.AddSingleton<UpstreamHealthService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<UpstreamHealthService>());
 builder.Services.AddScoped<ProxyStatusService>();
 builder.Services.AddScoped<RequestLogQueries>();
+builder.Services.AddScoped<RefusalQueries>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<AuditLog>();
 
@@ -169,7 +170,15 @@ var app = builder.Build();
 // --- Database bootstrap + seed ---------------------------------------------
 using (var scope = app.Services.CreateScope())
 {
-    await DatabaseBootstrapper.InitializeAsync(scope.ServiceProvider.GetRequiredService<MatcadDbContext>(), app.Logger);
+    var database = scope.ServiceProvider.GetRequiredService<MatcadDbContext>();
+    var nameOldRefusals = await RefusalBackfill.IsDueAsync(database);
+    await DatabaseBootstrapper.InitializeAsync(database, app.Logger);
+    if (nameOldRefusals)
+    {
+        var routes = scope.ServiceProvider.GetRequiredService<RouteProvider>().All();
+        var named = await RefusalBackfill.RunAsync(database, routes, scope.ServiceProvider.GetRequiredService<ConfigStore>().Settings);
+        app.Logger.LogInformation("Named {Count} stored requests as refused by a country rule.", named);
+    }
     // MATCAD_ADMIN_PASSWORD = headless install (e.g. by Mattiverse): the admin gets that password, without the forced change.
     var seededFromEnv = await scope.ServiceProvider.GetRequiredService<AuthService>()
         .EnsureSeedAdmin(app.Logger, builder.Configuration["MATCAD_ADMIN_PASSWORD"]);

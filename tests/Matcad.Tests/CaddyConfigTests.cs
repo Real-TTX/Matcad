@@ -298,7 +298,7 @@ public sealed class CaddyConfigTests : IDisposable
         var matcher = refusal["match"]![0]!["not"]![0]!["header"]!;
         Assert.Equal(Secret, matcher["X-Edge"]![0]!.GetValue<string>()); // written the way the HTTP stack names it
         Assert.Single(matcher.AsObject());
-        var answer = refusal["handle"]![0]!;
+        var answer = refusal["handle"]![1]!;
         Assert.Equal("static_response", answer["handler"]!.GetValue<string>());
         Assert.Equal(403, answer["status_code"]!.GetValue<int>());
         Assert.Null(answer["body"]);
@@ -316,7 +316,8 @@ public sealed class CaddyConfigTests : IDisposable
         var refusal = Guard(route)["routes"]!.AsArray().Single()!;
         var ranges = refusal["match"]![0]!["not"]![0]!["remote_ip"]!["ranges"]!.AsArray().Select(r => r!.GetValue<string>());
         Assert.Equal(["10.0.0.0/8", "203.0.113.7", "fd00::/8"], ranges);
-        Assert.Equal(403, refusal["handle"]![0]!["status_code"]!.GetValue<int>());
+        Assert.Equal("notallowed", refusal["handle"]![0]!["value"]!.GetValue<string>()); // the reason, for the access log only
+        Assert.Equal(403, refusal["handle"]![1]!["status_code"]!.GetValue<int>());
     }
 
     [Fact]
@@ -334,7 +335,7 @@ public sealed class CaddyConfigTests : IDisposable
         Assert.Equal(2, refusals.Count);
         Assert.NotNull(refusals[0]!["match"]![0]!["not"]![0]!["remote_ip"]);
         Assert.NotNull(refusals[1]!["match"]![0]!["not"]![0]!["header"]);
-        Assert.All(refusals, r => Assert.Equal(403, r!["handle"]![0]!["status_code"]!.GetValue<int>()));
+        Assert.All(refusals, r => Assert.Equal(403, r!["handle"]![1]!["status_code"]!.GetValue<int>()));
     }
 
     [Fact]

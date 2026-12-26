@@ -15,7 +15,7 @@ namespace Matcad.Data.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.11");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.15");
 
             modelBuilder.Entity("Matcad.Data.AuditEntry", b =>
                 {
@@ -93,6 +93,10 @@ namespace Matcad.Data.Migrations
                         .HasMaxLength(512)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Refusal")
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("RemoteIp")
                         .IsRequired()
                         .HasMaxLength(45)
@@ -112,6 +116,10 @@ namespace Matcad.Data.Migrations
 
                     b.HasIndex("Timestamp", "Status")
                         .HasDatabaseName("IxRequestLogTimestampStatus");
+
+                    b.HasIndex("Timestamp", "Refusal", "Country", "Host", "RemoteIp")
+                        .HasDatabaseName("IxRequestLogRefused")
+                        .HasFilter("\"Refusal\" IS NOT NULL");
 
                     b.ToTable("RequestLog", (string)null);
                 });

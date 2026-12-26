@@ -527,18 +527,18 @@ public class CaddyConfigGenerator
                 var (ips, error) = RouteGuards.NormalizeIps(route.AllowedIps);
                 // An unusable list must not turn into "no list": that would leave the route open.
                 if (error != null || ips.Count == 0) return null;
-                refusals.Add(Refusal(new Dictionary<string, object?> { ["remote_ip"] = new Dictionary<string, object?> { ["ranges"] = ips } }));
+                refusals.Add(Refusal(Refusals.NotAllowed, new Dictionary<string, object?> { ["remote_ip"] = new Dictionary<string, object?> { ["ranges"] = ips } }));
             }
             if (route.BlockedIps.Count > 0)
             {
                 var (blocked, error) = RouteGuards.NormalizeIps(route.BlockedIps, RouteGuards.BlockedLabel);
                 if (error != null || blocked.Count == 0) return null;
-                refusals.Add(Refuse(new Dictionary<string, object?> { ["remote_ip"] = new Dictionary<string, object?> { ["ranges"] = blocked } }));
+                refusals.Add(Refuse(Refusals.Address, new Dictionary<string, object?> { ["remote_ip"] = new Dictionary<string, object?> { ["ranges"] = blocked } }));
             }
             if (route.RequireHeader != null)
             {
                 if (RouteGuards.CheckRequireHeader(route.RequireHeader) != null) return null;
-                refusals.Add(Refusal(new Dictionary<string, object?>
+                refusals.Add(Refusal(Refusals.Header, new Dictionary<string, object?>
                 {
                     ["header"] = new Dictionary<string, object?>
                     {
@@ -560,7 +560,7 @@ public class CaddyConfigGenerator
                         [region.Mode == RegionModes.Allow ? "allow_countries" : "deny_countries"] = region.Countries
                     }
                 });
-                refusals.Add(Refuse(new Dictionary<string, object?> { ["not"] = allowed }));
+                refusals.Add(Refuse(Refusals.Country, new Dictionary<string, object?> { ["not"] = allowed }));
             }
             return refusals.Count == 0 ? null : new Dictionary<string, object?> { ["handler"] = "subroute", ["routes"] = refusals };
         }
@@ -571,14 +571,19 @@ public class CaddyConfigGenerator
     }
 
     /// <summary>403 for a request that does NOT match (an allow list, a required header).</summary>
-    private static Dictionary<string, object?> Refusal(Dictionary<string, object?> matcher) =>
-        Refuse(new Dictionary<string, object?> { ["not"] = new[] { matcher } });
+    private static Dictionary<string, object?> Refusal(string reason, Dictionary<string, object?> matcher) =>
+        Refuse(reason, new Dictionary<string, object?> { ["not"] = new[] { matcher } });
 
-    /// <summary>403 (no body) for a request that matches one of the matcher sets.</summary>
-    private static Dictionary<string, object?> Refuse(params Dictionary<string, object?>[] matchers) => new()
+    /// <summary>403 (no body) for a request that matches one of the matcher sets. The access log says why (<see cref="Refusals"/>): a 403 of
+    /// the service behind a route looks the same otherwise. The visitor learns nothing of it.</summary>
+    private static Dictionary<string, object?> Refuse(string reason, params Dictionary<string, object?>[] matchers) => new()
     {
         ["match"] = matchers,
-        ["handle"] = new object[] { new Dictionary<string, object?> { ["handler"] = "static_response", ["status_code"] = 403 } },
+        ["handle"] = new object[]
+        {
+            new Dictionary<string, object?> { ["handler"] = "log_append", ["key"] = Refusals.LogField, ["value"] = reason },
+            new Dictionary<string, object?> { ["handler"] = "static_response", ["status_code"] = 403 }
+        },
         ["terminal"] = true
     };
 
@@ -595,6 +600,7 @@ public class CaddyConfigGenerator
         ["routes"] = new[]
         {
             Refuse(
+                Refusals.Exploit,
                 new Dictionary<string, object?> { ["path_regexp"] = new Dictionary<string, object?> { ["pattern"] = ExploitPathPattern } },
                 // A CEL raw string takes the pattern as it is; Caddy turns the placeholder into a lookup of the query.
                 new Dictionary<string, object?> { ["expression"] = "{http.request.uri.query}.matches(r'" + ExploitQueryPattern + "')" })

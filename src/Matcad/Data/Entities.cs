@@ -77,6 +77,9 @@ public class RequestLog
     public string RemoteIp { get; set; } = "";
     /// <summary>ISO 3166-1 alpha-2 of the client address, null when it is not known.</summary>
     public string? Country { get; set; }
+    /// <summary>Why a rule of Matcad refused the request (a code of <see cref="Matcad.Services.Refusals"/>); null for every other request,
+    /// a 403 of the service behind the route included.</summary>
+    public string? Refusal { get; set; }
 }
 
 /// <summary>

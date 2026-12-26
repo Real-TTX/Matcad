@@ -157,8 +157,8 @@ public class LogIngestService : BackgroundService
             await using var command = (SqliteCommand)db.Database.GetDbConnection().CreateCommand();
             command.Transaction = (SqliteTransaction)tx.GetDbTransaction();
             command.CommandText = """
-                INSERT INTO "RequestLog" ("Timestamp", "Host", "Method", "Path", "Status", "DurationMs", "RemoteIp", "Country")
-                VALUES ($timestamp, $host, $method, $path, $status, $duration, $ip, $country)
+                INSERT INTO "RequestLog" ("Timestamp", "Host", "Method", "Path", "Status", "DurationMs", "RemoteIp", "Country", "Refusal")
+                VALUES ($timestamp, $host, $method, $path, $status, $duration, $ip, $country, $refusal)
                 """;
             var timestamp = command.Parameters.Add("$timestamp", SqliteType.Integer);
             var host = command.Parameters.Add("$host", SqliteType.Text);
@@ -168,6 +168,7 @@ public class LogIngestService : BackgroundService
             var duration = command.Parameters.Add("$duration", SqliteType.Real);
             var ip = command.Parameters.Add("$ip", SqliteType.Text);
             var country = command.Parameters.Add("$country", SqliteType.Text);
+            var refusal = command.Parameters.Add("$refusal", SqliteType.Text);
             command.Prepare();
             foreach (var (row, _) in entries)
             {
@@ -179,6 +180,7 @@ public class LogIngestService : BackgroundService
                 duration.Value = row.DurationMs;
                 ip.Value = row.RemoteIp;
                 country.Value = (object?)row.Country ?? DBNull.Value;
+                refusal.Value = (object?)row.Refusal ?? DBNull.Value;
                 await command.ExecuteNonQueryAsync(ct);
             }
             await tx.CommitAsync(ct);
@@ -208,13 +210,14 @@ public class LogIngestService : BackgroundService
             var status = root.TryGetProperty("status", out var st) ? st.GetInt32() : 0;
             var durationMs = (root.TryGetProperty("duration", out var d) ? d.GetDouble() : 0) * 1000;
             var country = CountryOf(countries, ip);
+            var refusal = Refusals.Of(GetString(root, Refusals.LogField));
 
             var row = new RequestLog
             {
                 Timestamp = timestamp, Host = host, Path = path, Method = method,
-                Status = status, RemoteIp = ip, DurationMs = durationMs, Country = country
+                Status = status, RemoteIp = ip, DurationMs = durationMs, Country = country, Refusal = refusal
             };
-            var entry = new LogEntry(DateTimeOffset.FromUnixTimeMilliseconds(timestamp).UtcDateTime, host, method, path, status, ip, durationMs, country);
+            var entry = new LogEntry(DateTimeOffset.FromUnixTimeMilliseconds(timestamp).UtcDateTime, host, method, path, status, ip, durationMs, country, refusal);
             return (row, entry);
         }
         catch

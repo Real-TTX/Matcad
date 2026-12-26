@@ -489,7 +489,7 @@ public class RouteGuardApiTests : IClassFixture<MatcadFactory>
         var config = JsonNode.Parse(_factory.Services.GetRequiredService<CaddyService>().BuildJson())!;
         var handlers = config["apps"]!["http"]!["servers"]!["port_8191"]!["routes"]![0]!["handle"]!.AsArray();
         Assert.Equal("subroute", handlers[0]!["handler"]!.GetValue<string>());
-        Assert.Equal(403, handlers[0]!["routes"]![0]!["handle"]![0]!["status_code"]!.GetValue<int>());
+        Assert.Equal(403, handlers[0]!["routes"]![0]!["handle"]![1]!["status_code"]!.GetValue<int>());
     }
 }
 

@@ -3,10 +3,11 @@ using System.Threading.Channels;
 namespace Matcad.Services;
 
 /// <summary>Lightweight DTO pushed to the real-time log stream (SSE). The path has no query string (tokens live there);
-/// the country is the ISO code of the client address, or null when it is not known.</summary>
+/// the country is the ISO code of the client address, or null when it is not known; the refusal is why a rule of Matcad turned the
+/// request away (<see cref="Refusals"/>), null otherwise.</summary>
 public record LogEntry(
     DateTime Timestamp, string Host, string Method, string Path,
-    int Status, string RemoteIp, double DurationMs, string? Country = null);
+    int Status, string RemoteIp, double DurationMs, string? Country = null, string? Refusal = null);
 
 /// <summary>
 /// Fan-out hub for the live log stream. The ingest service publishes entries;
