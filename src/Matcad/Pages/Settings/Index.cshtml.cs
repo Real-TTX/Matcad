@@ -406,7 +406,11 @@ public class IndexModel : PageModel
             if (CaddyAdminAddress.Normalize(CaddyAdminUrl) is { } adminUrl) s.CaddyAdminUrl = adminUrl;
             else Fail(nameof(CaddyAdminUrl), "An address like http://caddy:2019.");
         }
-        if (Posted(nameof(AcmeEmail))) s.AcmeEmail = AcmeEmail?.Trim() ?? "";
+        if (Posted(nameof(AcmeEmail)))
+        {
+            if (AcmeAddress.MayStore(AcmeEmail, s.AcmeEmail)) s.AcmeEmail = AcmeEmail?.Trim() ?? "";
+            else Fail(nameof(AcmeEmail), AcmeAddress.Refused);
+        }
         if (Posted(nameof(AcmePropagationDelaySeconds))) s.AcmePropagationDelaySeconds = AcmePropagationDelaySeconds < 0 ? 0 : AcmePropagationDelaySeconds;
         if (Posted(nameof(AcmePropagationTimeoutSeconds))) s.AcmePropagationTimeoutSeconds = AcmePropagationTimeoutSeconds < 0 ? -1 : AcmePropagationTimeoutSeconds;
         if (Posted(nameof(RawCaddyJson)))

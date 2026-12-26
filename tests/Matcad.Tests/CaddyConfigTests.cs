@@ -183,7 +183,7 @@ public sealed class CaddyConfigTests : IDisposable
     public void A_wildcard_with_a_provider_gets_a_dns_challenge_policy()
     {
         _store.UpsertProvider(new ProviderConfig { Name = "netcup", Type = "netcup", Credentials = new() { ["api_key"] = "k" } }, null);
-        _store.UpsertRoute(new RouteConfig { Host = "*.example.com", Wildcard = true, Upstream = "a:1", ProviderId = _store.Providers.Single().Id, AcmeEmail = "me@example.org" }, null);
+        _store.UpsertRoute(new RouteConfig { Host = "*.example.com", Wildcard = true, Upstream = "a:1", ProviderId = _store.Providers.Single().Id, AcmeEmail = "me@contoso.com" }, null);
         _store.UpsertRoute(new RouteConfig { Host = "example.com", Upstream = "a:1" }, null);
         var settings = _store.Settings;
         settings.AcmePropagationDelaySeconds = 120;
@@ -194,7 +194,7 @@ public sealed class CaddyConfigTests : IDisposable
 
         Assert.Equal(["*.example.com", "example.com"], policy["subjects"]!.AsArray().Select(s => s!.GetValue<string>()));
         var issuer = policy["issuers"]![0]!;
-        Assert.Equal("me@example.org", issuer["email"]!.GetValue<string>());
+        Assert.Equal("me@contoso.com", issuer["email"]!.GetValue<string>());
         var dns = issuer["challenges"]!["dns"]!;
         Assert.Equal("netcup", dns["provider"]!["name"]!.GetValue<string>());
         Assert.Equal("k", dns["provider"]!["api_key"]!.GetValue<string>());

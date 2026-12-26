@@ -52,10 +52,15 @@ public class RouteProvider
         };
     }
 
-    public List<RouteConfig> All()
+    public List<RouteConfig> All() => Of(_store.Routes);
+
+    /// <summary>The routes as they would be without the stored one with this id: a container or Matcad's own page may take its host again.</summary>
+    public List<RouteConfig> AllWithout(long id) => Of(_store.Routes.Where(r => r.Id != id).ToList());
+
+    private List<RouteConfig> Of(IReadOnlyList<RouteConfig> stored)
     {
         var byHost = new Dictionary<string, RouteConfig>(StringComparer.OrdinalIgnoreCase);
-        foreach (var r in _store.Routes)
+        foreach (var r in stored)
             if (r.ListenPort is not > 0 && !string.IsNullOrWhiteSpace(r.Host)) byHost[r.Host] = r;
 
         var system = SystemRoute();
@@ -66,7 +71,7 @@ public class RouteProvider
 
         var result = byHost.Values.ToList();
         // Port-bound routes are keyed by their listen port, not a host, so they're not in byHost.
-        result.AddRange(_store.Routes.Where(r => r.ListenPort > 0));
+        result.AddRange(stored.Where(r => r.ListenPort > 0));
         return result;
     }
 }

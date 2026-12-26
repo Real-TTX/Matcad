@@ -8,7 +8,7 @@ namespace Matcad.Config;
 /// </summary>
 public static partial class RouteLocations
 {
-    private const int MaxLocations = 20;
+    public const int MaxLocations = 20;
     private const int MaxPathLength = 200;
 
     /// <summary>

@@ -139,6 +139,9 @@ public sealed class AuditChangesTests
         var (_, found) = await admin.GetAsync("/Settings/Audit?q=LINKED.example");
         var (_, team) = await admin.GetAsync("/Settings/Audit?q=team%3A");
         var (_, deleted) = await admin.GetAsync("/Settings/Audit?q=gone_a");
+        var (_, own) = await admin.GetAsync("/Settings/Audit?kind=Route&subject=example.net");
+        Assert.DoesNotContain("inked.example.net", own); // a name that only ends alike is another object
+        Assert.Contains("Name: example.net", own);
         var (_, users) = await admin.GetAsync("/Settings/Audit?kind=User");
         var (_, page) = await admin.GetAsync($"/Routes/Edit?id={route.Id}");
         var (_, loginPage) = await admin.GetAsync($"/Authentications/Edit?id={login}");
@@ -149,7 +152,7 @@ public sealed class AuditChangesTests
         Assert.Contains("2 entries", deleted); // the underscore is meant as it is
         Assert.DoesNotContain("/Routes/Edit?id=", deleted.Split("<table")[1]);
         Assert.Matches("<a href=\"/Settings/User\\?id=\\d+\">audit-link-admin</a>: Role \\(Admin\\)", users);
-        Assert.Contains("href=\"/Settings/Audit?kind=Route&amp;q=Linked.example.net\"", page);
-        Assert.Contains("href=\"/Settings/Audit?kind=Authentication&amp;q=Team%3A%20login\"", loginPage);
+        Assert.Contains("href=\"/Settings/Audit?kind=Route&amp;subject=Linked.example.net\"", page);
+        Assert.Contains("href=\"/Settings/Audit?kind=Authentication&amp;subject=Team%3A%20login\"", loginPage);
     }
 }

@@ -986,7 +986,7 @@ public class CaddyConfigGenerator
             };
             // Per-domain email overrides the global one; fall back to the global
             // setting when the route doesn't specify its own.
-            if (UsableEmail(string.IsNullOrWhiteSpace(route.AcmeEmail) ? settings.AcmeEmail : route.AcmeEmail) is { } acmeEmail)
+            if (AcmeAddress.Usable(string.IsNullOrWhiteSpace(route.AcmeEmail) ? settings.AcmeEmail : route.AcmeEmail) is { } acmeEmail)
                 issuer["email"] = acmeEmail;
 
             // One wildcard cert per domain. Caddy subsumes concrete subdomains
@@ -1014,12 +1014,12 @@ public class CaddyConfigGenerator
 
     /// <summary>
     /// The policy for the hosts that get a certificate of their own: Caddy's defaults with the ACME e-mail address of the settings. It names no hosts,
-    /// so <see cref="CaddyService"/> puts it behind all others; localhost, IP addresses and names like nas.local stay with Caddy's internal CA by
-    /// themselves (checked against a real Caddy). Null without an address or without such a host: the config stays as it was.
+    /// so <see cref="CaddyService"/> puts it behind all others; localhost, private IP addresses and names like nas.local stay with Caddy's internal CA by
+    /// themselves (checked against a real Caddy), the others need <see cref="InternalAddresses"/>. Null without an address or without such a host: the config stays as it was.
     /// </summary>
     public object? BuildDefaultTlsPolicy()
     {
-        if (UsableEmail(_store.Settings.AcmeEmail) is not { } email) return null;
+        if (AcmeAddress.Usable(_store.Settings.AcmeEmail) is not { } email) return null;
         var plan = CertificatePlanner.Plan(_routes.All().Where(r => !(r.ListenPort > 0)), _store.Providers);
         if (plan.Individual.Count == 0) return null;
         return new Dictionary<string, object?>
@@ -1028,17 +1028,10 @@ public class CaddyConfigGenerator
         };
     }
 
-    /// <summary>
-    /// The contact address for the ACME account, or null. Let's Encrypt rejects contact emails on the example.com domain ("forbidden domain"), which
-    /// would fail account registration and block ALL certificate issuance: such placeholder emails are dropped, so Caddy registers without a
-    /// contact instead of breaking everything.
-    /// </summary>
-    private static string? UsableEmail(string? address)
-    {
-        var email = address?.Trim() ?? "";
-        return email.Length == 0 || email.EndsWith("@example.com", StringComparison.OrdinalIgnoreCase)
-                                 || email.EndsWith(".example.com", StringComparison.OrdinalIgnoreCase) ? null : email;
-    }
+    /// <summary>The IP addresses that routes have as their host. Caddy gives a public one its internal CA only while there is no policy at all; beside
+    /// the policy above it would order a certificate for it, which the authority refuses again and again.</summary>
+    public IReadOnlyList<string> InternalAddresses() =>
+        CertificatePlanner.Plan(_routes.All().Where(r => !(r.ListenPort > 0)), _store.Providers).Internal.Where(h => System.Net.IPAddress.TryParse(h, out _)).ToList();
 
     /// <summary>The Location of a redirect. Caddy replaces {placeholders} in it, so braces are sent percent-encoded: only a trailing
     /// {http.request.uri} stays a placeholder: what <paramref name="keepPath"/> adds (path and query of the request), and what older

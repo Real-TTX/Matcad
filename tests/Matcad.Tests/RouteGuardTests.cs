@@ -571,8 +571,8 @@ public class RouteGuardPageTests : IClassFixture<MatcadFactory>
         Assert.Contains("203.0.113.7", html);
         Assert.Equal(3, Regex.Matches(html, "placeholder=\"Saved. Leave empty to keep it.\"").Count); // two headers and the required header
         Assert.DoesNotMatch(@"<details[^>]*id=""route-access""", html); // the guards stand in the Access section
-        Assert.Matches(@"<details class=""mat-collapse mc-fold"" open=""open"" id=""route-ips""", html); // and a guard that is set is never folded away
-        Assert.Matches(@"<details class=""mat-collapse mc-fold"" open=""open"" id=""route-header""", html);
+        Assert.Matches(@"<details class=""mat-collapse mc-fold mat-anchor"" open=""open"" id=""route-ips""", html); // and a guard that is set is never folded away
+        Assert.Matches(@"<details class=""mat-collapse mc-fold mat-anchor"" open=""open"" id=""route-header""", html);
         Assert.DoesNotMatch(@"type=""password""[^>]*\svalue=", html); // no password field carries a value
     }
 

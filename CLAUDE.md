@@ -320,7 +320,9 @@ invalid stored redirect target falls back to the 404 page; a restored backup is 
 push. It puts the old text back only when Caddy takes the config with it. Extra JSON must be an object. `ApplyAsync(force: true)` sends `Cache-Control: must-revalidate` (without it Caddy
 ignores an unchanged config); only `RetryCertificatesAsync` ("Try again" on the certificates page) uses it, at most once a minute, because every try is an order at the authority, and not for a
 rate limit; `ProxyMonitor.CheckAfterRetry` looks 15 s later. `BuildDefaultTlsPolicy` (the ACME e-mail address for the certificates of single hosts) has no subjects and must stay the LAST
-policy: Caddy ignores policies behind it and refuses a second one, so `BuildNode` appends it after the merge of the extra JSON; without an address the config does not change.
+policy: Caddy ignores policies behind it and refuses a second one, so `BuildNode` appends it after the merge of the extra JSON; without an address the config does not change. In front of it goes a policy with the
+internal CA for the routes whose host is an IP address (Caddy orders public ones at the authority as soon as there is any policy). `AcmeAddress.Usable` leaves out every address an authority refuses (no public domain, example.org, ...):
+an account that cannot be registered means no certificate at all. Caddy remembers an address it has used until it restarts.
 `CaddyApplyResult.Plain` / `CaddyPush.Reason` = Caddy's answer without its wrapping. The last step of the setup reads `LastApply`; the setup is complete whatever it says.
 
 **Certificate reasons** (why Caddy could not get a certificate; capability `certificateReasons`): `CaddyConfigGenerator` ALWAYS adds the log `tls`
@@ -449,7 +451,7 @@ back from now, each with its 5xx and its refusals, a link to the statistics of e
 closed (`FailClosed`, one entry), certificates (one entry per cause), country rules without a usable GeoIP database, hosts with 502/504 (up to three by name, `UpstreamErrorHostsAsync`); never a repeat of the alert. While there is no route of the user's own or
 from Docker, "Get started" stands instead of the bars. The live log is the partial `_LiveLog` (`LiveLogModel(Full)`: compact on the dashboard, the whole
 page on `/Logs`) with `js/live-log.js` (it uses `window.matcadConnection` of `matcad.js`): a status pill, Pause/Resume (`aria-pressed`, the newest
-500 lines collected meanwhile), All/4xx/5xx/Blocked (a refusal is no 4xx there; the reason is its tooltip), on /Logs a text filter (host, path, method, status, address, country) that lives in the address (`?q=&show=`), host, client and country as links to their statistics, an IPv6 address on a line of its own, two rows a line in a narrow card, and the DB-IP credit once a country shows. While the live log is off there is no
+500 lines collected meanwhile), All/4xx/5xx/Blocked (a refusal is no 4xx there; its rule stands beside the path), on /Logs a text filter (host, path, method, status, address, country) that lives in the address (`?q=&show=`), host, client and country as links to their statistics, an IPv6 address on a line of its own, two rows a line in a narrow card, and the DB-IP credit once a country shows. While the live log is off there is no
 `#log-stream` (no stream is opened). "Off" only for the server's `off` event or its 204; `signedout` reloads the page; any other stream the browser
 gives up on is asked once more without following redirects (204 = Off, a redirect = reload, else "Disconnected", tried again with a backoff once
 `/healthz` answers, never a reload loop). A tab hidden for 5 s closes its stream and opens it again when shown (six HTTP/1.1 connections per host).
@@ -466,7 +468,9 @@ search redirects to `client=`. A host filter `*.zone` is a wildcard route withou
 `{"handler": "log_append", "key": "matcad_refused", "value": <code>}` (`Refusals`: country, address, notallowed, header, exploit), so the reason comes from Caddy's own field, never
 from the status or anything a visitor sends; the ingest keeps only a known code (`RequestLog.Refusal`, partial index). Rows of before get `country` once, at the first start after
 the update, where it is certain (`RefusalBackfill`). The countries are listed completely ("No country" too, `country=none`), with what was let through from them in the same time. Which rule it was is
-read off the routes of today (`IndexModel.RulesOf`): the default country rule once, any other with its route and its place in the editor. "Allow <country>" shows only to an administrator and only
+read off the routes of today (`IndexModel.RulesOf`): the default country rule once, any other with its route and its place in the editor; a rule is a link only when the filter shows exactly its requests
+(`RequestLogQueries.IsOfHost`). A bar links from the start of the chosen time (`SeriesChartModel.From`), so its page has the same number. The search redirects to the one thing it names, else offers what contains the text.
+With a host filter `OfHost(rare: true)` compares `Host + ""`: the index on the host would make SQLite read every request of the host instead of the few refused ones. "Allow <country>" shows only to an administrator and only
 while the default rule refuses it; it leads to the rule with the country filled in (`/Settings?tab=region&country=`), nothing changes before the save. Statistics and Blocked share `_Period`,
 `_SeriesChart`, `_TopList`, `_Older` and `PageAddress`. The colour of a refusal is the grey `--mc-blocked`: settled, no alarm.
 
@@ -476,8 +480,9 @@ as visible tags what is not a column: wildcard, passthrough, source, `Ui.Managed
 `RouteUi.CountryTag`, a warning pill while the GeoIP database is missing), "Not logged". An active route that fails closed shows "Answers 503"
 with the reason under it (`Controls/FailClosed.cs`: the conditions and order of `CaddyConfigGenerator.BuildHandlers` - change both together; a
 test builds the config for each case and compares). The certificate cell names the certificate and shows a pill (Failed, Expires soon) that leads to its row, only when it needs a look. The default country rule stands once above the table; a row
-gets a country tag only for a rule that differs from it (`RouteUi.OwnRegion`). "Answers 502/504" (`status=failing`) comes from `Services/TargetFailures`: the last answer of a host within the last hour;
-refusals and the 308 never count, nor errors older than the last save of the route, and with both logs off nothing is claimed. "Pending" for a certificate appears only after the monitor has
+gets a country tag only for a rule that differs from it (`RouteUi.OwnRegion`). "Answers 502/504" (`status=failing`) comes from `Services/TargetFailures`: the newest answer of all hosts of a route within the last hour;
+refusals and the 308 never count, nor (on a route with a login) what the login could have answered (302, 401, `/auth/`), nor answers from before the last save of the route or before the host left another
+route (switched off, deleted, renamed: `ConfigStore.LeftHosts`); a redirect has no target, and with both logs off nothing is claimed. "Pending" for a certificate appears only after the monitor has
 checked once. On a phone the grouped table draws its own cards
 (`ui:routes` in `matcad.css`: MatUi leaves groups out of its record cards). The search (`IndexModel.Matches`) looks at host, port, name, every target and the name of the login. The toolbar filters by status (`status=closed` too) and by protection
 (`guard=auth|guard|geo`). The editor is the long form of the toolkit: `mat-with-toc` with one `mat-card mat-anchor` per section (Host, Target,
@@ -492,7 +497,8 @@ hidden, not disabled). The line under the host says what its certificate will be
 typed: `RouteFormErrors.FieldOf` puts the message of a rule at its field (the rules name it first: "Allowed IPs: ..."), the
 `data-validation-summary` alert links to it (a row of a table by its id `LocationPaths_1`), and the index marks the section with a count; the script opens a folded block and focuses the first refused field.
 "Test connection" (`RouteTester`) and the health checks connect through `Services/UpstreamProbe` only: no redirects, 5 s, the insecure client only for a route that skips TLS verification,
-Caddy's admin ports refused before connecting, nothing saved, no header value of the route sent. Who answers when a route is off, deleted or renamed is decided in `Config/RouteAfter` (exact host,
+Caddy's admin ports refused before connecting, nothing saved, no header value of the route sent, the Host header of the route only to its own upstreams (not to the targets of paths), no more targets than a route can have.
+The script takes only the result out of the answer, so typed secrets stay in the form. A form with a handler button needs an address of its own on Save (`asp-page="Edit"`), or Save repeats the handler after it. Who answers when a route is off, deleted or renamed is decided in `Config/RouteAfter` (exact host,
 wildcard one level, passthrough zone, catch-all): change it together with the order of the Caddy config. `/Routes/Edit?host=` prefills a new route or leads to the one that has the host; it is
 untrusted and dropped when it is no valid host. The head of Access links what was blocked in the last 7 days.
 The countries are a multiple select picker (`data-picker="select"`, value "AT, CH, DE", which `SplitCountries` reads), names from `Countries.cs`.

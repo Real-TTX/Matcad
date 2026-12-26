@@ -76,9 +76,11 @@ public sealed class AuditLog
     public Task<AuditPage> ListAsync(string? search, string? kind, int take, CancellationToken ct = default) =>
         ListAsync(search, kind, 0, take, ct);
 
-    /// <summary>One page of the entries, newest first: <paramref name="skip"/> entries are left out before <paramref name="take"/> are read.</summary>
-    public async Task<AuditPage> ListAsync(string? search, string? kind, int skip, int take, CancellationToken ct = default)
+    /// <summary>One page of the entries, newest first: <paramref name="skip"/> entries are left out before <paramref name="take"/> are read;
+    /// <paramref name="subject"/>: the entries of exactly this object, however alike the names of others are.</summary>
+    public async Task<AuditPage> ListAsync(string? search, string? kind, int skip, int take, CancellationToken ct = default, string? subject = null)
     {
+        static string Escaped(string text) => text.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
         using var scope = _scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MatcadDbContext>();
         var kinds = await db.AuditEntries.AsNoTracking().Select(e => e.Kind).Distinct().OrderBy(k => k).ToListAsync(ct);
@@ -87,8 +89,13 @@ public sealed class AuditLog
         if (!string.IsNullOrWhiteSpace(search))
         {
             // LIKE compares without case in SQLite (Contains does not); its own characters in the search are meant as they are.
-            var pattern = "%" + search.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+            var pattern = "%" + Escaped(search) + "%";
             q = q.Where(e => EF.Functions.Like(e.Subject, pattern, "\\") || EF.Functions.Like(e.Actor, pattern, "\\") || EF.Functions.Like(e.Action, pattern, "\\"));
+        }
+        if (!string.IsNullOrWhiteSpace(subject))
+        {
+            var (whole, withFields) = (Escaped(subject), Escaped(subject) + ": %");
+            q = q.Where(e => EF.Functions.Like(e.Subject, whole, "\\") || EF.Functions.Like(e.Subject, withFields, "\\"));
         }
         var total = await q.CountAsync(ct);
         var entries = await q.OrderByDescending(e => e.CreateDate).ThenByDescending(e => e.Id).Skip(Math.Max(0, skip)).Take(take).ToListAsync(ct);

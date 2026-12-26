@@ -103,6 +103,7 @@
 .mc-log__path--rule { display: flex; gap: var(--mat-space-2); }
 .mc-log__what { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mc-log__rule { flex: none; color: var(--mat-text-muted); font-family: var(--mat-font); }
+.mc-log__line > .mc-log__rule--line { display: none; }
 .mc-log--cc .mc-log__cc { display: block; }
 .mc-log__st-2 { color: var(--mat-success-text); }
 .mc-log__st-3 { color: var(--mat-info-text); }
@@ -125,6 +126,8 @@
   .mc-log__line--v6 { grid-template-areas: "time status dur cc" "ip ip ip ip" "method url url url"; }
   .mc-log--cc .mc-log__line--v6 { grid-template-areas: "time status dur . cc" "ip ip ip ip ip" "method url url url url"; }
   .mc-log__line--v6 > .mc-log__ip { text-align: start; white-space: normal; overflow-wrap: anywhere; }
+  .mc-log__path--rule > .mc-log__rule { display: none; }
+  .mc-log__line > .mc-log__rule--line { display: block; grid-column: 2 / -1; }
   .mc-log__head { display: none; }
   .mc-log__lines > .mc-log__line:first-child { padding-top: 0; }
 }

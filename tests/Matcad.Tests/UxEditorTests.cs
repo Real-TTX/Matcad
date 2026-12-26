@@ -161,7 +161,7 @@ public sealed class UxEditorTests(QuietFactory factory) : IClassFixture<QuietFac
 
         static (bool Open, string State) Fold(string page, string id)
         {
-            var m = Regex.Match(page, $"(?s)<details class=\"mat-collapse mc-fold\"([^>]*?) id=\"{id}\">.*?data-fold-state>([^<]*)<");
+            var m = Regex.Match(page, $"(?s)<details class=\"mat-collapse mc-fold(?: mat-anchor)?\"([^>]*?) id=\"{id}\">.*?data-fold-state>([^<]*)<");
             Assert.True(m.Success, id);
             return (m.Groups[1].Value.Contains("open"), m.Groups[2].Value);
         }

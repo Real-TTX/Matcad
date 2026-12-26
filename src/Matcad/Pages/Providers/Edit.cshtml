@@ -47,7 +47,8 @@
     </section>
 
     <mat-form-buttons>
-        <button type="submit" class="mat-btn mat-btn--primary">@Ui.Icon("save")<span>Save</span></button>
+        @* An address of its own: after a test the page is at ?handler=Test, and Save would only test again. *@
+        <button type="submit" class="mat-btn mat-btn--primary" asp-page="Edit" asp-route-id="@Model.Id">@Ui.Icon("save")<span>Save</span></button>
         <button type="submit" class="mat-btn mat-btn--secondary" asp-page-handler="Test" formnovalidate>@Ui.Icon("check-circle")<span>Test connection</span></button>
         <a class="mat-btn mat-btn--secondary" asp-page="Index">@Ui.Icon("back")<span>Back</span></a>
         @if (!Model.IsNew)

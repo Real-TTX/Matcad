@@ -81,7 +81,7 @@ public sealed class CaddyPushTests : IDisposable
         _store.UpsertRoute(new RouteConfig { Host = "*.example.org", Wildcard = true, Upstream = "a:1", ProviderId = _store.Providers.Single().Id }, null);
         _store.UpsertRoute(new RouteConfig { Host = "app.example.org", Upstream = "a:1" }, null);
         var before = _caddy.BuildJson();
-        Settings(s => s.AcmeEmail = "certs@example.org");
+        Settings(s => s.AcmeEmail = "certs@contoso.com");
         Assert.Single(Policies()!); // the wildcard covers everything: no policy without use
 
         _store.UpsertRoute(new RouteConfig { Host = "shop.example.net", Upstream = "a:1" }, null);
@@ -89,7 +89,7 @@ public sealed class CaddyPushTests : IDisposable
         Assert.Equal(2, Policies()!.Count);
         Assert.Equal(["*.example.org"], Policies()![0]!["subjects"]!.AsArray().Select(s => s!.GetValue<string>()));
         Assert.Equal("netcup", Policies()![0]!["issuers"]![0]!["challenges"]!["dns"]!["provider"]!["name"]!.GetValue<string>());
-        Assert.Equal("""{"issuers":[{"module":"acme","email":"certs@example.org"}]}""", Policies()![1]!.ToJsonString());
+        Assert.Equal("""{"issuers":[{"module":"acme","email":"certs@contoso.com"}]}""", Policies()![1]!.ToJsonString());
 
         // Without an address, or with a placeholder that the authority refuses, nothing changes.
         _store.DeleteRoute(_store.Routes.Single(r => r.Host == "shop.example.net").Id);
@@ -102,12 +102,49 @@ public sealed class CaddyPushTests : IDisposable
     }
 
     [Theory]
+    [InlineData("certs@contoso.com", true)]
+    [InlineData(" first.last+tag@mail.contoso.com ", true)]
+    [InlineData("admin@example.org", false)]
+    [InlineData("admin@nas.local", false)]
+    [InlineData("admin@home.lan", false)]
+    [InlineData("admin@localhost", false)]
+    [InlineData("admin@192.168.1.2", false)]
+    [InlineData("a@b@contoso.com", false)]
+    [InlineData("a b@contoso.com", false)]
+    [InlineData("admin", false)]
+    [InlineData("", false)]
+    public void An_address_that_an_authority_refuses_never_reaches_caddy(string address, bool usable)
+    {
+        _store.UpsertRoute(new RouteConfig { Host = "shop.contoso.com", Upstream = "a:1" }, null);
+        Settings(s => s.AcmeEmail = address);
+
+        Assert.Equal(usable ? 1 : 0, Policies()?.Count ?? 0);
+        Assert.Equal(usable, AcmeAddress.Usable(address) == address.Trim() && address.Length > 0);
+        Assert.Equal(usable || address.Length == 0, AcmeAddress.MayStore(address, ""));
+        Assert.True(AcmeAddress.MayStore(address, address)); // what is stored already does not block another change
+    }
+
+    [Fact]
+    public void A_public_address_as_host_keeps_the_internal_ca()
+    {
+        _store.UpsertRoute(new RouteConfig { Host = "shop.contoso.com", Upstream = "a:1" }, null);
+        _store.UpsertRoute(new RouteConfig { Host = "203.0.113.7", Upstream = "a:1" }, null);
+        Settings(s => s.AcmeEmail = "certs@contoso.com");
+
+        Assert.Equal("""{"subjects":["203.0.113.7"],"issuers":[{"module":"internal"}]}""", Policies()![0]!.ToJsonString());
+        Assert.Equal(2, Policies()!.Count);
+
+        Settings(s => s.RawCaddyJson = """{"apps":{"tls":{"automation":{"policies":[{"subjects":["203.0.113.7"],"issuers":[{"module":"acme"}]}]}}}}""");
+        Assert.Equal(2, Policies()!.Count); // a name in two policies is refused by Caddy
+    }
+
+    [Theory]
     [InlineData("localhost")]
     [InlineData("nas.localhost")]
     [InlineData("192.168.1.2")]
     public void A_host_of_the_internal_ca_needs_no_policy(string host)
     {
-        Settings(s => s.AcmeEmail = "certs@example.org");
+        Settings(s => s.AcmeEmail = "certs@contoso.com");
         _store.UpsertRoute(new RouteConfig { Host = host, Upstream = "a:1" }, null);
         _store.UpsertRoute(new RouteConfig { ListenPort = 8100, Upstream = "http://a:1" }, null);
 
@@ -121,7 +158,7 @@ public sealed class CaddyPushTests : IDisposable
         _store.UpsertRoute(new RouteConfig { Host = "shop.example.net", Upstream = "a:1" }, null);
         Settings(s =>
         {
-            s.AcmeEmail = "certs@example.org";
+            s.AcmeEmail = "certs@contoso.com";
             s.RawCaddyJson = """{"apps":{"tls":{"automation":{"policies":[{"subjects":["shop.example.net"],"issuers":[{"module":"internal"}]}]}}}}""";
         });
         Assert.Equal(["internal", "acme"], Policies()!.Select(p => p!["issuers"]![0]!["module"]!.GetValue<string>()));
@@ -246,7 +283,7 @@ public sealed class CaddyPushPageTests : IDisposable
     {
         const string name = "push-admin";
         using (var scope = _app.Services.CreateScope())
-            await scope.ServiceProvider.GetRequiredService<AuthService>().CreateUser(name, $"{name}@example.org", name + "-password", UserRole.Admin, null);
+            await scope.ServiceProvider.GetRequiredService<AuthService>().CreateUser(name, $"{name}@contoso.com", name + "-password", UserRole.Admin, null);
         Store.SaveSettings(Store.Settings.Clone().With(s => s.SetupCompleted = true));
         var browser = new Browser(_app);
         Assert.Equal(HttpStatusCode.Redirect, (await browser.LoginAsync(name, name + "-password")).StatusCode);
@@ -283,7 +320,7 @@ public sealed class CaddyPushPageTests : IDisposable
         Assert.Equal(HttpStatusCode.Redirect, (await SaveCaddyAsync(browser, "{\"apps\":{}}")).StatusCode);
         _api.Refuse = body => body.Contains("\"broken\"") ? "unknown module: broken" : null;
 
-        var response = await SaveCaddyAsync(browser, "{\"broken\":{}}", "certs@example.org");
+        var response = await SaveCaddyAsync(browser, "{\"broken\":{}}", "certs@contoso.com");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var html = await TextOf(response);
@@ -291,7 +328,7 @@ public sealed class CaddyPushPageTests : IDisposable
         Assert.Contains("Caddy refused this, the old text is still in use: unknown module: broken", html);
         Assert.Contains("{\"broken\":{}}</textarea>", html);
         Assert.Equal("{\"apps\":{}}", Store.Settings.RawCaddyJson);
-        Assert.Equal("certs@example.org", Store.Settings.AcmeEmail);
+        Assert.Equal("certs@contoso.com", Store.Settings.AcmeEmail);
         Assert.True(_app.Services.GetRequiredService<CaddyService>().LastApply!.Ok);
     }
 

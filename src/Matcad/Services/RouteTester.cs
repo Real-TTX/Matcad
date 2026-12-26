@@ -5,8 +5,10 @@ namespace Matcad.Services;
 
 /// <summary>What the route editor tests, as it was typed. <paramref name="Host"/>: the name whose DNS entry is looked up (null for a wildcard and a
 /// passthrough zone, which have none of their own). <paramref name="Upstreams"/> are asked with HTTP, <paramref name="TlsUpstream"/> (host:port of a
-/// passthrough route) only gets a connection.</summary>
-public sealed record RouteTest(string? Host, IReadOnlyList<string> Upstreams, bool SkipVerify = false, string? UpstreamHost = null, string? TlsUpstream = null);
+/// passthrough route) only gets a connection. <paramref name="UpstreamHost"/> goes to the upstreams only: as Caddy does, the targets of the paths
+/// (<paramref name="PathTargets"/>) never get it.</summary>
+public sealed record RouteTest(string? Host, IReadOnlyList<string> Upstreams, bool SkipVerify = false, string? UpstreamHost = null, string? TlsUpstream = null,
+    IReadOnlyList<string>? PathTargets = null);
 
 public enum RouteCheckResult { Ok, Warning, Failed }
 
@@ -26,27 +28,32 @@ public sealed class RouteTester(UpstreamProbe probe)
     public async Task<IReadOnlyList<RouteCheck>> RunAsync(RouteTest test, IReadOnlySet<int> adminPorts, CancellationToken ct)
     {
         var host = test.Host?.Trim().ToLowerInvariant() ?? "";
-        if (!RouteEditor.IsHostName(host) || IPAddress.TryParse(host, out _)) host = "";
+        if (host.Length > 253 || !RouteEditor.IsHostName(host) || IPAddress.TryParse(host, out _)) host = "";
 
         var checks = new List<Task<RouteCheck>>();
         if (!string.IsNullOrWhiteSpace(test.TlsUpstream)) checks.Add(ConnectAsync(test.TlsUpstream.Trim(), adminPorts, ct));
-        checks.AddRange(test.Upstreams.Select(u => u.Trim()).Where(u => u.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)
-            .Select(u => AskAsync(u, host, test, adminPorts, ct)));
+        static IEnumerable<string> Targets(IReadOnlyList<string>? list) => (list ?? []).Select(u => u.Trim()).Where(u => u.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase);
+        // The same address on both lists is asked twice only when it gets another Host header.
+        var own = string.IsNullOrWhiteSpace(test.UpstreamHost) ? null : test.UpstreamHost.Trim();
+        var upstreams = Targets(test.Upstreams).ToList();
+        checks.AddRange(upstreams.Select(u => AskAsync(u, host, test.SkipVerify, own, adminPorts, ct)));
+        checks.AddRange(Targets(test.PathTargets).Where(u => own != null || !upstreams.Contains(u, StringComparer.OrdinalIgnoreCase))
+            .Select(u => AskAsync(u, host, test.SkipVerify, null, adminPorts, ct)));
         if (host.Length > 0) checks.Add(LookUpAsync(host, ct));
         return await Task.WhenAll(checks);
     }
 
-    private async Task<RouteCheck> AskAsync(string upstream, string host, RouteTest test, IReadOnlySet<int> adminPorts, CancellationToken ct)
+    private async Task<RouteCheck> AskAsync(string upstream, string host, bool skipVerify, string? upstreamHost, IReadOnlySet<int> adminPorts, CancellationToken ct)
     {
         if (!RouteEditor.IsUpstream(upstream)) return new(RouteCheckResult.Failed, $"{Short(upstream)}: it must look like backend:8080 or http(s)://backend:8080.");
         var (dial, isHttps) = RouteBalancing.ParseDial(upstream);
         if (CaddyAdminAddress.Check(dial, upstream, adminPorts) is { } refused) return new(RouteCheckResult.Failed, refused);
         // As Caddy asks: with the Host header of the route, else the visitor's host. For https the header would also be the TLS name, which Caddy
         // takes from the upstream unless the route sets one.
-        var header = !string.IsNullOrWhiteSpace(test.UpstreamHost) ? test.UpstreamHost : isHttps || host.Length == 0 ? null : host;
+        var header = upstreamHost ?? (isHttps || host.Length == 0 ? null : host);
         var name = (upstream.Contains("://", StringComparison.Ordinal) ? isHttps ? "https://" : "http://" : "") + dial;
-        if (header != null && !RouteEditor.IsHostName(CaddyHost(header))) return new(RouteCheckResult.Failed, $"{name}: the Host header to the upstream is not valid.");
-        var answer = await probe.AskAsync(upstream, "/", test.SkipVerify, header, ct);
+        if (upstreamHost != null && RouteGuards.NormalizeUpstreamHost(upstreamHost).Error != null) return new(RouteCheckResult.Failed, $"{name}: the Host header to the upstream is not valid.");
+        var answer = await probe.AskAsync(upstream, "/", skipVerify, header, ct);
         return answer.Status is { } status ? new(status >= 500 ? RouteCheckResult.Warning : RouteCheckResult.Ok, $"{name} answered {status}.") : new(RouteCheckResult.Failed, $"{name}: {answer.Error}.");
     }
 
@@ -65,8 +72,6 @@ public sealed class RouteTester(UpstreamProbe probe)
         var more = addresses.Count - NamedAddresses;
         return new(RouteCheckResult.Ok, $"{host} points to {string.Join(", ", addresses.Take(NamedAddresses))}{(more > 0 ? $" and {more} more" : "")}.");
     }
-
-    private static string CaddyHost(string header) => RouteLookup.WithoutPort(header.Trim());
 
     private static string Short(string text) => text.Length > 60 ? text[..60] + "..." : text;
 }

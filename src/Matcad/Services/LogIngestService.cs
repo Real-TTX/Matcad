@@ -153,7 +153,7 @@ public class LogIngestService : BackgroundService
             SaveOffset();
             foreach (var (row, entry) in entries)
             {
-                _recent.Record(row.Host, row.Timestamp, row.Status, row.Refusal);
+                _recent.Record(row.Host, row.Timestamp, row.Status, row.Refusal, row.Path);
                 if (live) _broadcaster.Publish(entry);
             }
         }

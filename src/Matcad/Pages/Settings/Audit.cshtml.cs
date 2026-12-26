@@ -19,6 +19,8 @@ public class AuditModel : PageModel
 
     [BindProperty(SupportsGet = true)] public string? Q { get; set; }
     [BindProperty(SupportsGet = true)] public string? Kind { get; set; }
+    /// <summary>The name of one object: the page of a route or a login leads to its own changes only.</summary>
+    [BindProperty(SupportsGet = true)] public string? Subject { get; set; }
 
     public IReadOnlyList<AuditEntry> Entries { get; private set; } = [];
     /// <summary>The subject of each entry, split into the name of the object (with the way to it while it exists) and the rest.</summary>
@@ -31,13 +33,13 @@ public class AuditModel : PageModel
     {
         // The number is read from the query: the route value "page" is the page itself.
         var number = PagerModel.PageOf(Request);
-        var page = await _audit.ListAsync(Q, Kind, (number - 1) * PageSize, PageSize, HttpContext.RequestAborted);
+        var page = await _audit.ListAsync(Q, Kind, (number - 1) * PageSize, PageSize, HttpContext.RequestAborted, Subject);
         // A page past the end (the log got shorter, an old link) shows the last one.
         var last = PagerModel.PagesFor(page.Total, PageSize);
         if (number > last)
         {
             number = last;
-            page = await _audit.ListAsync(Q, Kind, (number - 1) * PageSize, PageSize, HttpContext.RequestAborted);
+            page = await _audit.ListAsync(Q, Kind, (number - 1) * PageSize, PageSize, HttpContext.RequestAborted, Subject);
         }
 
         Entries = page.Entries;
@@ -54,7 +56,8 @@ public class AuditModel : PageModel
             Noun = "entries",
             Total = page.Total,
             Matching = page.Total,
-            Filters = [new FilterField("kind", "Kind", page.Kinds.Select(k => new FilterOption(k, k)).ToList(), string.IsNullOrEmpty(Kind) ? null : Kind)],
+            Filters = [new FilterField("kind", "Kind", page.Kinds.Select(k => new FilterOption(k, k)).ToList(), string.IsNullOrEmpty(Kind) ? null : Kind),
+                .. string.IsNullOrWhiteSpace(Subject) ? (FilterField[])[] : [new FilterField("subject", "Name", [new FilterOption(Subject, Subject)], Subject)]],
         };
         var list = Toolbar.UrlWithout("");
         Pager = new PagerModel { Page = number, PageSize = PageSize, Total = page.Total, Url = p => PagerModel.WithPage(list, p) };

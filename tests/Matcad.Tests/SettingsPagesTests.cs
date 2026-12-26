@@ -19,7 +19,7 @@ public sealed class SettingsPagesTests(MatcadFactory factory) : IClassFixture<Ma
     {
         var auth = factory.Services.CreateScope().ServiceProvider.GetRequiredService<AuthService>();
         if (await auth.FindByLogin(name) == null)
-            await auth.CreateUser(name, $"{name}@example.org", name + "-password", UserRole.Admin, null);
+            await auth.CreateUser(name, $"{name}@contoso.com", name + "-password", UserRole.Admin, null);
         var settings = Store.Settings;
         settings.SetupCompleted = true;
         Store.SaveSettings(settings);
@@ -85,14 +85,14 @@ public sealed class SettingsPagesTests(MatcadFactory factory) : IClassFixture<Ma
     {
         var settings = Store.Settings;
         settings.RawCaddyJson = "";
-        settings.AcmeEmail = "kept@example.org";
+        settings.AcmeEmail = "kept@contoso.com";
         Store.SaveSettings(settings);
         var browser = await AdminAsync();
         const string typed = "{ \"apps\": { \"http\": { \"servers\": ";
 
         var response = await browser.PostFormAsync("/Settings?tab=caddy", "/Settings?handler=Caddy", new()
         {
-            ["CaddyAdminUrl"] = "", ["AcmeEmail"] = "new@example.org", ["AcmePropagationDelaySeconds"] = "0", ["AcmePropagationTimeoutSeconds"] = "0",
+            ["CaddyAdminUrl"] = "", ["AcmeEmail"] = "new@contoso.com", ["AcmePropagationDelaySeconds"] = "0", ["AcmePropagationTimeoutSeconds"] = "0",
             ["RawCaddyJson"] = typed,
         });
 
@@ -100,12 +100,12 @@ public sealed class SettingsPagesTests(MatcadFactory factory) : IClassFixture<Ma
         var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
         Assert.StartsWith("This is not valid JSON", FieldError(html, "RawCaddyJson"));
         Assert.Contains(typed + "</textarea>", html); // what was typed, not what is stored
-        Assert.Contains("value=\"new@example.org\"", html);
+        Assert.Contains("value=\"new@contoso.com\"", html);
         Assert.Contains("<li><a href=\"#RawCaddyJson\">Extra JSON: This is not valid JSON", html);
         Assert.Contains("<a class=\"mat-tab is-active\" href=\"/Settings?tab=caddy\" aria-current=\"page\">", html);
         Assert.Contains("id=\"cfg-generated\"", html); // the rest of the tab is there too
         Assert.Equal("", Store.Settings.RawCaddyJson);
-        Assert.Equal("kept@example.org", Store.Settings.AcmeEmail);
+        Assert.Equal("kept@contoso.com", Store.Settings.AcmeEmail);
     }
 
     [Fact]
@@ -115,13 +115,13 @@ public sealed class SettingsPagesTests(MatcadFactory factory) : IClassFixture<Ma
 
         var response = await browser.PostFormAsync("/Settings?tab=caddy", "/Settings?handler=Caddy", new()
         {
-            ["CaddyAdminUrl"] = "", ["AcmeEmail"] = " certs@example.org ", ["AcmePropagationDelaySeconds"] = "120", ["AcmePropagationTimeoutSeconds"] = "-5",
+            ["CaddyAdminUrl"] = "", ["AcmeEmail"] = " certs@contoso.com ", ["AcmePropagationDelaySeconds"] = "120", ["AcmePropagationTimeoutSeconds"] = "-5",
             ["RawCaddyJson"] = " {\"apps\":{}} ",
         });
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Equal("/Settings?tab=caddy", Location(response));
-        Assert.Equal("certs@example.org", Store.Settings.AcmeEmail);
+        Assert.Equal("certs@contoso.com", Store.Settings.AcmeEmail);
         Assert.Equal(120, Store.Settings.AcmePropagationDelaySeconds);
         Assert.Equal(-1, Store.Settings.AcmePropagationTimeoutSeconds);
         Assert.Equal("{\"apps\":{}}", Store.Settings.RawCaddyJson);
@@ -228,7 +228,7 @@ public sealed class SettingsPagesTests(MatcadFactory factory) : IClassFixture<Ma
     {
         var auth = factory.Services.CreateScope().ServiceProvider.GetRequiredService<AuthService>();
         if (await auth.FindByLogin("list-maria") == null)
-            await auth.CreateUser("list-maria", "maria@example.org", "list-maria-password", UserRole.User, null, mustChangePassword: true);
+            await auth.CreateUser("list-maria", "maria@contoso.com", "list-maria-password", UserRole.User, null, mustChangePassword: true);
         var browser = await AdminAsync("list-admin");
 
         var (response, html) = await browser.GetAsync("/Settings/Users");
@@ -259,7 +259,7 @@ public sealed class SettingsPagesTests(MatcadFactory factory) : IClassFixture<Ma
         var (_, page) = await browser.GetAsync("/Settings/User");
         var response = await browser.PostFormAsync("/Settings/User", "/Settings/User", new()
         {
-            ["Username"] = "typed-user", ["Email"] = "typed@example.org", ["Password"] = "short", ["Role"] = "User", ["MustChangePassword"] = "true",
+            ["Username"] = "typed-user", ["Email"] = "typed@contoso.com", ["Password"] = "short", ["Role"] = "User", ["MustChangePassword"] = "true",
         });
 
         Assert.Matches("<li><a href=\"/Settings/Users\">Users</a></li>\\s*<li aria-current=\"page\">New user</li>", page);
@@ -268,7 +268,7 @@ public sealed class SettingsPagesTests(MatcadFactory factory) : IClassFixture<Ma
         var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
         Assert.Equal("The password must be at least 8 characters.", FieldError(html, "Password"));
         Assert.Contains("value=\"typed-user\"", html);
-        Assert.Contains("value=\"typed@example.org\"", html);
+        Assert.Contains("value=\"typed@contoso.com\"", html);
         Assert.Equal("", FieldError(html, "Username"));
 
         var saved = await browser.PostFormAsync("/Settings/User", "/Settings/User", new()

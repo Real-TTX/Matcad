@@ -43,7 +43,7 @@ public partial class EditModel : PageModel
     /// <summary>The tool that manages the authentication (Mattiverse): a change by hand may be overwritten.</summary>
     public ManagedByModel Managed => new(Stored?.ManagedBy, "authentication");
     /// <summary>What the audit log knows about it (an administrator's page).</summary>
-    public string? ChangesUrl => Stored is { } stored && User.IsAdmin() ? "/Settings/Audit?kind=Authentication&q=" + Uri.EscapeDataString(stored.Name) : null;
+    public string? ChangesUrl => Stored is { } stored && User.IsAdmin() ? "/Settings/Audit?kind=Authentication&subject=" + Uri.EscapeDataString(stored.Name) : null;
     /// <summary>The routes that use it: while there is one it cannot be deleted.</summary>
     public UsedBy UsedBy => new(_routes.All().Where(r => !IsNew && r.AuthenticationId == Id));
     /// <summary>The rows of the users table. A row without a hash is not saved yet: its password has to be typed (again).</summary>

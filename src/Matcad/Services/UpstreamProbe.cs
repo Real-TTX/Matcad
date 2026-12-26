@@ -23,6 +23,7 @@ public sealed class UpstreamProbe(IHttpClientFactory http)
     private const string TimedOut = "no answer within 5 s";
     private const string UnknownHost = "unknown host";
     private const string Unreachable = "unreachable";
+    private const string NoAddress = "not a valid address";
 
     /// <summary>GET <paramref name="path"/>. <paramref name="hostHeader"/>: the Host header instead of the upstream's own (for https also the TLS name).</summary>
     public async Task<ProbeAnswer> AskAsync(string upstream, string path, bool skipVerify, string? hostHeader, CancellationToken ct)
@@ -51,6 +52,11 @@ public sealed class UpstreamProbe(IHttpClientFactory http)
                 _ => Unreachable
             });
         }
+        catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException)
+        {
+            // Something the checks before let through that is no address after all ("a..b:80").
+            return new ProbeAnswer(null, NoAddress);
+        }
     }
 
     /// <summary>Opens a connection to <paramref name="hostAndPort"/> and closes it (the TLS upstream of a passthrough route); null when it answered, else why not.</summary>
@@ -74,6 +80,10 @@ public sealed class UpstreamProbe(IHttpClientFactory http)
         {
             return ex.SocketErrorCode is SocketError.HostNotFound or SocketError.NoData or SocketError.TryAgain ? UnknownHost : Unreachable;
         }
+        catch (ArgumentException)
+        {
+            return NoAddress;
+        }
     }
 
     /// <summary>The addresses a name has in DNS (empty: none), or null when the lookup itself did not work.</summary>
@@ -92,6 +102,10 @@ public sealed class UpstreamProbe(IHttpClientFactory http)
         catch (SocketException ex)
         {
             return ex.SocketErrorCode is SocketError.HostNotFound or SocketError.NoData ? [] : null;
+        }
+        catch (ArgumentException)
+        {
+            return null;
         }
     }
 }

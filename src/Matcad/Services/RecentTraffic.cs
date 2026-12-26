@@ -15,10 +15,11 @@ public sealed class RecentTraffic
     private readonly ConcurrentDictionary<string, long> _lastAccess = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, long> _lastUpstreamError = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (long At, int Status)> _lastAnswer = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (long At, int Status)> _lastAnswerBehindLogin = new(StringComparer.Ordinal);
 
     /// <summary>One request: <paramref name="host"/> as stored (lower case), <paramref name="timestamp"/> in UTC unix milliseconds;
-    /// <paramref name="refusal"/> when a rule of Matcad turned it away (<see cref="Refusals"/>).</summary>
-    public void Record(string host, long timestamp, int status, string? refusal = null)
+    /// <paramref name="refusal"/> when a rule of Matcad turned it away (<see cref="Refusals"/>); <paramref name="path"/> tells the pages of a login.</summary>
+    public void Record(string host, long timestamp, int status, string? refusal = null, string? path = null)
     {
         _lastAccess.AddOrUpdate(host, timestamp, (_, known) => Math.Max(known, timestamp));
         Trim(_lastAccess, at => at);
@@ -27,10 +28,14 @@ public sealed class RecentTraffic
             _lastUpstreamError.AddOrUpdate(host, timestamp, (_, known) => Math.Max(known, timestamp));
             Trim(_lastUpstreamError, at => at);
         }
-        if (SaysSomethingAboutTheTarget(status, refusal))
+        if (!SaysSomethingAboutTheTarget(status, refusal)) return;
+        Keep(_lastAnswer);
+        if (!CouldBeTheLogin(status, path)) Keep(_lastAnswerBehindLogin);
+
+        void Keep(ConcurrentDictionary<string, (long At, int Status)> map)
         {
-            _lastAnswer.AddOrUpdate(host, (timestamp, status), (_, known) => known.At > timestamp ? known : (timestamp, status));
-            Trim(_lastAnswer, answer => answer.At);
+            map.AddOrUpdate(host, (timestamp, status), (_, known) => known.At > timestamp ? known : (timestamp, status));
+            Trim(map, answer => answer.At);
         }
     }
 
@@ -39,6 +44,9 @@ public sealed class RecentTraffic
 
     /// <summary>Not a refusal and not Caddy's own way from HTTP to HTTPS (308): neither has asked the target, so neither says that it is back.</summary>
     public static bool SaysSomethingAboutTheTarget(int status, string? refusal) => refusal is null && status != 308;
+
+    /// <summary>On a route with a login: the way to it (302), its refusal (401) or its pages. The target was not asked, so it may still be down.</summary>
+    public static bool CouldBeTheLogin(int status, string? path) => status is 302 or 401 || path?.StartsWith("/auth/", StringComparison.Ordinal) == true;
 
     /// <summary>The last access per host (UTC unix milliseconds).</summary>
     public IReadOnlyDictionary<string, long> LastAccess => new Dictionary<string, long>(_lastAccess, StringComparer.Ordinal);
@@ -52,9 +60,10 @@ public sealed class RecentTraffic
         _lastUpstreamError.Where(e => e.Value >= since).OrderByDescending(e => e.Value).ThenBy(e => e.Key, StringComparer.Ordinal)
             .Select(e => (e.Key, DateTimeOffset.FromUnixTimeMilliseconds(e.Value).UtcDateTime)).ToList();
 
-    /// <summary>The last answer per host since <paramref name="since"/> that says something about its target (<see cref="SaysSomethingAboutTheTarget"/>).</summary>
-    public IReadOnlyDictionary<string, (long At, int Status)> LastAnswers(long since) =>
-        _lastAnswer.Where(e => e.Value.At >= since).ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal);
+    /// <summary>The last answer per host since <paramref name="since"/> that says something about its target (<see cref="SaysSomethingAboutTheTarget"/>);
+    /// <paramref name="behindLogin"/>: without what a login could have answered (<see cref="CouldBeTheLogin"/>).</summary>
+    public IReadOnlyDictionary<string, (long At, int Status)> LastAnswers(long since, bool behindLogin = false) =>
+        (behindLogin ? _lastAnswerBehindLogin : _lastAnswer).Where(e => e.Value.At >= since).ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal);
 
     private static void Trim<T>(ConcurrentDictionary<string, T> map, Func<T, long> at)
     {

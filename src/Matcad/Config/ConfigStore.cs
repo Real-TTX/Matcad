@@ -210,7 +210,7 @@ public class ConfigStore
         ProviderConfig p => p.Name,
         AuthenticationConfig a => a.Name,
         _ => item.Id.ToString()
-    };
+    } ?? "";
 
     /// <summary>Writes the settings. The audit log gets the names of those that changed; a save that changes nothing is no entry.</summary>
     public void SaveSettings(MatcadSettings settings)
@@ -315,6 +315,7 @@ public class ConfigStore
             Write(file, list);
             field = list;
         }
+        if (before is RouteConfig { Host: { Length: > 0 } former } && item is RouteConfig renamed && !former.Equals(renamed.Host, StringComparison.OrdinalIgnoreCase)) Left(former);
         if (before == null)
         {
             Raise(KindOf<T>(), "created", SubjectOf(item));
@@ -323,8 +324,12 @@ public class ConfigStore
         // The switch of a route is an action of its own; the rest names what changed. A save that changes nothing is no entry.
         if (before is RouteConfig wasRoute && item is RouteConfig isRoute && wasRoute.Enabled != isRoute.Enabled)
             Raise(KindOf<T>(), isRoute.Enabled ? "enabled" : "disabled", SubjectOf(item));
-        var changed = ObjectChanges.Between(before, item);
-        if (changed.Count > 0) Raise(KindOf<T>(), "changed", $"{SubjectOf(item)}: {string.Join(", ", changed)}");
+        // The save is done: a hand-edited file with a null where none belongs must not stop the push to Caddy, only the words are missing then.
+        IReadOnlyList<string>? changed;
+        try { changed = ObjectChanges.Between(before, item); }
+        catch (Exception ex) when (ex is NullReferenceException or ArgumentException) { changed = null; }
+        if (changed == null) Raise(KindOf<T>(), "changed", SubjectOf(item));
+        else if (changed.Count > 0) Raise(KindOf<T>(), "changed", $"{SubjectOf(item)}: {string.Join(", ", changed)}");
     }
 
     /// <summary>An object as the file has it: a caller may have changed the stored instance itself, then it does not show what was before. Null when
@@ -348,7 +353,21 @@ public class ConfigStore
             Write(file, list);
             field = list;
         }
+        if (removed is RouteConfig { Host: { Length: > 0 } host }) Left(host);
         Raise(KindOf<T>(), "deleted", SubjectOf(removed));
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> _left = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The hosts whose route was deleted or renamed lately (UTC, since the start): what the log says of them from before belongs to that
+    /// route, not to the wildcard that answers them now.</summary>
+    public IReadOnlyDictionary<string, DateTime> LeftHosts => _left;
+
+    private void Left(string host)
+    {
+        foreach (var (old, at) in _left)
+            if (at < DateTime.UtcNow.AddHours(-2)) _left.TryRemove(old, out _);
+        _left[host] = DateTime.UtcNow;
     }
 
     // Monotonic ID sequences per entity type, persisted so IDs are never reused

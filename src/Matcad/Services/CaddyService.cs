@@ -62,13 +62,13 @@ public class CaddyService
         }
         // The certificates of single hosts (the ACME e-mail address): a policy without names takes every host that no policy before it has, so it
         // goes last too, after the policies of the extra JSON.
-        if (_generator.BuildDefaultTlsPolicy() is { } policy) AddDefaultTlsPolicy(node, JsonSerializer.SerializeToNode(policy)!);
+        if (_generator.BuildDefaultTlsPolicy() is { } policy) AddDefaultTlsPolicy(node, JsonSerializer.SerializeToNode(policy)!, _generator.InternalAddresses());
         return node;
     }
 
     /// <summary>Adds the policy for every host without one of its own - unless the extra JSON has such a policy (its own authority, its own account):
     /// that one stays, and Caddy refuses a second one.</summary>
-    private static void AddDefaultTlsPolicy(JsonNode node, JsonNode policy)
+    private static void AddDefaultTlsPolicy(JsonNode node, JsonNode policy, IReadOnlyList<string> internalAddresses)
     {
         var parent = node["apps"] as JsonObject;
         foreach (var key in new[] { "tls", "automation" })
@@ -80,6 +80,10 @@ public class CaddyService
         if (parent == null) return;
         if (parent["policies"] is null) parent["policies"] = new JsonArray();
         if (parent["policies"] is not JsonArray policies || policies.Any(p => p is JsonObject o && o["subjects"] is not JsonArray { Count: > 0 })) return;
+        // Caddy refuses a name in two policies: what the extra JSON has stays there.
+        var taken = policies.OfType<JsonObject>().SelectMany(p => p["subjects"]!.AsArray()).Select(s => s?.ToString()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var addresses = internalAddresses.Where(a => !taken.Contains(a)).ToList();
+        if (addresses.Count > 0) policies.Add(JsonSerializer.SerializeToNode(new { subjects = addresses, issuers = new[] { new { module = "internal" } } }));
         policies.Add(policy);
     }
 

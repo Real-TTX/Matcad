@@ -128,6 +128,8 @@ public class SetupModel : PageModel
         if (matcadHost.Length > 0 && !RouteEditor.IsHostName(matcadHost))
             return StayAt("domains", nameof(MatcadHost), "A plain name like matcad.example.com: no http://, path or port.");
 
+        if (!AcmeAddress.MayStore(AcmeEmail, _store.Settings.AcmeEmail)) return StayAt("domains", nameof(AcmeEmail), AcmeAddress.Refused);
+
         var s = _store.Settings.Clone();
         s.BaseDomain = baseDomain;
         s.MatcadHost = matcadHost;

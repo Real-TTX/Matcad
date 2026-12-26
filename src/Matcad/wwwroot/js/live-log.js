@@ -130,6 +130,8 @@
     row.appendChild(cell('mc-log__dur', Math.round(Number(e.durationMs) || 0) + ' ms'));
     row.appendChild(titled(link('mc-log__ip', e.remoteIp, 'client', e.remoteIp), e.remoteIp));
     row.appendChild(titled(link('mc-log__cc', e.country, 'country', e.country), e.countryName));
+    // In a narrow card the address is cut after two lines: there the reason has a line of its own (the style sheet shows one of the two).
+    if (e.refusal) { row.appendChild(cell('mc-log__rule mc-log__rule--line', e.refusalName || 'Blocked')); }
     if (e.country) { showCountries(); }
     return row;
   }

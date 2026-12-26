@@ -61,6 +61,47 @@ public sealed class RouteInsightRulesTests
         Assert.Equal(2, byRoute.Count);
     }
 
+    /// <summary>What must not mark a route: the answer of another host of it that came later, one of a route that is gone, the login in front, a redirect.</summary>
+    [Fact]
+    public void Only_the_newest_answer_of_the_route_itself_decides()
+    {
+        var at = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
+        var wildcard = Route("*.example.com");
+        var redirect = Route("*.example.net", redirect: "https://home.example.com");
+        var off = Route("off.example.com", enabled: false);
+        off.UpdateDate = at.AddMinutes(1);
+        var login = Route("login.example.org");
+        login.AuthenticationId = 7;
+        RouteConfig[] routes = [wildcard, redirect, off, login];
+        bool Fails(RouteConfig route, params TargetAnswer[] answers) =>
+            TargetFailures.ByRoute(routes, answers, new Dictionary<string, DateTime> { ["gone.example.com"] = at.AddMinutes(1) }).ContainsKey(route);
+
+        Assert.True(Fails(wildcard, new TargetAnswer("a.example.com", at, 502), new("b.example.com", at.AddMinutes(-1), 200)));
+        Assert.False(Fails(wildcard, new TargetAnswer("a.example.com", at, 502), new("b.example.com", at.AddMinutes(1), 200)));
+        Assert.False(Fails(wildcard, new TargetAnswer("off.example.com", at, 502)));
+        Assert.True(Fails(wildcard, new TargetAnswer("off.example.com", at.AddMinutes(2), 502))); // now it is the wildcard that answers
+        Assert.False(Fails(wildcard, new TargetAnswer("gone.example.com", at, 502)));
+        Assert.True(Fails(wildcard, new TargetAnswer("gone.example.com", at.AddMinutes(2), 502)));
+        Assert.False(Fails(redirect, new TargetAnswer("x.example.net", at, 504)));
+        Assert.True(Fails(login, new TargetAnswer("login.example.org", at, 502), new("login.example.org", at.AddMinutes(1), 302, MaybeLogin: true)));
+        Assert.False(Fails(login, new TargetAnswer("login.example.org", at, 502), new("login.example.org", at.AddMinutes(1), 200)));
+    }
+
+    [Theory]
+    [InlineData(302, "/", true)]
+    [InlineData(401, "/x", true)]
+    [InlineData(200, "/auth/login", true)]
+    [InlineData(200, "/authors", false)]
+    [InlineData(502, "/", false)]
+    public void What_a_login_could_have_answered_says_nothing_about_the_target_behind_it(int status, string path, bool login)
+    {
+        var recent = new RecentTraffic();
+        recent.Record("a.example.com", 1000, status, null, path);
+
+        Assert.Equal(status, recent.LastAnswers(0)["a.example.com"].Status);
+        Assert.Equal(login, !recent.LastAnswers(0, behindLogin: true).ContainsKey("a.example.com"));
+    }
+
     [Fact]
     public void The_reason_of_a_failure_is_no_more_than_what_is_known()
     {
@@ -91,6 +132,9 @@ public sealed class RouteInsightRulesTests
         Assert.Same(zone, RouteAfter.AnsweredBy(home, [home, zone, everything]));
         Assert.Same(inner, RouteAfter.AnsweredBy(Route("a.b.in.example.com"), [zone, inner, everything]));
         Assert.Null(RouteAfter.AnsweredBy(home, [home, wildcard]));
+        Assert.Null(RouteAfter.AnsweredBy(Route("*.example.org"), [Route("any.example.org")])); // one name of many is not who takes them all
+        Assert.Equal("Matcad's own page answers instead", RouteAfter.AnswerText(home, [new RouteConfig { Host = home.Host, Enabled = true, Upstream = "a:1", Source = "system" }]));
+        Assert.Equal("Docker container web answers instead, without a login", RouteAfter.AnswerText(home, [new RouteConfig { Host = home.Host, Enabled = true, Upstream = "a:1", Source = "docker", SourceDetail = "web" }]));
         Assert.Null(RouteAfter.AnswerText(home, [home]));
         // A wildcard takes one level only, and a port binding has no host.
         wildcard.Enabled = true;
@@ -214,6 +258,11 @@ public sealed class RouteTesterTests
     {
         using var ok = new Answering("200 OK");
         await Run(new RouteTest(null, [$"127.0.0.1:{ok.Port}"], UpstreamHost: "inner.example"));
+        // The target of a path never gets the Host header of the route, as Caddy does it.
+        using var path = new Answering("200 OK");
+        await Run(new RouteTest("localhost", [], UpstreamHost: "inner.example", PathTargets: [$"127.0.0.1:{path.Port}"]));
+        Assert.DoesNotContain("inner.example", string.Concat(path.Requests));
+        Assert.Contains("localhost", string.Concat(path.Requests));
         Assert.Contains("Host: inner.example\r\n", Assert.Single(ok.Requests));
     }
 
@@ -245,6 +294,7 @@ public sealed class RouteTesterTests
         Assert.Equal(RouteCheckResult.Warning, name.Result);
         Assert.Empty(await Run(new RouteTest("10.0.0.1", []))); // an address needs no DNS
         Assert.Empty(await Run(new RouteTest("not a host", [])));
+        Assert.Empty(await Run(new RouteTest(string.Join('.', Enumerable.Repeat("abcdefghi", 30)), []))); // longer than a name can be
     }
 }
 
@@ -482,6 +532,53 @@ public sealed class RouteInsightPageTests
         Assert.DoesNotContain("no longer served", (await user.GetAsync("/Routes")).Body);
     }
 
+    /// <summary>What no address can be is a failed line of the result, never an error page.</summary>
+    [Theory]
+    [InlineData("ghost:99999", "", "must look like")]
+    [InlineData("a..b:80", "", "not a valid address")]
+    [InlineData("127.0.0.1:1", "app:abc", "Host header to the upstream is not valid")]
+    [InlineData("127.0.0.1:1", "app:99999", "Host header to the upstream is not valid")]
+    public async Task The_test_refuses_what_is_no_address(string upstream, string upstreamHost, string expected)
+    {
+        using var site = new QuietFactory();
+        var user = await site.SignedInAsync("test-user", UserRole.User);
+
+        var response = await user.PostFormAsync("/Routes/Edit", "/Routes/Edit?handler=Test", new()
+            { ["Host"] = "10.0.0.1", ["RouteType"] = "single", ["Target"] = "proxy", ["Upstream"] = upstream, ["UpstreamHost"] = upstreamHost });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains(expected, await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task After_a_test_save_saves_and_a_test_asks_no_more_targets_than_a_route_can_have()
+    {
+        using var site = new QuietFactory();
+        var route = Add(site, "saved.example.org", r => r.UpstreamHeaders = [new HeaderPair { Name = "X-Secret", Value = "stored-secret-value" }]);
+        var user = await site.SignedInAsync("test-user", UserRole.User);
+        var url = $"/Routes/Edit?id={route.Id}";
+        Dictionary<string, string> Form(string upstream) => new()
+        {
+            ["Host"] = "saved.example.org", ["RouteType"] = "single", ["Target"] = "proxy", ["Upstream"] = upstream, ["Enabled"] = "true", ["LogRequests"] = "true",
+            ["HeaderNames"] = "X-Secret", ["HeaderValues"] = "typed-secret-value",
+        };
+
+        var tested = await (await user.PostFormAsync(url, $"/Routes/Edit?handler=Test&id={route.Id}", Form("127.0.0.1:1"))).Content.ReadAsStringAsync();
+        var save = Regex.Match(tested, "<button type=\"submit\" class=\"mat-btn mat-btn--primary\" formaction=\"([^\"]+)\"").Groups[1].Value;
+        var saved = await user.PostFormAsync(url, save, Form("127.0.0.1:2"));
+
+        Assert.Equal(url, save);
+        Assert.Contains("Type the new header values again before you save.", tested); // without the script the page has lost them
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        Assert.Equal("127.0.0.1:2", site.Store.Routes.Single().Upstream);
+
+        var many = Form("127.0.0.1:1");
+        many["ExtraUpstreamsText"] = string.Join('\n', Enumerable.Range(2, 40).Select(p => $"127.0.0.1:{p}"));
+        var refused = await (await user.PostFormAsync(url, $"/Routes/Edit?handler=Test&id={route.Id}", many)).Content.ReadAsStringAsync();
+        Assert.Contains("Upstreams: at most 10.", refused);
+        Assert.DoesNotContain("<li>127.0.0.1:1", refused);
+    }
+
     [Fact]
     public async Task The_test_shows_its_result_keeps_the_form_and_saves_nothing()
     {
@@ -499,7 +596,7 @@ public sealed class RouteInsightPageTests
         var body = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Matches("(?s)mat-alert--danger\" role=\"status\" id=\"route-test\".*?The test failed\\.", body);
+        Assert.Matches("(?s)mat-alert--danger mat-anchor\" role=\"status\" id=\"route-test\".*?The test failed\\.", body);
         Assert.Contains($"<li>http://127.0.0.1:{target.Port} answered 200.</li>", body);
         Assert.Contains("is Caddy&#x27;s admin API.", body);
         Assert.Contains($"value=\"http://127.0.0.1:{target.Port}\"", body);

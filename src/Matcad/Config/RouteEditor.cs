@@ -309,7 +309,9 @@ public static partial class RouteEditor
         if (value.Contains("://"))
             return Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
                    uri.Scheme is "http" or "https" or "h2c" && !string.IsNullOrEmpty(uri.Host);
-        return HostAndPort().IsMatch(value);
+        // Caddy refuses the whole config for a port that does not exist.
+        return HostAndPort().IsMatch(value) && (value.LastIndexOf(':') is var colon && (colon < 0 || value.EndsWith(']'))
+            || int.TryParse(value[(colon + 1)..], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var port) && port is >= 1 and <= 65535);
     }
 
     /// <summary>Checks the target of a redirect: an http(s) address without spaces or braces. Caddy fills {placeholders} into the Location

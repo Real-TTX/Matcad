@@ -78,7 +78,7 @@ public class IndexModel : PageModel
     public async Task OnGetAsync()
     {
         var all = _all = _routes.All();
-        _failing = Matcad.Services.TargetFailures.ByRoute(all, await _targets.NowAsync(HttpContext.RequestAborted));
+        _failing = await _targets.NowAsync(all, HttpContext.RequestAborted);
         DefaultRegion = RouteGuards.EffectiveRegion(new RouteConfig(), _store.Settings);
         NoRoutes = all.Count == 0;
         LastAccess = await _log.LastAccessAsync(

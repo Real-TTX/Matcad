@@ -43,7 +43,8 @@ public sealed class AuditSubjects(ConfigStore store, MatcadDbContext db)
     private static Dictionary<string, string> Named(IEnumerable<(string Name, string Url)> objects)
     {
         var named = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (name, url) in objects) named.TryAdd(name, url);
+        foreach (var (name, url) in objects)
+            if (!string.IsNullOrEmpty(name)) named.TryAdd(name, url);
         return named;
     }
 }

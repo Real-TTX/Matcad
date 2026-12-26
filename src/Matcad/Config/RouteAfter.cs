@@ -11,8 +11,8 @@ public static class RouteAfter
     {
         if (route.ListenPort > 0 || string.IsNullOrWhiteSpace(route.Host)) return null;
         var others = all.Where(r => r.Enabled && r.ListenPort is not > 0 && !string.IsNullOrWhiteSpace(r.Host) && !Same(r, route)).ToList();
-        // A wildcard stands for the names below it: any one of them shows who would take them.
-        var name = route.Host.StartsWith("*.", StringComparison.Ordinal) ? "any" + route.Host[1..] : route.Host;
+        // A wildcard stands for the names below it: one that no route can have shows who would take them.
+        var name = route.Host.StartsWith("*.", StringComparison.Ordinal) ? "\u0001" + route.Host[1..] : route.Host;
         return RouteLookup.Of(others.Where(r => !r.IsPassthrough), name)
             ?? others.Where(r => r.IsPassthrough && name.EndsWith("." + r.PassthroughZone, StringComparison.OrdinalIgnoreCase)).MaxBy(r => r.PassthroughZone.Length)
             ?? others.Where(r => r is { IsPassthrough: true, PassthroughCatchAll: true }).MinBy(r => r.Host, StringComparer.Ordinal);
@@ -21,8 +21,12 @@ public static class RouteAfter
     /// <summary>"*.example.com answers instead" (", without a login" when the route has one and the other has not), or null.</summary>
     public static string? AnswerText(RouteConfig route, IEnumerable<RouteConfig> all) =>
         AnsweredBy(route, all) is { } other
-            ? $"{other.Host} answers instead" + (route.AuthenticationId is > 0 && other.AuthenticationId is not > 0 ? ", without a login" : "")
+            ? $"{NameOf(other, route)} answers instead" + (route.AuthenticationId is > 0 && other.AuthenticationId is not > 0 && other.Source != "system" ? ", without a login" : "")
             : null;
+
+    // One that takes over the very same host has no other name than what it is.
+    private static string NameOf(RouteConfig other, RouteConfig route) => !other.Host.Equals(route.Host, StringComparison.OrdinalIgnoreCase) ? other.Host
+        : other.Source == "system" ? "Matcad's own page" : other.Source == "docker" ? $"Docker container {other.SourceDetail}" : other.Host;
 
     /// <summary>
     /// Who redirects to a host that <paramref name="route"/> serves: the active routes by their host (their target or one of their paths), and

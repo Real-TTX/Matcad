@@ -112,6 +112,29 @@
   if (countries) { countries.addEventListener('change', showCountries); }
   applyRouteType();
 
+  // The test takes only its result from the answer: the form keeps what was typed, also the header values, which the server never sends back.
+  var testButton = $('route-test-run');
+  function runTest(event) {
+    if (!window.fetch || !window.FormData || !window.DOMParser) { return; }
+    event.preventDefault();
+    if (testButton.getAttribute('aria-busy') === 'true') { return; }
+    testButton.setAttribute('aria-busy', 'true');
+    var old = $('route-test');
+    fetch(testButton.formAction, { method: 'POST', body: new FormData(form), credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } })
+      .then(function (r) { return r.ok && !r.redirected ? r.text() : ''; })
+      .then(function (html) {
+        testButton.removeAttribute('aria-busy');
+        var result = html && new DOMParser().parseFromString(html, 'text/html').getElementById('route-test');
+        // Signed out meanwhile, or the route is gone: the ordinary way shows it.
+        if (!result) { testButton.removeEventListener('click', runTest); testButton.click(); return; }
+        if (old) { old.remove(); }
+        var main = form.querySelector('.mat-with-toc__main');
+        main.insertBefore(document.importNode(result, true), main.firstChild).scrollIntoView({ block: 'start' });
+      })
+      .catch(function () { testButton.removeAttribute('aria-busy'); }); // no connection: the banner of matcad.js says so
+  }
+  if (testButton) { testButton.addEventListener('click', runTest); }
+
   // Another page leads to one folded block (/Routes/Edit?id=1#route-region): it is open when it comes into view.
   var asked = /^#[\w-]+$/.test(location.hash) ? $(location.hash.slice(1)) : null;
   if (asked && asked.tagName === 'DETAILS') { asked.open = true; }

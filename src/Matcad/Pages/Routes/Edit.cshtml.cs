@@ -177,7 +177,7 @@ public class EditModel : PageModel
     /// <summary>The requests of the host (of a wildcard: of the names it takes) in the statistics.</summary>
     public string? RequestsUrl => _stored is null ? null : RouteUi.RequestsUrl(_stored);
     /// <summary>What the audit log knows about the route (an administrator's page).</summary>
-    public string? ChangesUrl => _stored is null || !User.IsAdmin() ? null : "/Settings/Audit?kind=Route&q=" + Uri.EscapeDataString(ConfigStore.SubjectOf(_stored));
+    public string? ChangesUrl => _stored is null || !User.IsAdmin() ? null : "/Settings/Audit?kind=Route&subject=" + Uri.EscapeDataString(ConfigStore.SubjectOf(_stored));
     /// <summary>The last request of the saved route got a 502 or 504, or null.</summary>
     public TargetFailure? Failure { get; private set; }
     /// <summary>Why, as far as it is known.</summary>
@@ -243,7 +243,7 @@ public class EditModel : PageModel
         var done = await next();
         if (done.Result is not PageResult || _stored is not { } route) return;
         if (route.Enabled && Closed is null)
-            Failure = TargetFailures.ByRoute(_routes.All(), await _targets.NowAsync(HttpContext.RequestAborted)).GetValueOrDefault(route);
+            Failure = (await _targets.NowAsync(_routes.All(), HttpContext.RequestAborted)).GetValueOrDefault(route);
         if (IsOneHost(route)) Blocked = await _refusals.CountOfWeekAsync(host: route.Host, ct: HttpContext.RequestAborted);
     }
 
@@ -320,13 +320,19 @@ public class EditModel : PageModel
 
         var passthrough = Target == RouteEditor.PassthroughTarget;
         // Hidden fields of another target are posted too: only what this target uses is asked.
-        IEnumerable<string?> upstreams = passthrough ? [PassthroughHttpUpstream]
-            : [.. Target == "redirect" ? [] : SplitLines(ExtraUpstreamsText).Prepend(Upstream),
-               .. PostedLocationRows().Where(l => l.Kind.StartsWith("proxy", StringComparison.Ordinal)).Select(l => l.Target)];
+        static List<string> Filled(IEnumerable<string?> list) => list.Select(u => u?.Trim() ?? "").Where(u => u.Length > 0).ToList();
+        var upstreams = Filled(passthrough ? [PassthroughHttpUpstream] : Target == "redirect" ? [] : SplitLines(ExtraUpstreamsText).Prepend(Upstream));
+        var paths = passthrough ? [] : Filled(PostedLocationRows().Where(l => l.Kind.StartsWith("proxy", StringComparison.Ordinal)).Select(l => l.Target));
         var host = passthrough || RouteType == "wildcard" || Host?.Contains('*') == true ? null : Host;
-        Checks = await _tester.RunAsync(new RouteTest(host, upstreams.Select(u => u?.Trim() ?? "").Where(u => u.Length > 0).ToList(), InsecureSkipVerify,
-            passthrough || Target == "redirect" ? null : UpstreamHost, passthrough ? PassthroughUpstream : null), _caddy.AdminPorts, HttpContext.RequestAborted);
+        // No more than a route can have: the test is no way to scan a network.
+        Checks = upstreams.Count > RouteBalancing.MaxUpstreams ? [new RouteCheck(RouteCheckResult.Failed, $"Upstreams: at most {RouteBalancing.MaxUpstreams}.")]
+            : paths.Count > RouteLocations.MaxLocations ? [new RouteCheck(RouteCheckResult.Failed, $"Locations: at most {RouteLocations.MaxLocations}.")]
+            : await _tester.RunAsync(new RouteTest(host, upstreams, InsecureSkipVerify, passthrough || Target == "redirect" ? null : UpstreamHost,
+                passthrough ? PassthroughUpstream : null, paths), _caddy.AdminPorts, HttpContext.RequestAborted);
         if (Checks.Count == 0) Checks = [new RouteCheck(RouteCheckResult.Warning, "Enter a host or a target first.")];
+        // The script of the page keeps the form as it is and takes only the result. Without it the page comes back, and a secret never does.
+        if (Request.Headers.XRequestedWith != "fetch" && (!string.IsNullOrEmpty(RequireValue) || HeaderValues.Any(v => !string.IsNullOrEmpty(v))))
+            Checks = [.. Checks, new RouteCheck(RouteCheckResult.Warning, "Type the new header values again before you save.")];
 
         ShowPosted();
         ModelState.Clear();
@@ -611,11 +617,14 @@ public class EditModel : PageModel
         CertificateProblem = _stored is null ? null : new RouteCertificates(all, _store.Providers, _monitor, _failures).ProblemOf(_stored);
         if (_stored is { ListenPort: not > 0 } route)
         {
-            // Switched off, the route still keeps its host; deleted, Matcad's own page may take it again.
+            // Switched off, the route still keeps its host; deleted, a container or Matcad's own page may take it again.
             if (RouteAfter.AnswerText(route, all) is { } off) OffHint = $"Off: {off}.";
+            var without = _routes.AllWithout(route.Id);
+            // Of a route that is off, only what its deletion changes.
+            var (now, then) = (route.Enabled ? null : RouteAfter.AnsweredBy(route, all), RouteAfter.AnsweredBy(route, without));
             var after = new[]
             {
-                route.Enabled ? RouteAfter.AnswerText(route, _routes.SystemRoute() is { } system ? [.. all, system] : all) : null,
+                route.Enabled || (then != null && (now?.Host, now?.Source) != (then.Host, then.Source)) ? RouteAfter.AnswerText(route, without) : null,
                 RouteAfter.PointingText(RouteAfter.PointingTo(route, all, _store.Settings)),
             };
             DeleteQuestion = $"Delete the route {route.Host}? {string.Concat(after.Where(t => t != null).Select(t => t + ". "))}This cannot be undone.";
