@@ -50,7 +50,7 @@ public class StatisticsModel : PageModel
     public long Total => Stats.Total;
     public long Errors => Stats.C4xx + Stats.C5xx;
     public double ErrorRate => Share(Errors);
-    public double AvgDurationMs => Stats.AvgDurationMs;
+    public double? AvgDurationMs => Stats.AvgDurationMs;
     public int DistinctHosts => Stats.DistinctHosts;
     public int DistinctClients => Stats.DistinctClients;
     public int C2xx => Stats.C2xx;
@@ -130,13 +130,14 @@ public class StatisticsModel : PageModel
     private List<PeriodAction> Ways(IReadOnlyList<RouteConfig> routes)
     {
         var ways = new List<PeriodAction>();
-        if (Refused > 0 && (Host.Length > 0 || Client.Length > 0 || Country.Length > 0))
-            ways.Add(new PeriodAction("filter", $"Blocked ({Refused.ToString("N0", CultureInfo.InvariantCulture)})",
+        // Also under a filter of 4xx or 403, which leaves them out. The page "Blocked" knows no method and no path: then the number would be another one.
+        if (Math.Max(Refused, Stats.RefusedOutside) is > 0 and var refused)
+            ways.Add(new PeriodAction("filter", Method.Length + Q.Length > 0 ? "Blocked" : $"Blocked ({refused.ToString("N0", CultureInfo.InvariantCulture)})",
                 PageAddress.Of("/Blocked", [.. Period.Parameters, ("country", Country), ("host", Host), ("client", Client)])));
         if (Host.Length > 0)
         {
             if (_store.Settings.LiveLogEnabled && !Host.StartsWith("*.", StringComparison.Ordinal))
-                ways.Add(new PeriodAction("activity", "Live", PageAddress.Of("/Logs", [("q", Host)])));
+                ways.Add(new PeriodAction("activity", "Live", PageAddress.Of("/Logs", [("q", Host), ("show", Status is "4" or "5" or StatusFilter.BlockedValue ? Status : null)])));
             // Every route, not only the ones with a page: a name of Docker or of Matcad itself must not lead to the wildcard above it.
             if (RouteLookup.Of(routes, Host) is { } route)
                 ways.Add(route.IsDerived ? new PeriodAction("route", "Show the route", PageAddress.Of("/Routes", [("q", route.Host)]))

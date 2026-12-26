@@ -41,7 +41,11 @@ public sealed class TrafficStatistics
     public IReadOnlyList<TrafficStatus> Codes { get; init; } = [];
     /// <summary>Without status 101 (a WebSocket is logged when it closes, after minutes or hours) and without the refused requests (Caddy answers
     /// them in no time: the more scanners are turned away, the faster the services would seem).</summary>
-    public double AvgDurationMs { get; init; }
+    public double? AvgDurationMs { get; init; }
+    /// <summary>Refused requests that the status filter leaves out although Caddy answered them with 403 (<see cref="StatusFilter.HidesRefusals"/>).</summary>
+    public int RefusedOutside { get; init; }
+    /// <summary>Where the chosen time starts (UTC unix milliseconds); null = everything that is stored.</summary>
+    public long? From { get; init; }
     public int DistinctHosts { get; init; }
     public int DistinctClients { get; init; }
     public IReadOnlyList<TrafficBucket> Series { get; init; } = [];
@@ -158,7 +162,9 @@ public sealed class RequestLogQueries
             var client = filter.Client.Trim();
             q = q.Where(r => r.RemoteIp == client);
         }
-        q = StatusFilter.Parse(filter.Status).Apply(q);
+        var status = StatusFilter.Parse(filter.Status);
+        var outside = status.HidesRefusals ? await q.CountAsync(r => r.Refusal != null, ct) : 0;
+        q = status.Apply(q);
 
         // One pass over the filtered rows: the total, the split by status class, the average, the distinct hosts and clients, the first time.
         var totals = await q.GroupBy(_ => 1).Select(g => new
@@ -174,7 +180,7 @@ public sealed class RequestLogQueries
             Clients = g.Select(r => r.RemoteIp).Distinct().Count(),
             First = g.Min(r => r.Timestamp),
         }).FirstOrDefaultAsync(ct);
-        if (totals is not { Total: > 0 }) return new TrafficStatistics { Hosts = hosts, StoredSince = stored is { } s ? Utc(s) : null };
+        if (totals is not { Total: > 0 }) return new TrafficStatistics { Hosts = hosts, StoredSince = stored is { } s ? Utc(s) : null, RefusedOutside = outside, From = from };
 
         var (series, unit) = await SeriesAsync(q, SeriesStart(period, from, stored, totals.First), SeriesEnd(period, now), ct);
         var recent = q;
@@ -189,12 +195,15 @@ public sealed class RequestLogQueries
             C4xx = totals.C4,
             C5xx = totals.C5,
             Refused = totals.Refused,
-            AvgDurationMs = totals.Avg ?? 0,
+            AvgDurationMs = totals.Avg,
+            RefusedOutside = outside,
+            From = from,
             DistinctHosts = totals.Hosts,
             DistinctClients = totals.Clients,
             Codes = (await q.Where(r => r.Refusal == null).GroupBy(r => r.Status).Select(g => new { g.Key, C = g.Count() }).ToListAsync(ct))
                 .OrderByDescending(c => c.C).ThenBy(c => c.Key).Select(c => new TrafficStatus(c.Key, c.C)).ToList(),
-            TopHosts = await TargetsAsync(q.GroupBy(r => r.Host), ct),
+            // Not the bare column: the index on it would make SQLite look up every row in the order of the hosts instead of reading the table once.
+            TopHosts = await TargetsAsync(q.GroupBy(r => r.Host + ""), ct),
             TopPaths = await TargetsAsync(q.GroupBy(r => r.Path), ct),
             TopClients = await TopAsync(q.GroupBy(r => r.RemoteIp), ct),
             TopCountries = await TopAsync(q.Where(r => r.Country != null).GroupBy(r => r.Country!), ct),
@@ -207,15 +216,31 @@ public sealed class RequestLogQueries
         };
     }
 
-    /// <summary>The requests of a host; "*.zone" = those of the names a wildcard route serves: one label below the zone, without a route of their own.</summary>
-    internal static IQueryable<RequestLog> OfHost(IQueryable<RequestLog> q, string? text, IReadOnlyCollection<string> activeHosts, IReadOnlyList<string> logged)
+    /// <summary>The requests of a host, see <see cref="IsOfHost"/>. <paramref name="rare"/>: <paramref name="q"/> is already cut down to a few rows by
+    /// an index of its own (the refused ones); the index on the host would read every request of the host instead, so it is kept out.</summary>
+    internal static IQueryable<RequestLog> OfHost(IQueryable<RequestLog> q, string? text, IReadOnlyCollection<string> activeHosts, IReadOnlyList<string> logged, bool rare = false)
     {
         if (string.IsNullOrWhiteSpace(text)) return q;
         var host = text.Trim().ToLowerInvariant();
-        if (!host.StartsWith("*.", StringComparison.Ordinal)) return q.Where(r => r.Host == host);
-        var names = logged.Where(h => Config.RouteLookup.WithoutPort(h) is var name && Config.RouteLookup.Catches(host, name)
-            && !activeHosts.Contains(name, StringComparer.OrdinalIgnoreCase)).ToList();
-        return q.Where(r => names.Contains(r.Host));
+        var names = logged.Where(h => IsOfHost(host, h, activeHosts)).ToList();
+        if (names.Count == 0) names.Add(host);
+        if (names.Count == 1)
+        {
+            var only = names[0];
+            return rare ? q.Where(r => r.Host + "" == only) : q.Where(r => r.Host == only);
+        }
+        return rare ? q.Where(r => names.Contains(r.Host + "")) : q.Where(r => names.Contains(r.Host));
+    }
+
+    /// <summary>Whether the filter <paramref name="host"/> (lower case) takes in a logged host: the name itself, also with a port the visitor sent;
+    /// "*.zone" the names a wildcard route serves, one label below the zone and without a route of their own.</summary>
+    internal static bool IsOfHost(string host, string logged, IReadOnlyCollection<string> activeHosts)
+    {
+        if (logged == host) return true;
+        var name = Config.RouteLookup.WithoutPort(logged);
+        return host.StartsWith("*.", StringComparison.Ordinal)
+            ? Config.RouteLookup.Catches(host, name) && !activeHosts.Contains(name, StringComparer.OrdinalIgnoreCase)
+            : name == host;
     }
 
     /// <summary>The names in the log, for <see cref="OfHost"/>.</summary>

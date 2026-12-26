@@ -27,6 +27,8 @@ public static class RefusalBackfill
         IQueryable<RequestLog> own = db.RequestLogs
             .Where(r => r.Status == 403 && r.DurationMs < MaxDurationMs && r.Country != null && r.Refusal == null);
         var named = 0;
+        // All or nothing: a half named log would look complete.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         foreach (var host in await own.Select(r => r.Host).Distinct().ToListAsync(ct))
         {
             // A host without a route (Docker is not read yet at the start, or the route is gone) had the default rule.
@@ -38,6 +40,7 @@ public static class RefusalBackfill
             rows = rule.Mode == RegionModes.Allow ? rows.Where(r => !codes.Contains(r.Country!)) : rows.Where(r => codes.Contains(r.Country!));
             named += await rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Refusal, Refusals.Country), ct);
         }
+        await transaction.CommitAsync(ct);
         return named;
     }
 }

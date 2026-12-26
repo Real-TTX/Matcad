@@ -167,14 +167,139 @@ public sealed class BlockedPageTests : IDisposable
     [InlineData("be", "/Blocked?country=BE")]
     [InlineData("198.51.100.1", "/Blocked?client=198.51.100.1")]
     [InlineData("A.example.com", "/Blocked?host=a.example.com")]
+    [InlineData("https://a.example.com:8443/x?y=1", "/Blocked?host=a.example.com")]
+    [InlineData("shop", "/Blocked?host=shop.example.net")]
+    [InlineData("belg", "/Blocked?country=BE")]
+    [InlineData("UK", "/Blocked?country=GB")]
     public async Task The_search_becomes_the_filter_it_names(string text, string expected)
     {
+        await StoreAsync((null, null, "a.example.com", "10.0.0.1", 1), (null, null, "shop.example.net", "10.0.0.1", 1));
         var browser = await SignedInAsync();
 
         var (response, _) = await browser.GetAsync("/Blocked?q=" + Uri.EscapeDataString(text) + "&country=&reason=&host=&client="); // as the form sends it
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Equal(expected, response.Headers.Location!.OriginalString);
+    }
+
+    [Fact]
+    public async Task A_search_that_names_no_single_thing_keeps_its_text_and_offers_what_it_found()
+    {
+        await StoreAsync((Refusals.Country, "US", "a.example.com", "198.51.100.1", 1));
+        var browser = await SignedInAsync();
+
+        var (_, several) = await browser.GetAsync("/Blocked?q=united");
+        var (_, nothing) = await browser.GetAsync("/Blocked?q=%3Cb%3Enowhere");
+
+        Assert.Contains("Which one?", several);
+        Assert.Contains("href=\"/Blocked?country=GB\"", several);
+        Assert.Contains("href=\"/Blocked?country=US\"", several);
+        Assert.Contains("No country, address or host \"&lt;b&gt;nowhere\"", nothing);
+        Assert.Contains("value=\"&lt;b&gt;nowhere\"", nothing);
+        Assert.Contains("id=\"countries-table\"", nothing); // the numbers stay
+    }
+
+    /// <summary>The number of a rule and the page behind it are the same requests, else the rule is no link.</summary>
+    [Fact]
+    public async Task The_link_of_a_rule_opens_exactly_what_the_rule_counted()
+    {
+        Change(s => s.DefaultRegion = new RegionPolicy { Mode = RegionModes.Allow, Countries = ["DE"] });
+        Store.UpsertRoute(new RouteConfig { Host = "app.example.org", Upstream = "a:80", Enabled = true, BlockExploits = true }, null);
+        Store.UpsertRoute(new RouteConfig { Host = "own.example.org", Upstream = "a:80", Enabled = true, Region = new RegionPolicy { Mode = RegionModes.Allow, Countries = ["FR"] } }, null);
+        Store.UpsertRoute(new RouteConfig { Host = "*.wild.example.org", Wildcard = true, Upstream = "a:80", Enabled = true, BlockExploits = true }, null);
+        Store.UpsertRoute(new RouteConfig { Host = "off.wild.example.org", Upstream = "a:80", Enabled = false }, null);
+        await StoreAsync((Refusals.Country, "US", "app.example.org", "198.51.100.1", 4), (Refusals.Country, "US", "own.example.org", "198.51.100.1", 3),
+            (Refusals.Exploit, "US", "app.example.org", "198.51.100.1", 5), (Refusals.Exploit, "US", "app.example.org:443", "198.51.100.1", 2),
+            (Refusals.Exploit, "US", "x.wild.example.org", "198.51.100.1", 1), (Refusals.Exploit, "US", "off.wild.example.org", "198.51.100.1", 8));
+        var browser = await SignedInAsync();
+
+        var (_, body) = await browser.GetAsync("/Blocked");
+        var rules = Table(body, "rules-table");
+
+        Assert.Equal(["Exploit attempt *.wild.example.org 9", "Exploit attempt app.example.org 7", "Default country rule 4", "Country rule own.example.org 3"],
+            Rows(rules).Select(r => r.Replace(" Open the rule", "")).Order(StringComparer.Ordinal).OrderByDescending(r => int.Parse(r.Split(' ')[^1])));
+        Assert.DoesNotContain("Default country rule</a>", rules); // the filter "Country rule" would show 7
+        var links = Regex.Matches(rules, "(?s)<a href=\"(/Blocked[^\"]+)\">.*?mat-table__keep-label\">([0-9]+)<").Select(m => (WebUtility.HtmlDecode(m.Groups[1].Value), m.Groups[2].Value)).ToList();
+        Assert.Equal(3, links.Count);
+        foreach (var (href, count) in links)
+            Assert.Contains($"<span class=\"mat-stat__label\">Blocked</span><span class=\"mat-stat__value\">{count}</span>", (await browser.GetAsync(href)).Body);
+    }
+
+    [Theory]
+    [InlineData("/Blocked", "Blocked")]
+    [InlineData("/Statistics", "Requests")]
+    public async Task The_first_bar_opens_what_it_counts_and_a_day_is_named_in_utc(string page, string figure)
+    {
+        await StoreAsync((Refusals.Country, "US", "a.example.com", "198.51.100.1", 3));
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MatcadDbContext>();
+            var weekAgo = DateTimeOffset.UtcNow.AddDays(-7).ToUnixTimeMilliseconds();
+            foreach (var at in new[] { weekAgo - 60_000, weekAgo + 60_000, weekAgo + 61_000 }) // the first one is out of the week
+                db.RequestLogs.Add(new RequestLog { Host = "a.example.com", Path = "/x", Method = "GET", Status = 403, Timestamp = at, RemoteIp = "198.51.100.1", Country = "US", Refusal = Refusals.Country });
+            await db.SaveChangesAsync();
+        }
+        var browser = await SignedInAsync();
+
+        var (_, week) = await browser.GetAsync(page + "?range=7d");
+        var first = WebUtility.HtmlDecode(Regex.Match(week, "class=\"mc-bars__bar\" tabindex=\"-1\" href=\"([^\"]+)\"").Groups[1].Value);
+        var (_, bar) = await browser.GetAsync(first);
+        var (_, day) = await browser.GetAsync(page + "?from=1798243200000&to=1798329600000");
+
+        Assert.Contains($"<span class=\"mat-stat__label\">{figure}</span><span class=\"mat-stat__value\">2</span>", bar);
+        Assert.Matches("<span class=\"mat-chip\"><time data-local=\"day\"[^>]*>2026-12-26</time>\\s*\\(UTC\\)", day);
+    }
+
+    [Fact]
+    public async Task The_statistics_lead_to_the_refusals_also_where_their_filter_leaves_them_out()
+    {
+        await StoreAsync((Refusals.Country, "US", "a.example.com", "198.51.100.1", 3), (null, "US", "a.example.com", "198.51.100.2", 1));
+        var browser = await SignedInAsync();
+
+        var (_, all) = await browser.GetAsync("/Statistics");
+        var (_, forbidden) = await browser.GetAsync("/Statistics?status=403");
+        var (_, get) = await browser.GetAsync("/Statistics?method=GET");
+        var (_, only) = await browser.GetAsync("/Statistics?status=blocked&host=a.example.com");
+        var (_, ok) = await browser.GetAsync("/Statistics?status=200");
+
+        Assert.Matches("href=\"/Blocked\">.*?<span>Blocked \\(3\\)</span>", all);
+        Assert.Contains("Nothing matches", forbidden);
+        Assert.Contains("<span>Blocked (3)</span>", forbidden);
+        Assert.Matches("href=\"/Statistics\\?range=all&amp;status=403\">.*?Show all time", forbidden);
+        Assert.Contains("<span>Blocked</span></a>", get); // the page Blocked knows no method, so no number is promised
+        Assert.Contains("nothing to measure", only);
+        Assert.Contains("href=\"/Logs?q=a.example.com&amp;show=blocked\"", only);
+        Assert.DoesNotContain("<span>Blocked (", ok);
+    }
+
+    [Fact]
+    public async Task A_client_stands_once_with_its_newest_country()
+    {
+        await StoreAsync((Refusals.Country, "BE", "a.example.com", "198.51.100.1", 2), (Refusals.Country, null, "a.example.com", "198.51.100.1", 1), (Refusals.Country, "US", "a.example.com", "198.51.100.1", 1));
+        var browser = await SignedInAsync();
+
+        var (_, body) = await browser.GetAsync("/Blocked");
+
+        Assert.Single(Rows(Regex.Match(body, "(?s)<h2[^>]*>Top clients.*?</table>").Value), r => r.StartsWith("198.51.100.1", StringComparison.Ordinal) && r.Contains("BE") && r.Contains(" 4 "));
+    }
+
+    [Fact]
+    public async Task Countries_can_be_turned_on_where_none_is_known_and_a_rule_of_the_route_is_changed_on_its_page()
+    {
+        Store.UpsertRoute(new RouteConfig { Host = "own.example.org", Upstream = "a:80", Enabled = true, BlockedIps = ["10.9.9.9"] }, null);
+        await StoreAsync((Refusals.Address, null, "own.example.org", "10.9.9.9", 1));
+        var browser = await SignedInAsync();
+
+        var (_, unknown) = await browser.GetAsync("/Blocked");
+        Change(s => s.DefaultRegion = new RegionPolicy { Mode = RegionModes.Allow, Countries = ["DE"] });
+        Store.UpsertRoute(new RouteConfig { Id = Store.Routes.Single(r => r.Host == "own.example.org").Id, Host = "own.example.org", Upstream = "a:80", Enabled = true, Region = new RegionPolicy { Mode = RegionModes.Allow, Countries = ["FR"] } }, null);
+        await StoreAsync((Refusals.Country, "US", "own.example.org", "198.51.100.1", 1));
+        var (_, known) = await browser.GetAsync("/Blocked?country=US&host=own.example.org");
+
+        Assert.Contains("Turn on countries in the log", unknown);
+        Assert.DoesNotContain("Turn on countries in the log", known);
+        Assert.DoesNotContain("Allow United States", known);
+        Assert.Matches("href=\"/Routes/Edit\\?id=\\d+#route-region\">", known);
     }
 
     [Fact]
@@ -195,7 +320,7 @@ public sealed class BlockedPageTests : IDisposable
         Assert.Contains("No rule blocks anything", none);
         Assert.Contains("href=\"/Settings?tab=region\"", none);
         Assert.Contains("Nothing blocked yet", quiet);
-        Assert.Matches("not logged:\\s*<a href=\"/Routes/Edit\\?id=\\d+#route-logging\">quiet\\.example\\.com</a>", quiet);
+        Assert.Matches("not logged for:\\s*<a href=\"/Routes/Edit\\?id=\\d+#route-logging\">quiet\\.example\\.com</a>", quiet);
         Assert.Contains("Turn it on", off);
         Assert.Contains("What you see here was stored before.", old);
         Assert.Contains("Russia", old);

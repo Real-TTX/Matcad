@@ -126,6 +126,18 @@ public sealed class RefusalTests : IDisposable
     }
 
     [Fact]
+    public async Task The_index_of_the_hosts_stays_out_of_the_questions_about_refusals()
+    {
+        var one = RequestLogQueries.OfHost(_db.RequestLogs.Where(r => r.Refusal != null), "a.example.com", [], [], rare: true).ToQueryString();
+        await using var command = _db.Database.GetDbConnection().CreateCommand();
+        await _db.Database.OpenConnectionAsync();
+        command.CommandText = "EXPLAIN QUERY PLAN " + one[one.IndexOf("SELECT", StringComparison.Ordinal)..].Replace("@only", "'a.example.com'", StringComparison.Ordinal);
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        Assert.Contains("IxRequestLogRefused", reader.GetString(3));
+    }
+
+    [Fact]
     public async Task Old_rows_that_the_country_rule_must_have_refused_get_that_reason_once()
     {
         using var old = new TempDatabase();

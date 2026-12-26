@@ -179,9 +179,17 @@ using (var scope = app.Services.CreateScope())
     await DatabaseBootstrapper.InitializeAsync(database, app.Logger);
     if (nameOldRefusals)
     {
-        var routes = scope.ServiceProvider.GetRequiredService<RouteProvider>().All();
-        var named = await RefusalBackfill.RunAsync(database, routes, scope.ServiceProvider.GetRequiredService<ConfigStore>().Settings);
-        app.Logger.LogInformation("Named {Count} stored requests as refused by a country rule.", named);
+        // It only helps: a full disk or a locked file must never keep Matcad from starting.
+        try
+        {
+            var routes = scope.ServiceProvider.GetRequiredService<RouteProvider>().All();
+            var named = await RefusalBackfill.RunAsync(database, routes, scope.ServiceProvider.GetRequiredService<ConfigStore>().Settings);
+            app.Logger.LogInformation("Named {Count} stored requests as refused by a country rule.", named);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            app.Logger.LogWarning(e, "The stored requests of before the update stay without the rule that refused them; the page Blocked starts with the new ones.");
+        }
     }
     // MATCAD_ADMIN_PASSWORD = headless install (e.g. by Mattiverse): the admin gets that password, without the forced change.
     var seededFromEnv = await scope.ServiceProvider.GetRequiredService<AuthService>()

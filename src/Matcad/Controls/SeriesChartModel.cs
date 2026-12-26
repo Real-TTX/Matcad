@@ -9,6 +9,9 @@ namespace Matcad.Controls;
 /// </summary>
 public sealed record SeriesChartModel(string Title, IReadOnlyList<TrafficBucket> Series, string Unit, long Total, Func<long, long, string> UrlOf, bool Blocked = false)
 {
+    /// <summary>The start of the chosen time (UTC unix milliseconds): the first bar counts from there, so it opens from there too.</summary>
+    public long? From { get; init; }
+
     public bool ByDay => Unit == "day";
     /// <summary>How a time of the series is written: hours and minutes in the browser's zone, a day as the UTC day it is (<see cref="Ui.LocalTime"/>).</summary>
     public string AxisKind => ByDay ? "day" : "clock";
@@ -24,7 +27,7 @@ public sealed record SeriesChartModel(string Title, IReadOnlyList<TrafficBucket>
     {
         if (Series.Count < 2 || bucket.Count == 0) return null;
         var from = new DateTimeOffset(DateTime.SpecifyKind(bucket.At, DateTimeKind.Utc)).ToUnixTimeMilliseconds();
-        return UrlOf(from, from + (Unit switch { "minute" => 60_000L, "hour" => 3_600_000L, _ => 86_400_000L }));
+        return UrlOf(Math.Max(from, From ?? from), from + (Unit switch { "minute" => 60_000L, "hour" => 3_600_000L, _ => 86_400_000L }));
     }
 
     public string Tip(TrafficBucket b)

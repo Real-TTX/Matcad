@@ -2,6 +2,9 @@
 @using Matcad.Services
 @{
     var period = Model.Period;
+    const long Day = 86_400_000;
+    // The bar of a day is a day in UTC: named so, not as the odd hours it has in another zone.
+    var days = period.IsSpan && period.From % Day == 0 && period.To % Day == 0;
     DateTime At(long time) => DateTimeOffset.FromUnixTimeMilliseconds(time).UtcDateTime;
 }
 <div class="mc-period">
@@ -15,7 +18,14 @@
     @if (period.IsSpan)
     {
         var sameDay = period.To - period.From < 86_400_000;
+        if (days)
+        {
+            <span class="mat-chip">@Ui.LocalTime(At(period.From!.Value), "day")@if (period.To - period.From > Day) { <text> to </text>@Ui.LocalTime(At(period.To!.Value - Day), "day") } (UTC)<a class="mat-chip__x" href="@Model.UrlOf(new LogPeriod(period.Range))" aria-label="Back to the whole period">@Ui.Icon("x")</a></span>
+        }
+        else
+        {
         <span class="mat-chip">@Ui.LocalTime(At(period.From!.Value), "datetime") to @Ui.LocalTime(At(period.To!.Value), sameDay ? "clock" : "datetime")<a class="mat-chip__x" href="@Model.UrlOf(new LogPeriod(period.Range))" aria-label="Back to the whole period">@Ui.Icon("x")</a></span>
+        }
     }
     @if (Model.Actions.Count > 0)
     {

@@ -99,6 +99,10 @@
 .mc-log__ip { grid-area: ip; color: var(--mat-text-muted); }
 .mc-log__cc { grid-area: cc; display: none; color: var(--mat-text-muted); }
 .mc-log__why { color: var(--mat-text-muted); font-weight: 400; }
+/* A refused request: the path gives way, the rule beside it stays readable. */
+.mc-log__path--rule { display: flex; gap: var(--mat-space-2); }
+.mc-log__what { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mc-log__rule { flex: none; color: var(--mat-text-muted); font-family: var(--mat-font); }
 .mc-log--cc .mc-log__cc { display: block; }
 .mc-log__st-2 { color: var(--mat-success-text); }
 .mc-log__st-3 { color: var(--mat-info-text); }
@@ -213,8 +217,13 @@ a.mc-legend__item:hover { background: var(--mat-surface-2); text-decoration: non
   .mc-recent .mc-recent__path { min-width: 7rem; max-width: 7rem; }
   .mc-recent .mc-recent__country { white-space: normal; }
 }
+/* Date and time on two lines leave the width of one of them to the host. */
+@media (min-width: 721px) and (max-width: 1199px) { .mc-recent .mc-recent__time { min-width: 6.5rem; white-space: normal; } }
+@media (min-width: 1280px) { #recent-blocked .mc-recent__status { white-space: nowrap; } }
+/* The way to a rule: a pencil beside the numbers, with its words on the card of a phone. */
+@media (min-width: 721px) { .mc-openrule > span { display: none; } }
 /* A very long host wraps on a tablet instead of pushing the status out of the table. */
-@media (max-width: 1199px) { .mc-recent .mc-recent__host { min-width: 8.5rem; white-space: normal; overflow-wrap: anywhere; } }
+@media (max-width: 1199px) { .mc-recent .mc-recent__host { min-width: 10rem; white-space: normal; overflow-wrap: anywhere; } }
 @media (max-width: 720px) {
   /* A recent request in three lines: the path with the status at its end, always in the same place, the time and the host, the client and its country. */
   .mc-recent > tbody > tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }

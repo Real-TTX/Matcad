@@ -112,6 +112,10 @@
   if (countries) { countries.addEventListener('change', showCountries); }
   applyRouteType();
 
+  // Another page leads to one folded block (/Routes/Edit?id=1#route-region): it is open when it comes into view.
+  var asked = /^#[\w-]+$/.test(location.hash) ? $(location.hash.slice(1)) : null;
+  if (asked && asked.tagName === 'DETAILS') { asked.open = true; }
+
   // Prefilled as ".example.com" (Add subdomain): the cursor goes to the start, so the user types the label first.
   if (host.value.charAt(0) === '.') { host.focus(); host.setSelectionRange(0, 0); }
 })();

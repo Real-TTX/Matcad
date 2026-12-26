@@ -36,6 +36,24 @@
         <partial name="_Period" model="Model.PeriodRow" />
     }
 
+    @if (Model.SearchFailed)
+    {
+        <div class="mat-row" role="status">
+            @if (Model.SearchHits.Count == 0)
+            {
+                <span>No country, address or host "@Model.Q"</span>
+            }
+            else
+            {
+                <span>Which one?</span>
+                @foreach (var hit in Model.SearchHits)
+                {
+                    <a class="mat-btn mat-btn--secondary mat-btn--sm" href="@hit.Href">@hit.Text</a>
+                }
+            }
+        </div>
+    }
+
     @if (!Model.AnythingStored)
     {
         <div class="mat-empty mat-empty--framed mat-empty--first">
@@ -124,13 +142,17 @@
         {
             <div class="mc-toplist__more"><button type="button" class="mat-btn mat-btn--ghost mat-btn--block" data-mc-more="10" aria-expanded="false" aria-controls="countries-table">Show all @stats.Countries.Count</button></div>
         }
+        @if (known == 0 && Model.CountriesOff)
+        {
+            <div class="mat-card__foot"><a class="mat-btn mat-btn--secondary mat-btn--sm" href="/Settings?tab=region">@Ui.Icon("globe")<span>Turn on countries in the log</span></a><span class="mat-hint">For new requests.</span></div>
+        }
         @if (known > 0)
         {
             <div class="mat-card__foot"><span class="mat-hint"><a href="https://db-ip.com">IP geolocation by DB-IP</a></span></div>
         }
     </section>
 
-    <partial name="_SeriesChart" model="@(new SeriesChartModel("Blocked over time", stats.Series, stats.SeriesUnit, stats.Total, Model.UrlOfSpan, Blocked: true))" />
+    <partial name="_SeriesChart" model="@(new SeriesChartModel("Blocked over time", stats.Series, stats.SeriesUnit, stats.Total, Model.UrlOfSpan, Blocked: true) { From = stats.From })" />
 
     <div class="mat-grid mc-toplists mc-blocked">
         <section class="mat-card mat-card--flush mc-toplist" aria-labelledby="rules-title">
@@ -144,9 +166,9 @@
                             @foreach (var rule in Model.Rules.Take(20))
                             {
                                 <tr>
-                                    <td data-label="Rule" class="mat-table__primary"><span class="mc-oneline" title="@(rule.Where == null ? rule.Text : $"{rule.Text}, {rule.Where}")"><a href="@rule.Href">@rule.Text</a>@if (rule.Where != null) { <text> </text><span class="mat-muted">@rule.Where</span> }</span></td>
+                                    <td data-label="Rule" class="mat-table__primary"><span class="mc-oneline" title="@(rule.Where == null ? rule.Text : $"{rule.Text}, {rule.Where}")">@if (rule.Href != null) { <a href="@rule.Href">@rule.Text</a> } else { <span>@rule.Text</span> }@if (rule.Where != null) { <text> </text><span class="mat-muted">@rule.Where</span> }</span></td>
                                     <td data-label="Blocked" class="mat-num mat-mono mat-table__keep-label">@N(rule.Count)</td>
-                                    <td data-label="Actions" class="mat-table__cell-actions">@if (rule.RuleHref != null) { <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" href="@rule.RuleHref" aria-label="Open the rule: @rule.Text @rule.Where" title="Open the rule">@Ui.Icon("edit")</a> }</td>
+                                    <td data-label="Actions" class="mat-table__cell-actions">@if (rule.RuleHref != null) { <a class="mat-btn mat-btn--ghost mat-btn--sm mc-openrule" href="@rule.RuleHref" aria-label="Open the rule: @rule.Text @rule.Where" title="Open the rule">@Ui.Icon("edit")<span>Open the rule</span></a> }</td>
                                 </tr>
                             }
                         </tbody>
@@ -165,7 +187,7 @@
 
     var showCountry = stats.Recent.Any(r => r.Country != null);
     <section class="mat-card mat-card--flush" aria-labelledby="recent-title">
-        <div class="mat-card__head">@Ui.Icon("clock")<h2 class="mat-card__title" id="recent-title">Recently blocked</h2>@if (Model.Before.Length > 0) { <span class="mat-card__sub">older ones</span> }</div>
+        <div class="mat-card__head">@Ui.Icon("clock")<h2 class="mat-card__title mat-anchor" id="recent-title">Recently blocked</h2>@if (Model.Before.Length > 0) { <span class="mat-card__sub">older ones</span> }</div>
         <div class="mat-card__body">
             <div class="mat-table-wrap">
                 <table class="mat-table mat-table--compact mc-recent" id="recent-blocked">
@@ -180,7 +202,7 @@
                         @foreach (var r in stats.Recent)
                         {
                             <tr>
-                                <td data-label="Time" class="mat-mono mat-nowrap">@Ui.LocalTime(r.At, "seconds")</td>
+                                <td data-label="Time" class="mat-mono mat-nowrap mc-recent__time">@Ui.LocalTime(r.At, "seconds")</td>
                                 <td data-label="Host" class="mat-nowrap mc-recent__host"><a class="mc-quiet" href="@Model.UrlWith(("host", r.Host))">@r.Host</a></td>
                                 <td data-label="Path" class="mat-table__primary mat-mono mc-recent__path"><span class="mc-oneline" title="@r.Method @r.Path">@r.Path</span></td>
                                 <td data-label="Rule" class="mc-recent__status"><a class="mc-quiet" href="@Model.UrlWith(("reason", r.Reason))">@Refusals.NameOf(r.Reason)</a></td>
@@ -202,7 +224,7 @@
 @if (Model.NotLogged.Count > 0 && !Model.RequestLogOff)
 {
     <p class="mat-hint">
-        Not counted, because their requests are not logged:
+        New requests are not logged for:
         @for (var i = 0; i < Model.NotLogged.Count && i < 5; i++)
         {
             var route = Model.NotLogged[i];

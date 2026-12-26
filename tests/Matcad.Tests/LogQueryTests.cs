@@ -74,7 +74,7 @@ public sealed class LogQueryTests : IDisposable
 
         Assert.Equal(5, stats.Total);
         Assert.Equal((1, 1, 1, 1), (stats.C2xx, stats.C3xx, stats.C4xx, stats.C5xx));
-        Assert.Equal(25, stats.AvgDurationMs, precision: 6);
+        Assert.Equal(25, stats.AvgDurationMs!.Value, precision: 6);
         Assert.Equal(2, stats.DistinctHosts);
         Assert.Equal(3, stats.DistinctClients);
         Assert.Equal(["DE", "FR"], stats.TopCountries.Select(c => c.Key));

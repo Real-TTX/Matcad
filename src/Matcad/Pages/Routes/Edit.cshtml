@@ -351,7 +351,7 @@ else
                                 <label class="mat-setting__text" for="BlockExploits"><strong>Block common exploits</strong><small>403 for SQL injection or script in the query and for paths like <code>/.git</code> or <code>/.env</code>.</small></label>
                                 <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="BlockExploits" /><span class="mat-switch__track"></span><span class="mat-sr-only">Block common exploits</span></label>
                             </div>
-                            <details class="mat-collapse mc-fold" open="@Model.RegionOpen" id="route-region">
+                            <details class="mat-collapse mc-fold mat-anchor" open="@Model.RegionOpen" id="route-region">
                                 @{ FoldHead("Country rule", Model.RegionState); }
                                 <div class="mat-accordion__body mat-stack">
                                 <fieldset class="mat-field mat-fieldset @(Model.ErrorFor(nameof(Model.RegionMode)) != null ? "is-invalid" : "")">
@@ -419,7 +419,7 @@ else
                                 </p>
                                 </div>
                             </details>
-                            <details class="mat-collapse mc-fold" open="@Model.IpsOpen" id="route-ips">
+                            <details class="mat-collapse mc-fold mat-anchor" open="@Model.IpsOpen" id="route-ips">
                                 @{ FoldHead("IP addresses", Model.IpsState); }
                                 <div class="mat-accordion__body mat-stack">
                                 <div class="mat-form__grid">
@@ -433,7 +433,7 @@ else
                                 <p class="mat-hint">Behind another proxy or NAT, its address counts.</p>
                                 </div>
                             </details>
-                            <details class="mat-collapse mc-fold" open="@Model.RequireOpen" id="route-header">
+                            <details class="mat-collapse mc-fold mat-anchor" open="@Model.RequireOpen" id="route-header">
                                 @{ FoldHead("Required header", Model.RequireState); }
                                 <div class="mat-accordion__body mat-stack">
                                 <div class="mat-form__grid">

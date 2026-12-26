@@ -28,6 +28,9 @@ public sealed record StatusFilter(IReadOnlyList<int> Classes, IReadOnlyList<int>
         return new StatusFilter(classes.ToList(), codes.ToList(), blocked);
     }
 
+    /// <summary>It asks for 4xx or 403, but not for the refused requests: those were answered with 403 and are counted on their own.</summary>
+    public bool HidesRefusals => !Blocked && (Classes.Contains(4) || Codes.Contains(403));
+
     public bool IsEmpty => Classes.Count == 0 && Codes.Count == 0 && !Blocked;
 
     /// <summary>The filter as an address carries it: "4,5", "502,504", "blocked"; empty without any.</summary>

@@ -114,7 +114,16 @@
     var url = document.createElement('span');
     url.className = 'mc-log__url';
     url.appendChild(titled(link('mc-log__host', e.host, 'host', e.host), e.host));
-    url.appendChild(titled(cell('mc-log__path', e.path), e.path));
+    var path = titled(cell('mc-log__path', e.path), e.path);
+    if (e.refusal) {
+      // The reason beside the path: a tooltip alone never reaches a phone or a screen reader.
+      path.textContent = '';
+      path.classList.add('mc-log__path--rule');
+      path.appendChild(cell('mc-log__what', e.path));
+      path.appendChild(document.createTextNode(' '));
+      path.appendChild(cell('mc-log__rule', e.refusalName || 'Blocked'));
+    }
+    url.appendChild(path);
     row.appendChild(url);
     if (e.refusal) { row.appendChild(titled(cell('mc-log__status mc-log__why', status), 'Blocked: ' + (e.refusalName || ''))); }
     else { row.appendChild(cell('mc-log__status mc-log__st-' + Math.floor(status / 100), status)); }

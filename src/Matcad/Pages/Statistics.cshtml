@@ -15,7 +15,7 @@
     };
     if (Model.Refused > 0) statusClasses.Add((Matcad.Services.StatusFilter.BlockedValue, "Blocked", Model.Refused, "blocked", "plain", "By your rules"));
     var otherStatus = Model.Total - Model.C2xx - Model.C3xx - Model.C4xx - Model.C5xx - Model.Refused;
-    if (otherStatus > 0) statusClasses.Add((null, "1xx", otherStatus, "", "plain", "Informational"));
+    if (otherStatus > 0) statusClasses.Add(Model.Codes.Any(c => c.Code < 100) ? (null, "Other", otherStatus, "", "plain", "1xx or none") : (null, "1xx", otherStatus, "", "plain", "Informational"));
     string StatusTone(int status) => (status / 100) switch { 1 => "plain", 2 => "ok", 3 => "info", 4 => "warn", _ => "error" };
     string N(long value) => value.ToString("N0", CultureInfo.InvariantCulture);
     var showCountryColumn = Model.RecentRows.Any(r => r.Country != null);
@@ -76,9 +76,9 @@
                 {
                     <a class="mat-btn mat-btn--secondary" href="@Model.Toolbar.UrlCleared()">Clear search and filter</a>
                 }
-                @if (Model.Range != "all")
+                @if (Model.Period.IsSpan || Model.Period.Range != "all")
                 {
-                    <a class="mat-btn mat-btn--secondary" href="@Model.UrlWith("range", "all")">@Ui.Icon("clock")<span>Show all time</span></a>
+                    <a class="mat-btn mat-btn--secondary" href="@Model.UrlOf(new Matcad.Services.LogPeriod("all"))">@Ui.Icon("clock")<span>Show all time</span></a>
                 }
             </div>
         </div>
@@ -105,11 +105,11 @@
         {
             <div class="mat-stat @manyServerErrors">@Ui.Icon("x-circle", "mat-stat__icon")<span class="mat-stat__label">Server errors</span><span class="mat-stat__value">@N(Model.C5xx)</span><span class="mat-stat__delta">@(Model.C5xx > 0 ? "answered with 5xx" : "no 5xx answer")</span></div>
         }
-        <div class="mat-stat">@Ui.Icon("clock", "mat-stat__icon")<span class="mat-stat__label">Duration</span><span class="mat-stat__value">@StatisticsModel.Duration(Model.AvgDurationMs)</span><span class="mat-stat__delta">@(Model.Refused > 0 ? "on average, without the blocked" : "on average per request")</span></div>
+        <div class="mat-stat">@Ui.Icon("clock", "mat-stat__icon")<span class="mat-stat__label">Duration</span><span class="mat-stat__value">@if (Model.AvgDurationMs is { } average) { @StatisticsModel.Duration(average) } else { @Ui.None }</span><span class="mat-stat__delta">@(Model.AvgDurationMs == null ? "nothing to measure" : Model.Refused > 0 ? "on average, without the blocked" : "on average per request")</span></div>
         <div class="mat-stat">@Ui.Icon("users", "mat-stat__icon")<span class="mat-stat__label">Clients</span><span class="mat-stat__value">@N(Model.DistinctClients)</span><span class="mat-stat__delta">@(Model.DistinctClients == 1 ? "address" : "addresses") on @N(Model.DistinctHosts) @(Model.DistinctHosts == 1 ? "host" : "hosts")</span></div>
     </div>
 
-    <partial name="_SeriesChart" model="@(new SeriesChartModel("Requests over time", Model.Series, Model.SeriesUnit, Model.Total, Model.UrlOfSpan))" />
+    <partial name="_SeriesChart" model="@(new SeriesChartModel("Requests over time", Model.Series, Model.SeriesUnit, Model.Total, Model.UrlOfSpan) { From = Model.Stats.From })" />
 
     <section class="mat-card" aria-labelledby="status-title">
         <div class="mat-card__head">@Ui.Icon("activity")<h2 class="mat-card__title" id="status-title">Status codes</h2><span class="mat-card__sub">share of all @N(Model.Total) requests</span></div>
@@ -163,7 +163,7 @@
                                     @foreach (var c in Model.Codes)
                                     {
                                         <tr>
-                                            <td data-label="Status" class="mat-table__primary"><a class="mc-code" href="@Model.UrlWith("status", c.Code.ToString(CultureInfo.InvariantCulture))"><span class="mat-pill mat-pill--@StatusTone(c.Code)">@c.Code</span><span>@(Matcad.Services.StatusFilter.WordsOf(c.Code) ?? "Other")</span></a></td>
+                                            <td data-label="Status" class="mat-table__primary">@if (c.Code is >= 100 and <= 599) { <a class="mc-code" href="@Model.UrlWith("status", c.Code.ToString(CultureInfo.InvariantCulture))"><span class="mat-pill mat-pill--@StatusTone(c.Code)">@c.Code</span><span>@(Matcad.Services.StatusFilter.WordsOf(c.Code) ?? "Other")</span></a> } else { <span class="mc-code"><span class="mat-pill mat-pill--plain">@c.Code</span><span>No status</span></span> }</td>
                                             <td data-label="Requests" class="mat-num mat-mono mat-table__keep-label">@N(c.Count)</td>
                                             <td data-label="Share" class="mat-num mat-mono mat-table__keep-label">@StatisticsModel.Percent(Model.Share(c.Count))</td>
                                         </tr>
@@ -202,7 +202,7 @@
     </div>
 
     <section class="mat-card mat-card--flush" aria-labelledby="recent-title">
-        <div class="mat-card__head">@Ui.Icon("clock")<h2 class="mat-card__title" id="recent-title">Recent requests</h2>@if (Model.Before.Length > 0) { <span class="mat-card__sub">older ones</span> }</div>
+        <div class="mat-card__head">@Ui.Icon("clock")<h2 class="mat-card__title mat-anchor" id="recent-title">Recent requests</h2>@if (Model.Before.Length > 0) { <span class="mat-card__sub">older ones</span> }</div>
         <div class="mat-card__body">
             <div class="mat-table-wrap">
                 <table class="mat-table mat-table--compact mc-recent" id="recent-requests">
@@ -221,7 +221,7 @@
                         @foreach (var r in Model.RecentRows)
                         {
                             <tr>
-                                <td data-label="Time" class="mat-mono mat-nowrap">@Ui.LocalTime(r.At, "seconds")</td>
+                                <td data-label="Time" class="mat-mono mat-nowrap mc-recent__time">@Ui.LocalTime(r.At, "seconds")</td>
                                 <td data-label="Host" class="mat-nowrap mc-recent__host"><a class="mc-quiet" href="@Model.UrlWith("host", r.Host)">@r.Host</a></td>
                                 <td data-label="Path" class="mat-table__primary mat-mono mc-recent__path"><span class="mc-oneline" title="@r.Path">@r.Path</span></td>
                                 <td data-label="Status" class="mc-recent__status">
