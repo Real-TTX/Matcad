@@ -19,13 +19,10 @@ public sealed record RouteHealth(IReadOnlyList<UpstreamHealth> Upstreams, DateTi
 /// </summary>
 public sealed class UpstreamHealthService : BackgroundService
 {
-    public const string Client = "health";
-    public const string InsecureClient = "health-insecure";
     private static readonly TimeSpan Tick = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
 
     private readonly ConfigStore _store;
-    private readonly IHttpClientFactory _http;
+    private readonly UpstreamProbe _probe;
     private readonly TimeProvider _time;
     private readonly ILogger<UpstreamHealthService> _log;
     private readonly ConcurrentDictionary<long, RouteHealth> _results = new();
@@ -35,7 +32,7 @@ public sealed class UpstreamHealthService : BackgroundService
     public UpstreamHealthService(ConfigStore store, IHttpClientFactory http, TimeProvider time, ILogger<UpstreamHealthService> log)
     {
         _store = store;
-        _http = http;
+        _probe = new UpstreamProbe(http);
         _time = time;
         _log = log;
     }
@@ -83,29 +80,8 @@ public sealed class UpstreamHealthService : BackgroundService
 
     private async Task<UpstreamHealth> ProbeAsync(RouteConfig route, string upstream, CancellationToken ct)
     {
-        var (dial, isHttps) = RouteBalancing.ParseDial(upstream);
-        var client = _http.CreateClient(isHttps && route.InsecureSkipVerify ? InsecureClient : Client);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(Timeout);
-        try
-        {
-            using var response = await client.GetAsync($"{(isHttps ? "https" : "http")}://{dial}{route.HealthPath}", HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-            var status = (int)response.StatusCode;
-            return new UpstreamHealth(upstream, RouteBalancing.IsExpected(route.HealthStatus, status), status, null);
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            return new UpstreamHealth(upstream, false, null, "no answer within 5 s");
-        }
-        catch (HttpRequestException ex)
-        {
-            return new UpstreamHealth(upstream, false, null, ex.HttpRequestError switch
-            {
-                HttpRequestError.NameResolutionError => "unknown host",
-                HttpRequestError.SecureConnectionError => "TLS failed",
-                _ => "unreachable"
-            });
-        }
+        var answer = await _probe.AskAsync(upstream, route.HealthPath!, route.InsecureSkipVerify, hostHeader: null, ct);
+        return new UpstreamHealth(upstream, answer.Status is { } status && RouteBalancing.IsExpected(route.HealthStatus, status), answer.Status, answer.Error);
     }
 
     private static string KeyOf(RouteConfig r) =>

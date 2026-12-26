@@ -40,9 +40,10 @@
                 <tbody>
                     @foreach (var e in Model.Entries)
                     {
+                        var subject = Model.Subjects[e.Id];
                         <tr>
                             <td data-label="Time" class="mat-mono mat-nowrap">@Ui.LocalTime(e.CreateDate)</td>
-                            <td data-label="Change" class="mat-table__primary"><span class="mat-text-break">@e.Subject</span> <span class="mat-muted">@e.Action</span></td>
+                            <td data-label="Change" class="mat-table__primary"><span class="mat-text-break">@if (subject.Url != null) {<a href="@subject.Url">@subject.Name</a>} else {@subject.Name}@subject.Rest</span> <span class="mat-muted">@e.Action</span></td>
                             <td data-label="Kind"><span class="mat-tag">@e.Kind</span></td>
                             <td data-label="By" class="mat-table__keep-label">@e.Actor</td>
                         </tr>

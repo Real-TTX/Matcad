@@ -2,21 +2,22 @@
 @inject ConfigStore Store
 @inject Matcad.Services.GeoIpDatabase Geo
 @*
-    The country rule of a route in a list (its own, or the default of the settings), as a visible tag: "Only AT, DE", "All but CN". While the GeoIP
+    The own country rule of a route in a list, as a visible tag with the names of the countries in its title: "Only AT, DE", "All but CN", "No country
+    rule" when it switched the default off. A route that takes the default has none: the list says the default once, above its table. While the GeoIP
     database is not available the route answers 503, and the tag becomes a warning that says so.
 *@
-@{
-    var region = RouteGuards.EffectiveRegion(Model, Store.Settings);
-}
-@if (region != null)
+@if (RouteUi.OwnRegion(Model, Store.Settings) is { } region)
 {
-    var text = RouteUi.CountryTag(region) + (RouteGuards.InheritsRegion(Model) ? " (default)" : "");
-    if (Geo.CaddyPath == null)
+    if (region.Mode == RegionModes.Off)
     {
-        <span class="mat-pill mat-pill--warn mat-pill--plain" title="The route answers 503 until the GeoIP database is loaded (Settings, Region).">@Ui.Icon("globe")@text: no GeoIP database</span>
+        <span class="mat-tag" title="Every country may connect, the default country rule does not hold here.">@Ui.Icon("globe")No country rule</span>
+    }
+    else if (Geo.CaddyPath == null)
+    {
+        <span class="mat-pill mat-pill--warn mat-pill--plain" title="The route answers 503 until the GeoIP database is loaded (Settings, Region).">@Ui.Icon("globe")@RouteUi.CountryTag(region): no GeoIP database</span>
     }
     else
     {
-        <span class="mat-tag">@Ui.Icon("globe")@text</span>
+        <span class="mat-tag" title="@RouteUi.CountryNames(region)">@Ui.Icon("globe")@RouteUi.CountryTag(region)</span>
     }
 }

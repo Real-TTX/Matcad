@@ -115,7 +115,7 @@ public class AuthService
         };
         _db.Users.Add(user);
         await _db.SaveChangesAsync();
-        _audit?.Record("User", "created", user.Username);
+        _audit?.Record("User", "created", CreatedSubject(user));
         return user;
     }
 
@@ -133,11 +133,34 @@ public class AuthService
             await _db.UserSessions.Where(s => s.UserId == user.Id && s.Token != keep).ExecuteDeleteAsync();
         }
         if (mustChangePassword is { } flag) user.MustChangePassword = flag;
+        var changed = ChangedFields(user, !string.IsNullOrEmpty(newPassword));
         user.UpdateDate = DateTime.UtcNow;
         user.UpdateUserId = actorId;
         await _db.SaveChangesAsync();
         SessionCache.Clear();
-        _audit?.Record("User", string.IsNullOrEmpty(newPassword) ? "changed" : "changed (new password)", user.Username);
+        if (changed.Count > 0) _audit?.Record("User", "changed", $"{user.Username}: {string.Join(", ", changed)}");
+    }
+
+    // ---- what the audit log says about an account: names of fields, the role (it decides what the account may do), never an address or a password
+
+    private const string IdentityActor = "MatIdentity";
+
+    private static string RoleText(UserRole role) => $"Role ({role})";
+
+    /// <summary>"kim", or "kim: Role (Admin)" for a new administrator.</summary>
+    private static string CreatedSubject(User user) => user.Role == UserRole.Admin ? $"{user.Username}: {RoleText(user.Role)}" : user.Username;
+
+    /// <summary>What differs from the stored account (the caller has changed the tracked one, nothing is saved yet).</summary>
+    private List<string> ChangedFields(User user, bool newPassword)
+    {
+        var stored = _db.Entry(user).OriginalValues;
+        var names = new List<string>();
+        if (stored.GetValue<string>(nameof(User.Username)) is var name && name != user.Username) names.Add($"User name (was {name})");
+        if (stored.GetValue<string?>(nameof(User.Email)) != user.Email) names.Add("E-mail address");
+        if (stored.GetValue<UserRole>(nameof(User.Role)) != user.Role) names.Add(RoleText(user.Role));
+        if (newPassword) names.Add("New password");
+        if (stored.GetValue<bool>(nameof(User.MustChangePassword)) != user.MustChangePassword) names.Add("Change the password at the next sign-in");
+        return names;
     }
 
     public async Task DeleteUser(long id)
@@ -214,8 +237,9 @@ public class AuthService
         var user = await _db.Users.FirstOrDefaultAsync(u => u.ExternalSubject == subject);
         if (user != null)
         {
-            await ApplyExternalRole(user, identity.Role, created: false);
+            var promoted = await ApplyExternalRole(user, identity.Role, created: false);
             await _db.SaveChangesAsync();
+            if (promoted) _audit?.Record("User", "changed", $"{user.Username}: {RoleText(user.Role)}", IdentityActor);
             return new ExternalSignIn(user.Id);
         }
 
@@ -264,6 +288,7 @@ public class AuthService
         await ApplyExternalRole(user, identity.Role, created: true);
         _db.Users.Add(user);
         await _db.SaveChangesAsync();
+        _audit?.Record("User", "created", CreatedSubject(user), IdentityActor);
         _log.LogInformation("User {UserId} ({Username}) was created at the first sign-in through MatIdentity", user.Id, user.Username);
         return new ExternalSignIn(user.Id);
     }
@@ -290,15 +315,16 @@ public class AuthService
         user.ExternalSubject = subject;
         user.UpdateDate = DateTime.UtcNow;
         user.UpdateUserId = user.Id;
-        await ApplyExternalRole(user, identity.Role, created: false);
+        var roleChanged = await ApplyExternalRole(user, identity.Role, created: false);
         await _db.SaveChangesAsync();
         SessionCache.Clear();
+        _audit?.Record("User", "linked with MatIdentity", roleChanged ? $"{user.Username}: {RoleText(user.Role)}" : user.Username, IdentityActor);
         _log.LogInformation("User {UserId} ({Username}) linked with MatIdentity subject {Subject} after its password", user.Id, user.Username, subject);
         return (user, null);
     }
 
-    /// <summary>The claim <c>admin</c> or <c>user</c> sets the role; the last admin is never demoted; anything else leaves the role alone.</summary>
-    private async Task ApplyExternalRole(User user, string? claim, bool created)
+    /// <summary>The claim <c>admin</c> or <c>user</c> sets the role; the last admin is never demoted; anything else leaves the role alone. True when it changed.</summary>
+    private async Task<bool> ApplyExternalRole(User user, string? claim, bool created)
     {
         UserRole? wanted = claim?.Trim().ToLowerInvariant() switch
         {
@@ -306,12 +332,12 @@ public class AuthService
             IdentityUserRole => UserRole.User,
             _ => null
         };
-        if (wanted is not { } role || user.Role == role) return;
+        if (wanted is not { } role || user.Role == role) return false;
 
         if (!created && user.Role == UserRole.Admin && await _db.Users.CountAsync(u => u.Role == UserRole.Admin) <= 1)
         {
             _log.LogWarning("MatIdentity asks for role {Role} for user {UserId}, the last admin; the role stays", role, user.Id);
-            return;
+            return false;
         }
 
         user.Role = role;
@@ -320,6 +346,7 @@ public class AuthService
             user.UpdateDate = DateTime.UtcNow;
             SessionCache.Clear();
         }
+        return true;
     }
 
     private async Task<List<User>> MatchByName(string? name)

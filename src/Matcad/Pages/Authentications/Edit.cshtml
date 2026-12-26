@@ -36,6 +36,10 @@
         <div class="mat-alert mat-alert--danger" role="alert">@Ui.Icon("x-circle")<div class="mat-alert__body">@closedRoutes</div></div>
     }
     <partial name="_ManagedBy" model="Model.Managed" />
+    @if (Model.ChangesUrl is { } changes)
+    {
+        <div class="mat-actions"><a class="mat-btn mat-btn--secondary" href="@changes">@Ui.Icon("list")<span>Changes</span></a></div>
+    }
 
     <section class="mat-card" aria-labelledby="auth-title">
         <div class="mat-card__head">@Ui.Icon("lock")<h2 class="mat-card__title" id="auth-title">Authentication</h2></div>

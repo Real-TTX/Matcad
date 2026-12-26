@@ -139,7 +139,7 @@ public class LogIngestService : BackgroundService
             SaveOffset();
             foreach (var (row, entry) in entries)
             {
-                _recent.Record(row.Host, row.Timestamp, row.Status);
+                _recent.Record(row.Host, row.Timestamp, row.Status, row.Refusal);
                 if (live) _broadcaster.Publish(entry);
             }
         }

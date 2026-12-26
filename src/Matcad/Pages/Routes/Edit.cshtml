@@ -41,7 +41,13 @@
     void SectionHead(string id)
     {
         var s = sections.First(x => x.Id == id);
-        <div class="mat-card__head">@Ui.Icon(s.Icon)<h2 class="mat-card__title" id="@s.Id-title">@s.Title</h2></div>
+        <div class="mat-card__head">
+            @Ui.Icon(s.Icon)<h2 class="mat-card__title" id="@s.Id-title">@s.Title</h2>
+            @if (id == "route-access" && Model.Blocked > 0)
+            {
+                <a class="mc-route__blocked" href="@Model.BlockedUrl">@Model.Blocked.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) blocked in the last 7 days</a>
+            }
+        </div>
     }
 
     // An editable table (one row per entry, matcad.js adds and removes rows): the rows the server knows carry ids, so the summary of a refused
@@ -54,14 +60,16 @@
         <summary><span>@title</span><span class="mc-fold__state" data-fold-state>@state</span>@Ui.Icon("chevron-down", "mat-accordion__chev")</summary>
     }
 
-    // Above the form of a saved route: the ways to its site and its requests, why it is closed, what is wrong with its certificate, and who else writes it.
+    // Above the form of a saved route: the ways to its site, its requests and its history, why it is closed or does not reach its target, what is wrong
+    // with its certificate, and who else writes it.
     async Task AboutRoute()
     {
-        if (Model.OpenUrl != null || Model.RequestsUrl != null)
+        if (Model.OpenUrl != null || Model.RequestsUrl != null || Model.ChangesUrl != null)
         {
             <div class="mat-actions">
                 @if (Model.OpenUrl != null) { <a class="mat-btn mat-btn--secondary" href="@Model.OpenUrl" target="_blank" rel="noopener">@Ui.Icon("external")<span>Open</span></a> }
                 @if (Model.RequestsUrl != null) { <a class="mat-btn mat-btn--secondary" href="@Model.RequestsUrl">@Ui.Icon("bar-chart")<span>Requests</span></a> }
+                @if (Model.ChangesUrl != null) { <a class="mat-btn mat-btn--secondary" href="@Model.ChangesUrl">@Ui.Icon("list")<span>Changes</span></a> }
             </div>
         }
         if (Model.Closed is { } closed)
@@ -82,6 +90,17 @@
                 </div>
             </div>
         }
+        if (Model.Failure is { } failure)
+        {
+            <div class="mat-alert mat-alert--danger" role="alert">
+                @Ui.Icon("x-circle")
+                <div class="mat-alert__body">
+                    <strong class="mat-alert__title">This route answers @failure.Status.</strong>
+                    @Model.FailureText Last at @Ui.LocalTime(failure.At).
+                    <div class="mat-alert__actions"><a class="mat-btn mat-btn--secondary mat-btn--sm" href="@RouteUi.FailuresUrl(failure)">@Ui.Icon("bar-chart")<span>Show the requests</span></a></div>
+                </div>
+            </div>
+        }
         if (Model.CertificateProblem is { } certificate)
         {
             var failed = certificate.Tone == "error";
@@ -97,6 +116,28 @@
             </div>
         }
         <partial name="_ManagedBy" model="Model.Managed" />
+    }
+
+    // The result of "Test connection": one line per target, then the host in DNS.
+    void TestResult()
+    {
+        if (Model.Checks is not { } checks) { return; }
+        var worst = checks.Max(c => c.Result);
+        var (tone, icon, title) = worst switch
+        {
+            Matcad.Services.RouteCheckResult.Failed => ("danger", "x-circle", "The test failed."),
+            Matcad.Services.RouteCheckResult.Warning => ("warning", "alert", "Please check."),
+            _ => ("success", "check-circle", "The test worked."),
+        };
+        <div class="mat-alert mat-alert--@tone" role="status" id="route-test">
+            @Ui.Icon(icon)
+            <div class="mat-alert__body">
+                <strong class="mat-alert__title">@title</strong>
+                <ul class="mat-alert__list">
+                    @foreach (var check in checks) { <li>@check.Text</li> }
+                </ul>
+            </div>
+        </div>
     }
 }
 
@@ -129,6 +170,7 @@ else
 
         <div class="mat-with-toc">
             <div class="mat-with-toc__main">
+                @{ TestResult(); }
                 @{ await AboutRoute(); }
                 <div class="mat-alert mat-alert--danger" role="alert" data-validation-summary hidden="@(Model.Problems.Count == 0)">
                     @Ui.Icon("x-circle")
@@ -148,7 +190,7 @@ else
                     @{ SectionHead("route-host"); }
                     <div class="mat-card__body mat-stack">
                         <div class="mat-setting">
-                            <label class="mat-setting__text" for="Enabled"><strong>Route active</strong><small>Off: Caddy does not serve the host; the route stays saved.</small></label>
+                            <label class="mat-setting__text" for="Enabled"><strong>Route active</strong><small>@Model.OffHint</small></label>
                             <label class="mat-switch mat-switch--bare"><input type="checkbox" asp-for="Enabled" /><span class="mat-switch__track"></span><span class="mat-sr-only">Route active</span></label>
                         </div>
 
@@ -626,11 +668,12 @@ else
 
                 <mat-form-buttons class="mat-btn-row--sticky">
                     <button type="submit" class="mat-btn mat-btn--primary">@Ui.Icon("save")<span>Save</span></button>
+                    <button type="submit" class="mat-btn mat-btn--secondary" asp-page-handler="Test" formnovalidate>@Ui.Icon("check-circle")<span>Test connection</span></button>
                     <a class="mat-btn mat-btn--secondary" asp-page="Index">@Ui.Icon("back")<span>Back</span></a>
                     @if (!Model.IsNew)
                     {
                         <span class="mat-btn-row__spacer"></span>
-                        <button type="submit" class="mat-btn mat-btn--danger" asp-page-handler="Delete" formnovalidate data-confirm="@Model.Managed.Ask($"Delete the route {Model.Heading}? This cannot be undone.")" data-confirm-ok="Delete">
+                        <button type="submit" class="mat-btn mat-btn--danger" asp-page-handler="Delete" formnovalidate data-confirm="@Model.Managed.Ask(Model.DeleteQuestion)" data-confirm-ok="Delete">
                             @Ui.Icon("trash")<span>Delete</span>
                         </button>
                     }

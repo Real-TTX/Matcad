@@ -203,7 +203,8 @@ public class ConfigStore
         : typeof(T) == typeof(ProviderConfig) ? "DNS provider"
         : typeof(T) == typeof(AuthenticationConfig) ? "Authentication" : typeof(T).Name;
 
-    private static string SubjectOf(ConfigEntity item) => item switch
+    /// <summary>The name of an object in the audit log.</summary>
+    public static string SubjectOf(ConfigEntity item) => item switch
     {
         RouteConfig r => r.ListenPort is > 0 ? $"port {r.ListenPort}" : r.Host,
         ProviderConfig p => p.Name,
@@ -277,12 +278,12 @@ public class ConfigStore
 
     private void Upsert<T>(string key, string file, ref IReadOnlyList<T>? field, T item, long? userId) where T : ConfigEntity
     {
-        bool created;
+        T? before;
         lock (_lock)
         {
             field ??= Load<T>(file);
             EnsureWritable(file);
-            created = item.Id == 0 || field.All(x => x.Id != item.Id);
+            before = item.Id == 0 ? null : Written<T>(file, item.Id) ?? field.FirstOrDefault(x => x.Id == item.Id);
             var list = new List<T>(field);
             var now = DateTime.UtcNow;
             if (item.Id == 0)
@@ -314,7 +315,24 @@ public class ConfigStore
             Write(file, list);
             field = list;
         }
-        Raise(KindOf<T>(), created ? "created" : "changed", SubjectOf(item));
+        if (before == null)
+        {
+            Raise(KindOf<T>(), "created", SubjectOf(item));
+            return;
+        }
+        // The switch of a route is an action of its own; the rest names what changed. A save that changes nothing is no entry.
+        if (before is RouteConfig wasRoute && item is RouteConfig isRoute && wasRoute.Enabled != isRoute.Enabled)
+            Raise(KindOf<T>(), isRoute.Enabled ? "enabled" : "disabled", SubjectOf(item));
+        var changed = ObjectChanges.Between(before, item);
+        if (changed.Count > 0) Raise(KindOf<T>(), "changed", $"{SubjectOf(item)}: {string.Join(", ", changed)}");
+    }
+
+    /// <summary>An object as the file has it: a caller may have changed the stored instance itself, then it does not show what was before. Null when
+    /// the file cannot be read (the loaded state is compared instead; the save writes the file anew).</summary>
+    private T? Written<T>(string file, long id) where T : ConfigEntity
+    {
+        try { return JsonSerializer.Deserialize<List<T>>(File.ReadAllText(Path(file)), JsonOpts)?.FirstOrDefault(x => x?.Id == id); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
 
     private void Remove<T>(string file, ref IReadOnlyList<T>? field, long id) where T : ConfigEntity
@@ -392,5 +410,6 @@ public class ConfigStore
     }
 }
 
-/// <summary>One change of the configuration: what kind of object, what happened (created, changed, deleted, restored) and its name.</summary>
+/// <summary>One change of the configuration: what kind of object, what happened (created, changed, enabled, disabled, deleted, restored) and its
+/// name; for "changed" with the names of what changed behind a colon ("home.example.com: Target, Country rule").</summary>
 public sealed record ConfigChange(string Kind, string Action, string Subject);

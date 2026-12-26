@@ -85,7 +85,11 @@ public sealed class AuditLog
         IQueryable<AuditEntry> q = db.AuditEntries.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(kind)) q = q.Where(e => e.Kind == kind);
         if (!string.IsNullOrWhiteSpace(search))
-            q = q.Where(e => e.Subject.Contains(search) || e.Actor.Contains(search));
+        {
+            // LIKE compares without case in SQLite (Contains does not); its own characters in the search are meant as they are.
+            var pattern = "%" + search.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+            q = q.Where(e => EF.Functions.Like(e.Subject, pattern, "\\") || EF.Functions.Like(e.Actor, pattern, "\\") || EF.Functions.Like(e.Action, pattern, "\\"));
+        }
         var total = await q.CountAsync(ct);
         var entries = await q.OrderByDescending(e => e.CreateDate).ThenByDescending(e => e.Id).Skip(Math.Max(0, skip)).Take(take).ToListAsync(ct);
         return new AuditPage(entries, total, kinds);

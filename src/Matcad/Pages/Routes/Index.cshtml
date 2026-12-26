@@ -7,13 +7,18 @@
     var tools = Model.Toolbar.SearchActive || Model.Toolbar.ActiveFilters > 0;
     const int columns = 7;
 
-    // An active route that Matcad closes (fail closed: Caddy answers 503) is not "Active": the pill says what Caddy answers, and why stands
-    // beside it in words (not only in a tooltip, MOBILE-04).
+    // An active route that Matcad closes (fail closed: Caddy answers 503) or whose target does not answer is not "Active": the pill says what Caddy
+    // answers, and why stands beside it in words (not only in a tooltip, MOBILE-04). One that is off says who answers for its host now.
     void Status(RouteConfig r)
     {
         var closed = Model.Closed(r);
-        if (!r.Enabled) { <span class="mat-pill">Disabled</span> }
-        else if (closed != null) { <span class="mc-route__closed"><span class="mat-pill mat-pill--error">Answers 503</span><span class="mc-route__why">@closed.Text</span></span> }
+        if (!r.Enabled && Model.AnsweredBy(r) is { } other) { <span class="mc-route__state"><span class="mat-pill">Disabled</span><span class="mc-route__why">@HostText.Breakable(other.Host) answers</span></span> }
+        else if (!r.Enabled) { <span class="mat-pill">Disabled</span> }
+        else if (closed != null) { <span class="mc-route__state"><span class="mat-pill mat-pill--error">Answers 503</span><span class="mc-route__why">@closed.Text</span></span> }
+        else if (Model.Failure(r) is { } failure)
+        {
+            <span class="mc-route__state"><a class="mat-pill mat-pill--error" href="@RouteUi.FailuresUrl(failure)">Answers @failure.Status</a><span class="mc-route__why">@RouteUi.FailureText(r, failure, Model.Health(r))</span></span>
+        }
         else { <span class="mat-pill mat-pill--ok">Active</span> }
     }
 
@@ -33,6 +38,10 @@
             @if (Model.Certificates.ProblemOf(r) is { } row)
             {
                 <a class="mat-pill mat-pill--@row.Tone" href="/Certificates?q=@Uri.EscapeDataString(row.Name)" title="@row.Why">@(row.Tone == "error" ? "Failed" : "Expires soon")</a>
+            }
+            else if (Model.Certificates.PendingOf(r) is { } pending)
+            {
+                <a class="mat-pill" href="/Certificates?q=@Uri.EscapeDataString(pending.Name)" title="Not checked yet. Caddy fetches the certificate.">Pending</a>
             }
         </span>
     }
@@ -81,6 +90,19 @@
 <div class="mat-list">
     <partial name="_Toolbar" model="Model.Toolbar" />
 
+    @* The default country rule holds for every route that says nothing else: once here, not in every row. *@
+    @if (Model.DefaultRegion is { } region && !Model.NoRoutes)
+    {
+        var tag = RouteUi.CountryTag(region);
+        var rule = "Default country rule: " + char.ToLowerInvariant(tag[0]) + tag[1..];
+        var admin = User.IsInRole("Admin");
+        <p class="mc-route__default">
+            @Ui.Icon("globe")
+            @if (admin) { <a href="/Settings?tab=region" title="@RouteUi.CountryNames(region)">@rule</a> } else { <span title="@RouteUi.CountryNames(region)">@rule</span> }
+            @if (Model.GeoIpMissing) { <span class="mat-pill mat-pill--warn mat-pill--plain" title="The routes answer 503 until the database is loaded (Settings, Region).">No GeoIP database</span> }
+        </p>
+    }
+
     @if (Model.Groups.Count == 0 && Model.PortRoutes.Count == 0)
     {
         if (tools && !Model.NoRoutes)
@@ -127,7 +149,7 @@
                         @foreach (var r in group.Routes)
                         {
                             <tr class="mat-group__item @(r.Enabled ? "" : "mc-off")">
-                                <td data-label="Host"><partial name="_RouteName" model="new RouteNameModel(r, Model.SubLabel(r.Host), group.BaseDomain)" /></td>
+                                <td data-label="Host"><partial name="_RouteName" model="new RouteNameModel(r, Model.SubLabel(r.Host), group.BaseDomain, Model.AuthName(r))" /></td>
                                 <td data-label="Target" class="mat-mono mc-route__target">
                                     @if (r.IsPassthrough)
                                     {
@@ -153,9 +175,12 @@
                                 <td data-label="Last request" class="mc-route__last mat-nowrap">@{ LastRequest(r); }</td>
                                 <td class="mat-table__cell-actions">
                                     <div class="mat-table__actions">
-                                        @if (!r.Wildcard && !r.IsPassthrough && !string.IsNullOrWhiteSpace(r.Host))
+                                        @if (RouteUi.RequestsUrl(r) is { } requests)
                                         {
-                                            <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm mat-hide-sm" href="/Statistics?host=@Uri.EscapeDataString(r.Host)" aria-label="Requests to @r.Host" data-tip="Requests">@Ui.Icon("bar-chart")</a>
+                                            <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm mat-hide-sm" href="@requests" aria-label="Requests to @r.Host" data-tip="Requests">@Ui.Icon("bar-chart")</a>
+                                        }
+                                        @if (!r.Host.StartsWith("*.") && !r.IsPassthrough && !string.IsNullOrWhiteSpace(r.Host))
+                                        {
                                             <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm mat-hide-sm" href="https://@r.Host" target="_blank" rel="noopener" aria-label="Open @r.Host" data-tip="Open">@Ui.Icon("external")</a>
                                         }
                                     </div>
@@ -183,7 +208,7 @@
                         {
                             var url = Matcad.Pages.Routes.IndexModel.PublicUrl(r);
                             <tr class="mat-group__item @(r.Enabled ? "" : "mc-off")">
-                                <td data-label="Port"><partial name="_RouteName" model="new RouteNameModel(r, string.Empty, string.Empty)" /></td>
+                                <td data-label="Port"><partial name="_RouteName" model="new RouteNameModel(r, string.Empty, string.Empty, Model.AuthName(r))" /></td>
                                 <td data-label="Target" class="mat-mono mc-route__target">@if (string.IsNullOrEmpty(r.Upstream)) { @Ui.None } else { Upstream(r); }</td>
                                 <td data-label="Certificate" class="mc-route__cert">@{ Certificate(r); }</td>
                                 <td data-label="Authentication" class="mat-hide-sm">@{ Auth(r); }</td>

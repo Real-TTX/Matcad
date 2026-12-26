@@ -53,7 +53,7 @@ public sealed class UxAdminTests(QuietFactory factory) : IClassFixture<QuietFact
         Assert.Equal("settings: Base domain, Login behaviour, Extra JSON, Docker changed", written);
         Assert.DoesNotContain(SettingsEntries(), e => e.Contains("audit-secret-value") || e.Contains("after.example") || e.Contains("audit-docker"));
         var (_, page) = await browser.GetAsync("/Settings/Audit?q=Login+behaviour");
-        Assert.Contains("settings: Base domain, Login behaviour, Extra JSON, Docker", page);
+        Assert.Contains("<a href=\"/Settings\">settings</a>: Base domain, Login behaviour, Extra JSON, Docker", page);
         Change(s => { s.RawCaddyJson = ""; s.PortalMode = "inline"; });
     }
 

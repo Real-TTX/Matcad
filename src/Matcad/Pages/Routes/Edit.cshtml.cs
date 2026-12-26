@@ -3,6 +3,7 @@ using Matcad.Config;
 using Matcad.Controls;
 using Matcad.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace Matcad.Pages.Routes;
@@ -16,9 +17,13 @@ public class EditModel : PageModel
     private readonly GeoIpUpdateService _geoUpdate;
     private readonly ProxyMonitor _monitor;
     private readonly CertificateFailures _failures;
+    private readonly UpstreamHealthService _health;
+    private readonly TargetFailures _targets;
+    private readonly RouteRefusals _refusals;
+    private readonly RouteTester _tester;
     public EditModel(ConfigStore store, CaddyService caddy, RouteProvider routes, GeoIpDatabase geo, GeoIpUpdateService geoUpdate,
-        ProxyMonitor monitor, CertificateFailures failures)
-    { _store = store; _caddy = caddy; _routes = routes; _geo = geo; _geoUpdate = geoUpdate; _monitor = monitor; _failures = failures; }
+        ProxyMonitor monitor, CertificateFailures failures, UpstreamHealthService health, TargetFailures targets, RouteRefusals refusals, RouteTester tester)
+    { _health = health; _targets = targets; _refusals = refusals; _tester = tester; _store = store; _caddy = caddy; _routes = routes; _geo = geo; _geoUpdate = geoUpdate; _monitor = monitor; _failures = failures; }
 
     [BindProperty(SupportsGet = true)] public long? Id { get; set; }
     /// <summary>Base domain to prefill when adding a subdomain from the Routes list
@@ -169,8 +174,23 @@ public class EditModel : PageModel
     public string? OpenUrl => _stored is null ? null
         : _stored.ListenPort > 0 ? RouteBindings.PublicUrlOf(_stored)
         : IsOneHost(_stored) ? $"https://{_stored.Host}" : null;
-    /// <summary>The requests of the host in the statistics.</summary>
-    public string? RequestsUrl => _stored is not null && IsOneHost(_stored) ? "/Statistics?host=" + Uri.EscapeDataString(_stored.Host) : null;
+    /// <summary>The requests of the host (of a wildcard: of the names it takes) in the statistics.</summary>
+    public string? RequestsUrl => _stored is null ? null : RouteUi.RequestsUrl(_stored);
+    /// <summary>What the audit log knows about the route (an administrator's page).</summary>
+    public string? ChangesUrl => _stored is null || !User.IsAdmin() ? null : "/Settings/Audit?kind=Route&q=" + Uri.EscapeDataString(ConfigStore.SubjectOf(_stored));
+    /// <summary>The last request of the saved route got a 502 or 504, or null.</summary>
+    public TargetFailure? Failure { get; private set; }
+    /// <summary>Why, as far as it is known.</summary>
+    public string FailureText => Failure is null || _stored is null ? "" : RouteUi.FailureText(_stored, Failure, _health.For(_stored));
+    /// <summary>How many requests to the host its rules (or the default) refused in the last 7 days.</summary>
+    public int Blocked { get; private set; }
+    public string BlockedUrl => $"/Blocked?host={Uri.EscapeDataString(_stored?.Host ?? "")}&range={RouteRefusals.Range}";
+    /// <summary>What the switch does to the saved route: another route may answer for its host.</summary>
+    public string OffHint { get; private set; } = "Off: Caddy does not serve the host; the route stays saved.";
+    /// <summary>The question before the route is deleted: who answers for its host then and what still leads there.</summary>
+    public string DeleteQuestion { get; private set; } = "";
+    /// <summary>The result of a "Test connection" (null: none was run).</summary>
+    public IReadOnlyList<RouteCheck>? Checks { get; private set; }
     private static bool IsOneHost(RouteConfig r) => r is { Wildcard: false, IsPassthrough: false, ListenPort: not > 0 } && !string.IsNullOrWhiteSpace(r.Host);
     /// <summary>The message of a refused save (also at its field and in <see cref="Problems"/>).</summary>
     public string? Error { get; private set; }
@@ -217,6 +237,16 @@ public class EditModel : PageModel
     public List<string> WildcardParents { get; private set; } = new();
     public string WildcardParentsJson => System.Text.Json.JsonSerializer.Serialize(WildcardParents);
 
+    /// <summary>What the page says about the saved route from the log, whichever handler shows it (also after a refused save or a test).</summary>
+    public override async Task OnPageHandlerExecutionAsync(PageHandlerExecutingContext context, PageHandlerExecutionDelegate next)
+    {
+        var done = await next();
+        if (done.Result is not PageResult || _stored is not { } route) return;
+        if (route.Enabled && Closed is null)
+            Failure = TargetFailures.ByRoute(_routes.All(), await _targets.NowAsync(HttpContext.RequestAborted)).GetValueOrDefault(route);
+        if (IsOneHost(route)) Blocked = await _refusals.CountAsync(route.Host, HttpContext.RequestAborted);
+    }
+
     public IActionResult OnGet()
     {
         if (!IsNew)
@@ -261,7 +291,45 @@ public class EditModel : PageModel
             // Prefill ".<base>" so the user just types the subdomain label in front.
             Host = "." + Sub.Trim().TrimStart('.');
         }
+        else if (RequestedHost(Request.Query["host"]) is { } wanted)
+        {
+            // A host that was asked for and has no route yet (a link of the statistics); one that has got its route meanwhile leads there.
+            if (_store.Routes.FirstOrDefault(r => r.ListenPort is not > 0 && wanted.Equals(r.Host, StringComparison.OrdinalIgnoreCase)) is { } known)
+                return RedirectToPage(new { id = known.Id });
+            Host = wanted;
+            if (wanted.StartsWith("*.", StringComparison.Ordinal)) RouteType = "wildcard";
+        }
         BuildOptions();
+        return Page();
+    }
+
+    /// <summary>The host of a link to a new route as the form takes it (no port, lower case), or null when it cannot be one.</summary>
+    private static string? RequestedHost(string? text)
+    {
+        var host = RouteLookup.WithoutPort((text ?? "").Trim()).ToLowerInvariant();
+        return host.Length is > 0 and <= 253 && RouteEditor.IsHostName(host.StartsWith("*.", StringComparison.Ordinal) ? host[2..] : host) ? host : null;
+    }
+
+    /// <summary>Tests the target and the host of the form as they were typed, and saves nothing. The values of the headers have to be typed again
+    /// (as after a refused save); they are not part of the test.</summary>
+    public async Task<IActionResult> OnPostTestAsync()
+    {
+        var existing = IsNew ? null : _store.Routes.FirstOrDefault(x => x.Id == Id);
+        if (!IsNew && existing == null) return Gone();
+        if (existing?.ListenPort > 0) return Fail("Port bindings are managed through the API. Here they can only be deleted.", existing.ListenPort);
+
+        var passthrough = Target == RouteEditor.PassthroughTarget;
+        // Hidden fields of another target are posted too: only what this target uses is asked.
+        IEnumerable<string?> upstreams = passthrough ? [PassthroughHttpUpstream]
+            : [.. Target == "redirect" ? [] : SplitLines(ExtraUpstreamsText).Prepend(Upstream),
+               .. PostedLocationRows().Where(l => l.Kind.StartsWith("proxy", StringComparison.Ordinal)).Select(l => l.Target)];
+        var host = passthrough || RouteType == "wildcard" || Host?.Contains('*') == true ? null : Host;
+        Checks = await _tester.RunAsync(new RouteTest(host, upstreams.Select(u => u?.Trim() ?? "").Where(u => u.Length > 0).ToList(), InsecureSkipVerify,
+            passthrough || Target == "redirect" ? null : UpstreamHost, passthrough ? PassthroughUpstream : null), _caddy.AdminPorts, HttpContext.RequestAborted);
+        if (Checks.Count == 0) Checks = [new RouteCheck(RouteCheckResult.Warning, "Enter a host or a target first.")];
+
+        ShowPosted();
+        ModelState.Clear();
         return Page();
     }
 
@@ -300,10 +368,12 @@ public class EditModel : PageModel
         var error = RouteEditor.Apply(form, route, _caddy.AdminPorts);
         if (error != null) return Fail(error);
         if (!User.IsAdmin() && IsMatcadHost(route.Host)) return Fail(MatcadHostRefused);
+        var before = _routes.All();
         if (!_store.TryUpsertRoute(route, User.GetUserId(), updateSameTarget: false))
             return Fail($"A route for '{route.Host}' already exists.");
 
         var warnings = new List<string>();
+        if (FormerHostText(existing, route, before) is { } former) warnings.Add(former);
 
         // Matcad forward-auth needs a reachable login portal, otherwise the login
         // page can't load for the protected host.
@@ -341,8 +411,10 @@ public class EditModel : PageModel
             return Fail("Another passthrough route already takes the names no route serves.");
         var error = RouteEditor.Apply(form, route, _caddy.AdminPorts);
         if (error != null) return Fail(error);
+        var before = _routes.All();
         if (!_store.TryUpsertRoute(route, User.GetUserId(), updateSameTarget: false))
             return Fail($"A route for '{route.Host}' already exists.");
+        if (FormerHostText(before.FirstOrDefault(r => r.Id != 0 && r.Id == route.Id), route, before) is { } former) TempData["FlashWarn"] = former;
         await ApplyAndFlash($"Route {route.Host} saved");
         return RedirectToPage("Index");
     }
@@ -353,15 +425,32 @@ public class EditModel : PageModel
     private bool IsMatcadHost(string? host) =>
         !string.IsNullOrWhiteSpace(host) && string.Equals(host.Trim(), _store.Settings.MatcadHost?.Trim(), StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>What a save that gave an active route another host means for the old one: who answers it now and what still leads there. Null when the
+    /// host stayed (or nobody could reach it).</summary>
+    private string? FormerHostText(RouteConfig? old, RouteConfig saved, IReadOnlyList<RouteConfig> before)
+    {
+        if (old is not { Enabled: true } || string.IsNullOrWhiteSpace(old.Host) || old.Host.Equals(saved.Host, StringComparison.OrdinalIgnoreCase)) return null;
+        // The old host as a route of its own that is gone: the saved one may be the wildcard that takes it now.
+        var gone = new RouteConfig { Host = old.Host, AuthenticationId = old.AuthenticationId };
+        var text = RouteAfter.AnswerText(gone, _routes.All()) is { } answer ? $"{old.Host} is not a route any more: {answer}." : $"{old.Host} is no longer served.";
+        return RouteAfter.PointingText(RouteAfter.PointingTo(old, before, _store.Settings), still: true) is { } pointing ? $"{text} {pointing}." : text;
+    }
+
+    /// <summary>The form as it was posted (without the values of the headers), and everything around it.</summary>
+    private void ShowPosted()
+    {
+        ShowPostedAccess();
+        ResponseRows = ReadResponseHeaders();
+        LocationRows = PostedLocationRows();
+        BuildOptions();
+    }
+
     /// <summary>Shows the form again with what was typed and the message at its field (and in the summary at the top).</summary>
     private IActionResult Fail(string message, int? portBinding = null)
     {
         Error = message;
         PortBinding = portBinding;
-        ShowPostedAccess();
-        ResponseRows = ReadResponseHeaders();
-        LocationRows = PostedLocationRows();
-        BuildOptions();
+        ShowPosted();
         var field = portBinding is null ? RouteFormErrors.FieldOf(message) : "";
         // Only the error of this page: the binder's own notes (the implicit "field is required" of an empty optional text such as Name) are no
         // error here - every real check comes back as a message of RouteEditor or RouteGuards.
@@ -518,7 +607,19 @@ public class EditModel : PageModel
     {
         _stored = IsNew ? null : _store.Routes.FirstOrDefault(x => x.Id == Id);
         Closed = _stored is null ? null : FailClosed.For(_store, _geo).Of(_stored);
-        CertificateProblem = _stored is null ? null : new RouteCertificates(_routes.All(), _store.Providers, _monitor, _failures).ProblemOf(_stored);
+        var all = _routes.All();
+        CertificateProblem = _stored is null ? null : new RouteCertificates(all, _store.Providers, _monitor, _failures).ProblemOf(_stored);
+        if (_stored is { ListenPort: not > 0 } route)
+        {
+            // Switched off, the route still keeps its host; deleted, Matcad's own page may take it again.
+            if (RouteAfter.AnswerText(route, all) is { } off) OffHint = $"Off: {off}.";
+            var after = new[]
+            {
+                route.Enabled ? RouteAfter.AnswerText(route, _routes.SystemRoute() is { } system ? [.. all, system] : all) : null,
+                RouteAfter.PointingText(RouteAfter.PointingTo(route, all, _store.Settings)),
+            };
+            DeleteQuestion = $"Delete the route {route.Host}? {string.Concat(after.Where(t => t != null).Select(t => t + ". "))}This cannot be undone.";
+        }
 
         AuthOptions.Add(("", "None"));
         foreach (var a in _store.Authentications.OrderBy(a => a.Name))

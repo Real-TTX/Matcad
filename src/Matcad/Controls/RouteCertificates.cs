@@ -9,10 +9,12 @@ namespace Matcad.Controls;
 public sealed class RouteCertificates
 {
     private readonly Dictionary<string, string> _wildcardParents;
+    private readonly bool _checkedOnce;
     private readonly Dictionary<string, CertificateRow> _rows = new(StringComparer.OrdinalIgnoreCase);
 
     public RouteCertificates(IReadOnlyList<RouteConfig> routes, IEnumerable<ProviderConfig> providers, ProxyMonitor monitor, CertificateFailures failures)
     {
+        _checkedOnce = monitor.CertificatesCheckedAt != null;
         _wildcardParents = routes
             .Where(r => r.Enabled && r.Wildcard && r.Host.StartsWith("*."))
             .GroupBy(r => r.Host[2..], StringComparer.OrdinalIgnoreCase)
@@ -37,6 +39,11 @@ public sealed class RouteCertificates
 
     /// <summary>The certificate of an active route when it failed ("error") or expires soon ("warn"); null when it is fine or not checked yet, or
     /// Caddy gets none for the route.</summary>
-    public CertificateRow? ProblemOf(RouteConfig r) =>
-        r.Enabled && !IsPort(r) && _rows.TryGetValue(Coverage(r).Subject, out var row) && row.Tone is "error" or "warn" ? row : null;
+    public CertificateRow? ProblemOf(RouteConfig r) => RowOf(r) is { Tone: "error" or "warn" } row ? row : null;
+
+    /// <summary>The certificate of an active route that Caddy does not show yet, as far as Matcad knows: added since the last check. Null before the first
+    /// check after a start, when nothing is known of any certificate.</summary>
+    public CertificateRow? PendingOf(RouteConfig r) => _checkedOnce && RowOf(r) is { Tone: "unknown" } row ? row : null;
+
+    private CertificateRow? RowOf(RouteConfig r) => r.Enabled && !IsPort(r) ? _rows.GetValueOrDefault(Coverage(r).Subject) : null;
 }

@@ -4,8 +4,8 @@ namespace Matcad.Services;
 
 /// <summary>
 /// What the access log said lately, kept in memory and fed by the ingest whenever Caddy logs (the stored history or the live log on):
-/// the last access per host and the hosts whose upstream could not be reached (502/504). So the dashboard and the platform tile work
-/// with the stored history switched off too. Hosts come from the Host header of any visitor, so both maps are bounded.
+/// the last access per host, the hosts whose upstream could not be reached (502/504) and the last answer per host. So the dashboard, the routes
+/// list and the platform tile work with the stored history switched off too. Hosts come from the Host header of any visitor, so every map is bounded.
 /// </summary>
 public sealed class RecentTraffic
 {
@@ -14,13 +14,31 @@ public sealed class RecentTraffic
 
     private readonly ConcurrentDictionary<string, long> _lastAccess = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, long> _lastUpstreamError = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (long At, int Status)> _lastAnswer = new(StringComparer.Ordinal);
 
-    /// <summary>One request: <paramref name="host"/> as stored (lower case), <paramref name="timestamp"/> in UTC unix milliseconds.</summary>
-    public void Record(string host, long timestamp, int status)
+    /// <summary>One request: <paramref name="host"/> as stored (lower case), <paramref name="timestamp"/> in UTC unix milliseconds;
+    /// <paramref name="refusal"/> when a rule of Matcad turned it away (<see cref="Refusals"/>).</summary>
+    public void Record(string host, long timestamp, int status, string? refusal = null)
     {
-        Raise(_lastAccess, host, timestamp);
-        if (status is 502 or 504) Raise(_lastUpstreamError, host, timestamp);
+        _lastAccess.AddOrUpdate(host, timestamp, (_, known) => Math.Max(known, timestamp));
+        Trim(_lastAccess, at => at);
+        if (IsUpstreamError(status))
+        {
+            _lastUpstreamError.AddOrUpdate(host, timestamp, (_, known) => Math.Max(known, timestamp));
+            Trim(_lastUpstreamError, at => at);
+        }
+        if (SaysSomethingAboutTheTarget(status, refusal))
+        {
+            _lastAnswer.AddOrUpdate(host, (timestamp, status), (_, known) => known.At > timestamp ? known : (timestamp, status));
+            Trim(_lastAnswer, answer => answer.At);
+        }
     }
+
+    /// <summary>Caddy could not reach the upstream (502 Bad Gateway) or waited in vain (504 Gateway Timeout).</summary>
+    public static bool IsUpstreamError(int status) => status is 502 or 504;
+
+    /// <summary>Not a refusal and not Caddy's own way from HTTP to HTTPS (308): neither has asked the target, so neither says that it is back.</summary>
+    public static bool SaysSomethingAboutTheTarget(int status, string? refusal) => refusal is null && status != 308;
 
     /// <summary>The last access per host (UTC unix milliseconds).</summary>
     public IReadOnlyDictionary<string, long> LastAccess => new Dictionary<string, long>(_lastAccess, StringComparer.Ordinal);
@@ -29,16 +47,20 @@ public sealed class RecentTraffic
     public IReadOnlyCollection<string> UpstreamErrorHosts(long since) =>
         _lastUpstreamError.Where(e => e.Value >= since).Select(e => e.Key).ToList();
 
-    private static void Raise(ConcurrentDictionary<string, long> map, string host, long timestamp)
-    {
-        map.AddOrUpdate(host, timestamp, (_, known) => Math.Max(known, timestamp));
-        if (map.Count > MaxHosts) Trim(map);
-    }
+    /// <summary>The same hosts with the time (UTC) of their last 502 or 504, the latest first: for a page that names them.</summary>
+    public IReadOnlyList<(string Host, DateTime At)> UpstreamErrors(long since) =>
+        _lastUpstreamError.Where(e => e.Value >= since).OrderByDescending(e => e.Value).ThenBy(e => e.Key, StringComparer.Ordinal)
+            .Select(e => (e.Key, DateTimeOffset.FromUnixTimeMilliseconds(e.Value).UtcDateTime)).ToList();
 
-    private static void Trim(ConcurrentDictionary<string, long> map)
+    /// <summary>The last answer per host since <paramref name="since"/> that says something about its target (<see cref="SaysSomethingAboutTheTarget"/>).</summary>
+    public IReadOnlyDictionary<string, (long At, int Status)> LastAnswers(long since) =>
+        _lastAnswer.Where(e => e.Value.At >= since).ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal);
+
+    private static void Trim<T>(ConcurrentDictionary<string, T> map, Func<T, long> at)
     {
+        if (map.Count <= MaxHosts) return;
         // Keep the three quarters that were seen last; rare (only when a flood of names arrives), so a sort is fine.
-        foreach (var (host, _) in map.OrderBy(e => e.Value).Take(map.Count - MaxHosts * 3 / 4).ToList())
+        foreach (var (host, _) in map.OrderBy(e => at(e.Value)).Take(map.Count - MaxHosts * 3 / 4).ToList())
             map.TryRemove(host, out _);
     }
 }

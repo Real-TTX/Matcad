@@ -225,7 +225,7 @@ a.mc-legend__item:hover { background: var(--mat-surface-2); text-decoration: non
 .mc-route__target { overflow-wrap: break-word; }
 .mc-route__certs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-1) var(--mat-space-2); }
 /* On touch MatUi widens a link in a cell by padding it takes back outside; the pill has a touch area of its own and would cover the name. */
-#routes-table .mc-route__certs > .mat-pill { margin-block: 0; padding-block: 0; }
+#routes-table :is(.mc-route__certs, .mc-route__state) > .mat-pill { margin-block: 0; padding-block: 0; }
 /* With room the pill stands beside the name, so a row keeps one line. */
 @media (min-width: 1200px) { .mc-route__certs { flex-wrap: nowrap; white-space: nowrap; } }
 
@@ -243,9 +243,20 @@ a.mc-legend__item:hover { background: var(--mat-surface-2); text-decoration: non
 .mc-fold > summary { width: auto; min-height: var(--mat-control-h-lg); }
 .mc-fold__state { flex: 1 1 0; min-width: 0; color: var(--mat-text-muted); font-size: var(--mat-fs-sm); font-weight: 400; text-align: right; overflow-wrap: anywhere; }
 
-/* ---- A route Matcad closes (fail closed, 503): the pill in a word, why under it in full ---- */
-.mc-route__closed { display: flex; flex-direction: column; align-items: flex-start; gap: var(--mat-space-1); min-width: min(12rem, 100%); }
+/* ---- A route that is not simply active or off: the pill in a word (Answers 503, Answers 502, Disabled), why or who answers under it ---- */
+.mc-route__state { display: flex; flex-direction: column; align-items: flex-start; gap: var(--mat-space-1); min-width: min(12rem, 100%); }
 .mc-route__why { color: var(--mat-text-muted); font-size: var(--mat-fs-sm); overflow-wrap: break-word; }
+
+/* ---- The default country rule, once above the table instead of in every row ---- */
+.mat-list > .mc-route__default { order: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-1) var(--mat-space-2); margin: 0; color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
+.mc-route__default a { color: inherit; text-decoration: underline; text-underline-offset: .2em; }
+
+/* ---- The login stands in the name cell where the table has no Authentication column: on a phone, and above while the toolkit has hidden the column ---- */
+#routes-table .mc-route__login { display: none; }
+#routes-table tr:has(> .is-col-hidden[data-label="Authentication"]) .mc-route__login { display: inline-flex; }
+
+/* ---- The refused requests of a route, at the end of the head of the section that refused them ---- */
+.mc-route__blocked { margin-inline-start: auto; font-size: var(--mat-fs-sm); text-align: right; }
 
 /* ---- The routes on a phone: MatUi leaves a grouped table out of its record cards (TABLE-02), so this table draws them itself. The host is the
         title and its link covers the card, the target stands on a line of its own, then the status and the last request. ---- */
@@ -268,9 +279,10 @@ a.mc-legend__item:hover { background: var(--mat-surface-2); text-decoration: non
     content: ""; position: absolute; top: 50%; left: auto; right: var(--mat-table-pad-x, var(--mat-space-4)); width: .5rem; height: .5rem; border: 0;
     border-right: 2px solid var(--mat-text-faint); border-bottom: 2px solid var(--mat-text-faint); translate: 0 -50%; rotate: -45deg; pointer-events: none;
   }
+  #routes-table .mc-route__login { display: inline-flex; }
   #routes-table .mat-group__item > .mc-route__target { flex: 1 1 100%; color: var(--mat-text-muted); }
-  /* The parts of the status are items of the card itself: the pill beside the last request, the reason of a 503 below in full. */
-  #routes-table .mat-group__item > .mc-route__status, #routes-table .mc-route__closed { display: contents; }
+  /* The parts of the status are items of the card itself: the pill beside the last request, the reason below in full. */
+  #routes-table .mat-group__item > .mc-route__status, #routes-table .mc-route__state { display: contents; }
   #routes-table .mat-group__item > .mc-route__last { order: 1; color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
   #routes-table .mc-route__why { order: 2; flex: 1 1 100%; }
   #routes-table .mat-group__item > .mc-route__cert { order: 3; display: flex; align-items: center; gap: var(--mat-space-2); color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
