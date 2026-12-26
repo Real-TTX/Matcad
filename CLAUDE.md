@@ -32,6 +32,7 @@ it does not have: 400, so `(hidden)` never becomes a credential); `GET /certific
   Port 4433 is often taken by a Docker stack on the dev PC. Razor views are compiled at build time: rebuild and restart after a
   `.cshtml` change (CSS and JS are read from disk).
 - **End to end:** the Docker stack (Caddy + Matcad) driven by Playwright's own headless shell (see the `screenshots` skill).
+  The image watches no files (`DOTNET_USE_POLLING_FILE_WATCHER`, `DOTNET_HOSTBUILDER__RELOADCONFIGONCHANGE=false`): the inotify limit is the host's, so never rely on reloading appsettings.
   A very long path breaks the native SQLite library on Windows (`e_sqlite3`): run scratch projects from a short path.
 - **Images:** Matcad runs on `aspnet:10.0-noble-chiseled` (no shell, no tzdata: local times are UTC; `USER 0` because existing volumes and
   the Docker socket are root's; `ASPNETCORE_HTTP_PORTS=` empty, Matcad listens on `Matcad__Port` itself) and carries no Caddy. `caddy/Dockerfile`
@@ -226,7 +227,7 @@ completed). 1 MB chunks cut at the last line break, one prepared INSERT per chun
 (255), method 16, IP 45; country from an optional `ICountryLookup` (DI fills it when something registers one). Caddy's own `access.log` keeps
 `request.uri` with its query (only headers and TLS details are filtered out); the cut happens at the ingest. `RecentTraffic` (memory, bounded)
 keeps the 502/504 hosts whenever Caddy logs, so `ProxyStatusService.CountUpstreamErrorHostsAsync` (memory + stored
-rows) works with the history off and is null ("Request log off" on the platform tile, "Unknown" on the dashboard) when both are off. Retention runs with the history off
+rows; `UpstreamErrorHostsAsync` names them) works with the history off and is null ("Request log off" on the platform tile, "Unknown" on the dashboard) when both are off. Retention runs with the history off
 too: batches of 20 000 (`RequestLogMaintenance`), then `wal_checkpoint(TRUNCATE)`, `incremental_vacuum` when the file has incremental auto-vacuum and the free pages are over a tenth,
 `optimize`. `/logs/stream`: 204 when the live log is off (EventSource gives up), `event: off` and the end when it is switched off, and on every
 keep-alive (15 s; `Matcad:LiveLogCheckSeconds` for the tests) the session is asked again (`AuthService.GetUserBySession`, cached): signed out,
@@ -276,6 +277,9 @@ and Settings -> Region only, like `BlockedIps`). Things to keep true:
 - Lookups (`ICountryLookup` = `GeoIpDatabase.CountryOf`, MaxMind.Db with `FileAccessMode.Memory`, the reader swapped when the file changes): null
   unless `LogCountries` or a rule needs it, a mapped IPv6 address as IPv4, any error null. `/api/health` has a `geoip` check: degraded while a rule of
   an enabled route has no usable database or Caddy refused it.
+- `RouteGuards.DecideRegion` is the decision of the matcher `BuildGuard` writes, for "Check an address" (`/Settings?tab=region&ip=`): change both together, `RegionDecisionTests` compares
+  them. `GeoIpDatabase.Look` works without a rule and tells "no country" from "lookup failed" (Caddy refuses the latter in both modes). While a country rule exists (`RuleExists`) "Countries in the
+  log" is shown on and disabled, without a name, so the stored choice survives a save. `/Settings?tab=region&country=XX` changes only the form, never the store.
 - Tests build a small MMDB themselves (`TestMmdb` in `GeoIpTests.cs`). Checked against a real Caddy (the image of `caddy/Dockerfile`) with the real
   DB-IP download: behind Docker Desktop the peer is the gateway, so the check put `trusted_proxies` (0.0.0.0/0) into the extra JSON and sent
   `X-Forwarded-For` (81.169.145.1 = DE, 8.8.8.8 = US): allow DE 200/403, block US the inverse, AllowPrivate off refuses the private gateway; a plain
@@ -311,6 +315,13 @@ Real check: `docker build caddy/`, run it with the admin API published, Matcad l
 General only, `/api/v1/settings` keeps its shape): a route without matcher that `CaddyService.BuildNode` appends AFTER the merge of the extra
 JSON (its routes would be hidden otherwise). Only plain HTTP and names with a certificate get there; for others the TLS handshake fails. An
 invalid stored redirect target falls back to the 404 page; a restored backup is sanitised (`BackupRestore.SanitizeSettings`).
+
+**Pushes and what Caddy refuses:** after a change of `RawCaddyJson` call `CaddyService.ApplyExtraJsonAsync(previous)`, not `ApplyAsync`: text that Caddy refuses would block every later
+push. It puts the old text back only when Caddy takes the config with it. Extra JSON must be an object. `ApplyAsync(force: true)` sends `Cache-Control: must-revalidate` (without it Caddy
+ignores an unchanged config); only `RetryCertificatesAsync` ("Try again" on the certificates page) uses it, at most once a minute, because every try is an order at the authority, and not for a
+rate limit; `ProxyMonitor.CheckAfterRetry` looks 15 s later. `BuildDefaultTlsPolicy` (the ACME e-mail address for the certificates of single hosts) has no subjects and must stay the LAST
+policy: Caddy ignores policies behind it and refuses a second one, so `BuildNode` appends it after the merge of the extra JSON; without an address the config does not change.
+`CaddyApplyResult.Plain` / `CaddyPush.Reason` = Caddy's answer without its wrapping. The last step of the setup reads `LastApply`; the setup is complete whatever it says.
 
 **Certificate reasons** (why Caddy could not get a certificate; capability `certificateReasons`): `CaddyConfigGenerator` ALWAYS adds the log `tls`
 (whatever the request log switches say): JSON to `<Matcad:CaddyLogDir>/tls.log` (`TlsLogIngestService.PathOf`, the shared caddy-logs volume, `roll_size_mb` 5,
@@ -377,6 +388,11 @@ is reused; one with a setting that is no text (route53) is refused, because Matc
 **Migrations at startup:** `MigrationLock.ReleaseStaleAsync` deletes a row left in `__EFMigrationsLock` by a process stopped while it migrated
 (EF Core 10 would wait for it forever); `DatabaseBootstrapper` calls it before `MigrateAsync` and logs a warning. Matcad is the only process on its
 database, so a row found then is always stale.
+
+**Audit log, what changed:** entries name fields, never values (exceptions: the former host, name or user name, and the role). `Config/ObjectChanges` holds the words: a
+new property of `RouteConfig` needs a word there (`ObjectChangesTests` fails otherwise). `ConfigStore.Upsert` compares with the state written in the file, so a caller may
+change the object in place; an unchanged save writes no entry; switching a route on or off is the action enabled/disabled. `AuditSubjects` finds the object by the name
+before ": ", so a subject is always "name" or "name: Field, Field".
 
 **Audit log:** `ConfigStore.Changed`, `AuthService`, `LoginAttemptTracker` (an account counter that trips) and the Logs tab's "Delete the stored
 requests" feed `AuditLog` (table `AuditEntry`): actor, kind, action, name - never a value. A change of the settings names what changed
@@ -459,7 +475,10 @@ while the default rule refuses it; it leads to the rule with the country filled 
 as visible tags what is not a column: wildcard, passthrough, source, `Ui.ManagedBy`, "Guarded", the country rule (`_RegionPill`:
 `RouteUi.CountryTag`, a warning pill while the GeoIP database is missing), "Not logged". An active route that fails closed shows "Answers 503"
 with the reason under it (`Controls/FailClosed.cs`: the conditions and order of `CaddyConfigGenerator.BuildHandlers` - change both together; a
-test builds the config for each case and compares). The certificate cell names the certificate and shows a pill (Failed, Expires soon) that leads to its row, only when it needs a look. On a phone the grouped table draws its own cards
+test builds the config for each case and compares). The certificate cell names the certificate and shows a pill (Failed, Expires soon) that leads to its row, only when it needs a look. The default country rule stands once above the table; a row
+gets a country tag only for a rule that differs from it (`RouteUi.OwnRegion`). "Answers 502/504" (`status=failing`) comes from `Services/TargetFailures`: the last answer of a host within the last hour;
+refusals and the 308 never count, nor errors older than the last save of the route, and with both logs off nothing is claimed. "Pending" for a certificate appears only after the monitor has
+checked once. On a phone the grouped table draws its own cards
 (`ui:routes` in `matcad.css`: MatUi leaves groups out of its record cards). The search (`IndexModel.Matches`) looks at host, port, name, every target and the name of the login. The toolbar filters by status (`status=closed` too) and by protection
 (`guard=auth|guard|geo`). The editor is the long form of the toolkit: `mat-with-toc` with one `mat-card mat-anchor` per section (Host, Target,
 Access, Connection (id `route-upstream`), Paths, Response, Logging; a section the target does not have is hidden, with its entry of the index), the index beside it
@@ -472,6 +491,10 @@ or an error starts open, and a folded field is always posted - never disable it.
 hidden, not disabled). The line under the host says what its certificate will be; there is no warning about it before or after the save. A refused save returns the page with what was
 typed: `RouteFormErrors.FieldOf` puts the message of a rule at its field (the rules name it first: "Allowed IPs: ..."), the
 `data-validation-summary` alert links to it (a row of a table by its id `LocationPaths_1`), and the index marks the section with a count; the script opens a folded block and focuses the first refused field.
+"Test connection" (`RouteTester`) and the health checks connect through `Services/UpstreamProbe` only: no redirects, 5 s, the insecure client only for a route that skips TLS verification,
+Caddy's admin ports refused before connecting, nothing saved, no header value of the route sent. Who answers when a route is off, deleted or renamed is decided in `Config/RouteAfter` (exact host,
+wildcard one level, passthrough zone, catch-all): change it together with the order of the Caddy config. `/Routes/Edit?host=` prefills a new route or leads to the one that has the host; it is
+untrusted and dropped when it is no valid host. The head of Access links what was blocked in the last 7 days.
 The countries are a multiple select picker (`data-picker="select"`, value "AT, CH, DE", which `SplitCountries` reads), names from `Countries.cs`.
 
 **PWA:** `sw.js` caches static files only (the toolkit included) and serves `offline.html`, which uses the toolkit too; it never

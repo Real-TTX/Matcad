@@ -19,10 +19,10 @@ public class EditModel : PageModel
     private readonly CertificateFailures _failures;
     private readonly UpstreamHealthService _health;
     private readonly TargetFailures _targets;
-    private readonly RouteRefusals _refusals;
+    private readonly RefusalQueries _refusals;
     private readonly RouteTester _tester;
     public EditModel(ConfigStore store, CaddyService caddy, RouteProvider routes, GeoIpDatabase geo, GeoIpUpdateService geoUpdate,
-        ProxyMonitor monitor, CertificateFailures failures, UpstreamHealthService health, TargetFailures targets, RouteRefusals refusals, RouteTester tester)
+        ProxyMonitor monitor, CertificateFailures failures, UpstreamHealthService health, TargetFailures targets, RefusalQueries refusals, RouteTester tester)
     { _health = health; _targets = targets; _refusals = refusals; _tester = tester; _store = store; _caddy = caddy; _routes = routes; _geo = geo; _geoUpdate = geoUpdate; _monitor = monitor; _failures = failures; }
 
     [BindProperty(SupportsGet = true)] public long? Id { get; set; }
@@ -184,7 +184,7 @@ public class EditModel : PageModel
     public string FailureText => Failure is null || _stored is null ? "" : RouteUi.FailureText(_stored, Failure, _health.For(_stored));
     /// <summary>How many requests to the host its rules (or the default) refused in the last 7 days.</summary>
     public int Blocked { get; private set; }
-    public string BlockedUrl => $"/Blocked?host={Uri.EscapeDataString(_stored?.Host ?? "")}&range={RouteRefusals.Range}";
+    public string BlockedUrl => $"/Blocked?host={Uri.EscapeDataString(_stored?.Host ?? "")}&range=7d";
     /// <summary>What the switch does to the saved route: another route may answer for its host.</summary>
     public string OffHint { get; private set; } = "Off: Caddy does not serve the host; the route stays saved.";
     /// <summary>The question before the route is deleted: who answers for its host then and what still leads there.</summary>
@@ -244,7 +244,7 @@ public class EditModel : PageModel
         if (done.Result is not PageResult || _stored is not { } route) return;
         if (route.Enabled && Closed is null)
             Failure = TargetFailures.ByRoute(_routes.All(), await _targets.NowAsync(HttpContext.RequestAborted)).GetValueOrDefault(route);
-        if (IsOneHost(route)) Blocked = await _refusals.CountAsync(route.Host, HttpContext.RequestAborted);
+        if (IsOneHost(route)) Blocked = await _refusals.CountOfWeekAsync(host: route.Host, ct: HttpContext.RequestAborted);
     }
 
     public IActionResult OnGet()

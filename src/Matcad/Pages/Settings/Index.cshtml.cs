@@ -26,16 +26,15 @@ public class IndexModel : PageModel
     private readonly IConfiguration _cfg;
     private readonly RouteProvider _routes;
     private readonly GeoIpDatabase _geo;
-    private readonly RegionQueries _region;
     private readonly RefusalQueries _refusals;
 
     public IndexModel(ConfigStore store, CaddyService caddy, AuthService auth, DockerService docker, DockerRouteCache dockerRoutes,
         RequestLogQueries requestLog, AuditLog audit, ProxyMonitor monitor, IConfiguration cfg, RouteProvider routes, GeoIpDatabase geo,
-        RegionQueries region, RefusalQueries refusals)
+        RefusalQueries refusals)
     {
         _store = store; _caddy = caddy; _auth = auth; _docker = docker; _dockerRoutes = dockerRoutes;
         _requestLog = requestLog; _audit = audit; _monitor = monitor; _cfg = cfg;
-        _routes = routes; _geo = geo; _region = region; _refusals = refusals;
+        _routes = routes; _geo = geo; _refusals = refusals;
     }
 
     /// <summary>The tabs in their order: the value of <c>?tab=</c>, the title and the icon.</summary>
@@ -271,11 +270,11 @@ public class IndexModel : PageModel
                 break;
             case "logs":
                 StoredRequests = await _requestLog.CountAsync(HttpContext.RequestAborted);
-                OldestRequest = await _refusals.StoredSinceAsync(HttpContext.RequestAborted);
+                OldestRequest = await _requestLog.StoredSinceAsync(HttpContext.RequestAborted);
                 DatabaseBytes = DatabaseSize();
                 break;
             case "region":
-                BlockedByCountry = await _region.BlockedAsync(DateTimeOffset.UtcNow.AddDays(-7), HttpContext.RequestAborted);
+                BlockedByCountry = await _refusals.CountOfWeekAsync(Refusals.Country, ct: HttpContext.RequestAborted);
                 break;
         }
     }

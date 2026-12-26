@@ -178,11 +178,14 @@ All screenshots show a demo installation with invented domains, upstreams and tr
 
 Routes are grouped by domain, the port bindings of the REST API in a group of their own. Each one shows its target (a
 redirect with its code, more upstreams as "+1" with "2/2 healthy" from the health check), the authentication, a "Guarded"
-tag when IP lists or a required header are set, its country rule, "Not logged" when it is left out of the log, when it
+tag when IP lists or a required header are set, a country rule of its own (the default one stands above the list), "Not logged" when it is left out of the log, when it
 last got a request, and at a glance whether its certificate is a wildcard, covered by one, individual, or Caddy-internal.
 A route Matcad keeps closed says "Answers 503" with the reason (a Basic Auth without users, a country rule without its
-GeoIP database, a guard that cannot be built). The list filters by status (active, inactive, answers 503) and by
-protection (login, guarded, country rule).
+GeoIP database, a guard that cannot be built), one whose target did not answer lately "Answers 502". The list filters by status (active, inactive, answers 503, answers 502/504) and by
+protection (login, no login, guarded, country rule).
+
+In the editor **Test connection** asks every target and looks up the DNS name before anything is saved, and the page says who answers instead when a route is
+switched off, deleted or renamed - a wildcard without a login, for example.
 
 ### Certificates
 

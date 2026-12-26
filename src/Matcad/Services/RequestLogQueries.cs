@@ -285,6 +285,10 @@ public sealed class RequestLogQueries
         public long LastAt { get; set; }
     }
 
+    /// <summary>The time of the oldest stored request (UTC); null without any.</summary>
+    public async Task<DateTime?> StoredSinceAsync(CancellationToken ct = default) =>
+        await _db.RequestLogs.MinAsync(r => (long?)r.Timestamp, ct) is { } first ? Utc(first) : null;
+
     /// <summary>
     /// The last 24 hours as 24 bars of one hour each, counted back from now (the last bar ends now), each with its server errors (5xx) and
     /// what the rules refused: the sparkline of the dashboard, whose sum is the exact count of the last 24 hours. One pass in SQL; a request stamped a moment after now

@@ -64,6 +64,16 @@ public sealed class RefusalQueries(MatcadDbContext db)
     /// <summary>Anything was ever refused (and is still stored).</summary>
     public Task<bool> AnyAsync(CancellationToken ct = default) => db.RequestLogs.AnyAsync(r => r.Refusal != null, ct);
 
+    /// <summary>How many were refused in the last 7 days (the span "7d" of the page Blocked), by one rule or at one host when given.</summary>
+    public Task<int> CountOfWeekAsync(string? reason = null, string? host = null, CancellationToken ct = default)
+    {
+        var from = DateTimeOffset.UtcNow.AddDays(-7).ToUnixTimeMilliseconds();
+        var q = db.RequestLogs.Where(r => r.Refusal != null && r.Timestamp >= from);
+        if (reason != null) q = q.Where(r => r.Refusal == reason);
+        if (host?.Trim().ToLowerInvariant() is { } name) q = q.Where(r => r.Host == name);
+        return q.CountAsync(ct);
+    }
+
     public async Task<RefusalsToday> TodayAsync(CancellationToken ct = default)
     {
         var from = DateTimeOffset.UtcNow.AddHours(-24).ToUnixTimeMilliseconds();
