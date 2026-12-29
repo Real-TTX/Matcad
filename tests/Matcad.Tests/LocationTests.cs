@@ -93,6 +93,18 @@ public sealed class LocationTests : IDisposable
         Assert.Equal(["reverse_proxy"], HandlersOf("plain.example.com").Select(h => h!["handler"]!.GetValue<string>()));
     }
 
+    /// <summary>A change of any route loads the config anew; what runs over a switched connection (a terminal, a backup) must not break off then.</summary>
+    [Fact]
+    public void Every_proxy_lets_open_connections_end_by_themselves()
+    {
+        _store.UpsertRoute(new RouteConfig { Host = "plain.example.com", Upstream = "a:80" }, null);
+        _store.UpsertRoute(new RouteConfig { Host = "paths.example.com", Upstream = "a:80", Locations = [new RouteLocation { Path = "/api", Upstream = "b:80" }] }, null);
+
+        Assert.Equal("24h", HandlersOf("plain.example.com").Single()!["stream_close_delay"]!.GetValue<string>());
+        var routes = HandlersOf("paths.example.com").Single()!["routes"]!.AsArray();
+        Assert.All(routes, r => Assert.Equal("24h", r!["handle"]![0]!["stream_close_delay"]!.GetValue<string>()));
+    }
+
     [Theory]
     [InlineData("api", "must look like")]
     [InlineData("/", "the route itself")]

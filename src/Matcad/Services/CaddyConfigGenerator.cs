@@ -762,6 +762,9 @@ public class CaddyConfigGenerator
     private bool IsMatcadItself(string upstream) =>
         string.Equals(ParseDial(upstream).Dial, ParseDial(MatcadUpstream).Dial, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>How long a switched connection (WebSocket and the like) may go on after the config it began under was replaced.</summary>
+    internal const string StreamCloseDelay = "24h";
+
     /// <summary>
     /// reverse_proxy to an upstream of the route. <paramref name="toRouteUpstream"/>: the route's own upstream, which gets the Host header and
     /// the headers of the route (they were set up for that one service; a location's upstream is another one and must not get a secret meant
@@ -776,7 +779,10 @@ public class CaddyConfigGenerator
         var proxy = new Dictionary<string, object?>
         {
             ["handler"] = "reverse_proxy",
-            ["upstreams"] = dials.Select(d => new Dictionary<string, object?> { ["dial"] = d.Dial }).ToArray()
+            ["upstreams"] = dials.Select(d => new Dictionary<string, object?> { ["dial"] = d.Dial }).ToArray(),
+            // Every change in Matcad loads the config anew, and by default Caddy cuts off all WebSockets and other switched connections then:
+            // terminals, remote desktops, a backup that has run for hours. This way they may come to their end.
+            ["stream_close_delay"] = StreamCloseDelay
         };
         if (toRouteUpstream && dials.Count > 1)
             proxy["load_balancing"] = new Dictionary<string, object?>

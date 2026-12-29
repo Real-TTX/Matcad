@@ -200,6 +200,9 @@ against a real caddy:2). A redirect target never contains `{`/`}` (Caddy fills p
 (or remove) what the upstream sends: names are tokens without `*` (Caddy's delete reads it as a wildcard), canonical; values visible ASCII and
 space only (no CR/LF: header injection), no edge space, no `{`/`}` (placeholders); the framing headers (`Content-Length`, `Content-Encoding`, ...)
 are refused, and so are `Strict-Transport-Security` with HSTS on and setting `X-Frame-Options` with embedding allowed. A stored invalid list = 503.
+**Open connections survive a change:** every proxy to an upstream has `stream_close_delay` 24h (`CaddyConfigGenerator.StreamCloseDelay`). Caddy's default cuts off
+all WebSockets and other switched connections of every site whenever Matcad loads the config, also for a change of another route. The price: a connection
+that is open when its route is closed or an address is blocked goes on for up to 24 hours (restart Caddy to end it at once).
 `Locations` (`Config/RouteLocations.cs`): the last handler of the chain becomes a `subroute`, most specific path first (more segments, then
 longer), each matching `[path, path/*]` (Caddy compares paths case-insensitively, so duplicates are judged that way), then the route's own
 target without matcher. A location has one upstream (optional `rewrite` `strip_path_prefix`) or a redirect with its code; its proxy gets the
